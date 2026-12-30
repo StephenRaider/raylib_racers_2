@@ -341,7 +341,8 @@ int main(int argc, char** argv) {
 
     if (!cfg.soundTest.empty()) return runSoundTest(cfg, paths);
 
-    const bool shotMode = !cfg.screenshot.empty();
+    // (--bench with --at and --screenshot: the picture is the bench's last frame)
+    const bool shotMode = !cfg.screenshot.empty() && !(cfg.bench > 0 && cfg.screenshotAt > 0);
     // a screenshot without --at shows the menu
     bool inMenu = !cfg.noMenu && (!shotMode || cfg.screenshotAt < 0);
 
@@ -1583,6 +1584,12 @@ int main(int argc, char** argv) {
             EndDrawing();
             std::printf("%s %s at t=%.1fs\n", ok ? "saved" : "FAILED to save", cfg.screenshot.c_str(), race->time());
             break;
+        }
+        if (benchFixed && !cfg.screenshot.empty() && benchFrames.size() + 1 == (size_t)std::lround(cfg.bench * 60)) {
+            rlDrawRenderBatchActive();
+            Image img = LoadImageFromScreen();
+            ExportImage(img, cfg.screenshot.c_str());
+            UnloadImage(img);
         }
         RR_PROF(mark("swap"));
         EndDrawing();
