@@ -1,8 +1,8 @@
 {
   "title": "Overcast",
   "sky": ["overcast_day", "overcast_soil"],
-  "exposure": 1.0,
-  "fog": {"density": 0.0004},
+  "exposure": 0.86,
+  "fog": {"density": 0.0003},
   "grade": {"tv": 0.85, "vignette": 0.12, "bloom": 0.08, "bloom_threshold": 1.1, "neutral": 0.55},
   "blur": {"lens": 5, "haze": 0.8},
   "sky_intensity": 0.92
