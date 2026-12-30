@@ -15,6 +15,7 @@
 // A few OpenGL calls rlgl does not wrap (multisampled targets), from the GLFW
 // that raylib links.
 extern "C" void* glfwGetProcAddress(const char* name);
+extern "C" int glfwExtensionSupported(const char* name);
 
 namespace gfx {
 
@@ -46,6 +47,8 @@ typedef void (*GetQueryFn)(unsigned, unsigned, unsigned long long*);
 GenFn genQueries;                 // (timer queries: core in OpenGL 3.3; only the profiler uses them)
 QueryCounterFn queryCounter;
 GetQueryFn getQueryObjectui64v;
+BindFn beginQuery;
+CapFn endQuery;
 const unsigned RENDERBUFFER = 0x8D41, FRAMEBUFFER = 0x8D40, READ_FRAMEBUFFER = 0x8CA8, DRAW_FRAMEBUFFER = 0x8CA9;
 const unsigned COLOR_ATTACHMENT0 = 0x8CE0, DEPTH_ATTACHMENT = 0x8D00, RGBA16F = 0x881A, DEPTH_COMPONENT24 = 0x81A6;
 const unsigned COLOR_BUFFER_BIT = 0x4000, DEPTH_BUFFER_BIT = 0x100, NEAREST = 0x2600, SAMPLE_ALPHA_TO_COVERAGE = 0x809E;
@@ -1371,15 +1374,23 @@ namespace prof {
 namespace {
 typedef std::chrono::steady_clock Clock;
 constexpr int kSections = 24, kLag = 4;  // GPU times are read this many frames later, so nothing waits
-struct Section { const char* name; double cpu = 0, gpu = 0; };
+// One section of the frame: totals since reset(), and this frame's own so that the worst frame shows too.
+struct Section {
+    const char* name;
+    double cpu = 0, gpu = 0;
+    long long draws = 0, tris = 0, binds = 0, bytes = 0, frags = 0;
+    double cpuNow = 0, cpuMax = 0;
+    long long trisNow = 0, trisMax = 0;
+};
 bool on = false;
 std::vector<Section> secs;
 int cur = -1;
 Clock::time_point t0;
 long frames = 0, gpuFrames = 0;
-long long draws = 0, tris = 0;
-struct GpuFrame { unsigned q[kSections + 1]; int sec[kSections + 1]; int n = 0; } ring[kLag];
+struct GpuFrame { unsigned q[kSections + 1], f[kSections + 1]; int sec[kSections + 1]; int n = 0; } ring[kLag];
+bool fragQueries = false, fragOpen = false;  // shaded fragments, where the driver has pipeline statistics
 int slot = 0;
+constexpr unsigned kFragments = 0x82F4;  // FRAGMENT_SHADER_INVOCATIONS_ARB
 int find(const char* n) {
     for (int i = 0; i < (int)secs.size(); ++i)
         if (!std::strcmp(secs[i].name, n)) return i;
@@ -1390,11 +1401,35 @@ void stamp(int sec) {
     GpuFrame& g = ring[slot];
     if (!gl::queryCounter || g.n > kSections) return;
     g.sec[g.n] = sec;
+    if (fragOpen) gl::endQuery(kFragments);
+    if ((fragOpen = fragQueries && sec >= 0)) gl::beginQuery(kFragments, g.f[g.n]);
     gl::queryCounter(g.q[g.n++], 0x8E28 /* TIMESTAMP */);
+}
+void collect(GpuFrame& g) {
+    if (g.n > 1) {
+        unsigned long long last = 0;
+        for (int i = 0; i < g.n; ++i) {
+            unsigned long long t = 0;
+            gl::getQueryObjectui64v(g.q[i], 0x8866 /* QUERY_RESULT */, &t);
+            if (i && g.sec[i - 1] >= 0) secs[g.sec[i - 1]].gpu += (double)(t - last) * 1e-9;
+            last = t;
+            if (fragQueries && g.sec[i] >= 0) {
+                gl::getQueryObjectui64v(g.f[i], 0x8866, &t);
+                secs[g.sec[i]].frags += (long long)t;
+            }
+        }
+        ++gpuFrames;
+    }
+    g.n = 0;
 }
 }  // namespace
 
-void count(int triangles) { ++draws, tris += triangles; }
+void draw(long long triangles) {
+    if (cur < 0) return;
+    ++secs[cur].draws, secs[cur].tris += triangles, secs[cur].trisNow += triangles;
+}
+void bind() { if (cur >= 0) ++secs[cur].binds; }
+void upload(long long bytes) { if (cur >= 0) secs[cur].bytes += bytes; }
 
 void enable() {
     on = true;
@@ -1403,14 +1438,20 @@ void enable() {
     gl::getQueryObjectui64v = (gl::GetQueryFn)glfwGetProcAddress("glGetQueryObjectui64v");
     if (!gl::genQueries || !gl::getQueryObjectui64v) gl::queryCounter = nullptr;
     if (gl::queryCounter)
-        for (GpuFrame& g : ring) gl::genQueries(kSections + 1, g.q);
+        for (GpuFrame& g : ring) gl::genQueries(kSections + 1, g.q), gl::genQueries(kSections + 1, g.f);
+    gl::beginQuery = (gl::BindFn)glfwGetProcAddress("glBeginQuery");
+    gl::endQuery = (gl::CapFn)glfwGetProcAddress("glEndQuery");
+    fragQueries = gl::queryCounter && gl::beginQuery && gl::endQuery && glfwExtensionSupported("GL_ARB_pipeline_statistics_query");
 }
 
 void mark(const char* name) {
     if (!on) return;
     rlDrawRenderBatchActive();  // what raylib has batched belongs to the section that drew it
     const auto now = Clock::now();
-    if (cur >= 0) secs[cur].cpu += std::chrono::duration<double>(now - t0).count();
+    if (cur >= 0) {
+        const double d = std::chrono::duration<double>(now - t0).count();
+        secs[cur].cpu += d, secs[cur].cpuNow += d;
+    }
     cur = find(name);
     t0 = now;
     stamp(cur);
@@ -1422,37 +1463,38 @@ void frame() {
     stamp(-1);  // closes this frame's last section
     ++frames;
     slot = (slot + 1) % kLag;
-    GpuFrame& g = ring[slot];
-    if (g.n > 1) {
-        unsigned long long last = 0;
-        for (int i = 0; i < g.n; ++i) {
-            unsigned long long t = 0;
-            gl::getQueryObjectui64v(g.q[i], 0x8866 /* QUERY_RESULT */, &t);
-            if (i && g.sec[i - 1] >= 0) secs[g.sec[i - 1]].gpu += (double)(t - last) * 1e-9;
-            last = t;
-        }
-        ++gpuFrames;
+    collect(ring[slot]);
+    for (Section& x : secs) {
+        x.cpuMax = std::max(x.cpuMax, x.cpuNow), x.trisMax = std::max(x.trisMax, x.trisNow);
+        x.cpuNow = 0, x.trisNow = 0;
     }
-    g.n = 0;
     stamp(cur);
 }
 
 void reset() {
-    for (Section& s : secs) s.cpu = s.gpu = 0;
+    for (Section& s : secs) s = Section{s.name};
     frames = gpuFrames = 0;
-    draws = tris = 0;
 }
 
 void report() {
     if (!on || !frames) return;
-    std::printf("bench: %-14s %8s %8s   (ms a frame; CPU is submission time)\n", "section", "cpu", "gpu");
-    double c = 0, g = 0;
+    stamp(-1);
+    for (int i = 1; i < kLag; ++i) collect(ring[(slot + i) % kLag]);  // (waits for the last frames)
+    std::printf("bench: a frame's mean, over %ld frames; CPU ms is submission time, fragments are shader runs\n", frames);
+    std::printf("bench: %-14s %8s %8s %8s %7s %7s %9s %9s %9s %9s\n", "section", "cpu", "cpu max", "gpu", "draws", "mats", "ktris", "ktris max", "kfrags", "upload kB");
+    Section t{"total"};
+    auto line = [](const Section& s, double gpu, double fr) {
+        const double f = (double)frames;
+        std::printf("bench: %-14s %8.2f %8.2f %8.2f %7.0f %7.0f %9.1f %9.1f %9.0f %9.1f\n", s.name, 1000 * s.cpu / f, 1000 * s.cpuMax, gpu, s.draws / f, s.binds / f,
+                    1e-3 * s.tris / f, 1e-3 * s.trisMax, fr, 1e-3 * s.bytes / f);
+    };
+    const double gf = (double)std::max(1L, gpuFrames);
     for (const Section& s : secs) {
-        const double cm = 1000 * s.cpu / frames, gm = gpuFrames ? 1000 * s.gpu / gpuFrames : 0;
-        std::printf("bench: %-14s %8.2f %8.2f\n", s.name, cm, gm);
-        c += cm, g += gm;
+        line(s, 1000 * s.gpu / gf, 1e-3 * s.frags / gf);
+        t.cpu += s.cpu, t.gpu += s.gpu, t.draws += s.draws, t.tris += s.tris, t.binds += s.binds, t.bytes += s.bytes, t.frags += s.frags;
+        t.cpuMax += s.cpuMax, t.trisMax += s.trisMax;
     }
-    std::printf("bench: %-14s %8.2f %8.2f   %lld draws, %.2f M triangles a frame\n", "total", c, g, draws / frames, 1e-6 * tris / frames);
+    line(t, 1000 * t.gpu / gf, 1e-3 * t.frags / gf);
 }
 }  // namespace prof
 
@@ -1826,7 +1868,7 @@ void Renderer::beginShadows(Vector3 focus, float radius, int cascade) {
 }
 
 void Renderer::drawShadow(const Mesh& m, Matrix model, unsigned alphaTex, float alphaCut, float uvScale) {
-    prof::count(m.triangleCount);
+    prof::draw(m.triangleCount);
     Matrix mvp = MatrixMultiply(model, lightVP_[cascade_]);
     if (alphaTex) {
         rlEnableShader(depthCut_.id);
@@ -1972,6 +2014,7 @@ void Renderer::bindMaterial(const Material& mat, bool instanced, Matrix model, M
         if (n) rlSetUniform(L.blob, blobs.data(), RL_SHADER_UNIFORM_VEC4, n);
     }
     if (!st.haveMat || std::memcmp(&st.mat, &mat, sizeof mat) != 0) {
+        prof::bind();
         st.haveMat = true;
         std::memcpy((void*)&st.mat, (const void*)&mat, sizeof mat);
         auto flag = [](int loc, bool on) { const int v = on ? 1 : 0; rlSetUniform(loc, &v, RL_SHADER_UNIFORM_INT, 1); };
@@ -2041,7 +2084,7 @@ void Renderer::unbindMaterial(const Material& mat) {
 }
 
 void Renderer::draw(const Mesh& m, const Material& mat, Matrix model) {
-    prof::count(m.triangleCount);
+    prof::draw(m.triangleCount);
     rlEnableShader(weatherOn_ ? pbrW_.id : pbr_.id);
     bindMaterial(mat, false, model, MatrixMultiply(model, viewProj_));
     rlEnableVertexArray(m.vaoId);
@@ -2070,7 +2113,7 @@ void unbindInstances() {
 void Renderer::drawInstanced(const Mesh& m, const Material& mat, unsigned instances, int count) {
     if (count <= 0) return;
     rlEnableShader(weatherOn_ ? pbrInstW_.id : pbrInst_.id);
-    prof::count(m.triangleCount * count);
+    prof::draw((long long)m.triangleCount * count);
     bindMaterial(mat, true, MatrixIdentity(), viewProj_);
     rlEnableVertexArray(m.vaoId);
     bindInstances(instances);
@@ -2082,7 +2125,7 @@ void Renderer::drawInstanced(const Mesh& m, const Material& mat, unsigned instan
 
 void Renderer::drawShadowInstanced(const Mesh& m, unsigned instances, int count, unsigned alphaTex, float alphaCut) {
     if (count <= 0) return;
-    prof::count(m.triangleCount * count);
+    prof::draw((long long)m.triangleCount * count);
     rlEnableShader(depthInst_.id);
     rlSetUniformMatrix(dlInst_.mvp, lightVP_[cascade_]);
     rlSetUniform(dlInst_.alphaCut, &alphaCut, RL_SHADER_UNIFORM_FLOAT, 1);
@@ -2517,6 +2560,7 @@ std::vector<Mesh> MeshBuilder::build() {
         }
         std::memcpy(m.indices, c.i.data(), c.i.size() * sizeof(unsigned short));
         UploadMesh(&m, false);
+        prof::upload((long long)nv * 60 + (long long)c.i.size() * 2);
         out.push_back(m);
     }
     done_.clear();

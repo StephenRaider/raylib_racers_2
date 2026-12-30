@@ -1541,6 +1541,7 @@ void TrackScene::drawTrees(gfx::Renderer& r, int pass) const {
         for (int lod = 0; lod < 2; ++lod) {
             const int n = (int)gather_[lod].size();
             if (!n) continue;
+            gfx::prof::upload(n * (long long)sizeof(Matrix));
             rlUpdateVertexBuffer(tt.vbo[pass][lod], gather_[lod].data(), n * (int)sizeof(Matrix), 0);
             if (pass == 0) r.drawInstanced(tt.lod[lod], treeMat_, tt.vbo[pass][lod], n);
             else r.drawShadowInstanced(tt.lod[2], tt.vbo[pass][lod], n, treeAtlas_.id, treeMat_.alphaCut);

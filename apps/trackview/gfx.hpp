@@ -10,14 +10,17 @@
 
 namespace gfx {
 
-// Frame profiler for `--bench`: CPU and GPU time per named section of the frame, plus draw calls and
-// triangles. mark() ends the running section and starts the next; off (and free) unless enabled.
+// Frame profiler for `--bench`: CPU and GPU time, draw calls, material changes, triangles, shaded fragments and
+// bytes uploaded per named section of the frame. mark() ends the running section and starts the next; off (and free) unless enabled.
 namespace prof {
 void enable();
 void frame();                 // at the top of each frame
 void mark(const char* name);  // name must be a string literal
 void reset();                 // forget what was measured so far (after a warm-up)
-void report();                // prints the averages
+void report();                // prints the averages and each section's worst frame
+void draw(long long triangles);  // called for every draw, material change and buffer upload
+void bind();
+void upload(long long bytes);
 }  // namespace prof
 
 // One PBR texture set (assets/materials/<name>/albedo.jpg, normal.jpg, orm.jpg).
