@@ -58,7 +58,7 @@ haze, sun glare, instanced trees with LOD, baked terrain AO, tyre smoke. See `/p
 | Trackside TV cameras, helicopter, director | done | `tv_cameras.hpp`, `occluders.hpp` |
 | Liveries, driver model | done | `tools/make_liveries.py`, `assets/cars/driver` |
 | Fewer draws and triangles, cached far shadows, threaded loading | done | profiler: `--bench S`, fixed frames with `--at T` |
-| Frame rate on a real GPU: 61 to 74 fps before the HUD fix | see Benchmarking | |
+| Frame rate on a real GPU: 93 to 209 fps on the RTX 3060 laptop, 11 cars, 1080p; rare stutters left | see Benchmarking | |
 
 Pictures: `shots/before_after_tv.jpg`, `all_circuits_tv.jpg`, `all_circuits_helicopter.jpg`, `weather_night_onboard.jpg`.
 
@@ -93,7 +93,17 @@ Same laptop, 2026-12-31, commit cf5eae5, all content in, 11 cars, 1080p (GPU mem
 | Silverstone follow | 73.0 | 40.3 | 17.3 | 93 |
 
 The HUD took 10 to 13 ms of the CPU in each frame, because the minimap's track was drawn anew from thousands of circles: it is a
-texture now. `--bench` also lists the slowest frames and which section they spent their time in.
+texture now. Measured again at commit 8cd2f32:
+
+| Run | avg FPS | 1% low | p99 ms | max ms |
+|---|---|---|---|---|
+| Spa TV | 208.8 | 109.0 | 7.2 | 35 |
+| Spa helicopter | 188.7 | 66.6 | 12.6 | 81 |
+| Sepang TV, night | 93.2 | 34.3 | 23.6 | 116 |
+
+Still open: single frames of 35 to 116 ms, about one in 25 s, which existed before the overhaul too (98 to 158 ms). They fell in the
+section "sim + app", which then included waiting for the graphics chip; that is a section of its own now. Headless, no step of the
+simulation takes over 12 ms after the start. `--bench` also lists the slowest frames and which section they spent their time in.
 
 ## Decisions
 - D1: Added as a new look (4) instead of retuning looks 0-3, so existing screenshots/README stay reproducible. Look 4 is the default since 2026-12-31 (`--look 0` for the old one).

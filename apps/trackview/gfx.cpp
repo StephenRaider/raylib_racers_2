@@ -1613,7 +1613,17 @@ void frame() {
     stamp(-1);  // closes this frame's last section
     ++frames;
     slot = (slot + 1) % kLag;
+    // reading the timers waits when the graphics chip is more than kLag frames behind: that is its time, not the simulation's
+    const auto before = Clock::now();
     collect(ring[slot]);
+    const auto after = Clock::now();
+    if (cur >= 0) {
+        const double own = std::chrono::duration<double>(before - t0).count(), wait = std::chrono::duration<double>(after - before).count();
+        secs[cur].cpu += own, secs[cur].cpuNow += own;
+        const int w = find("wait for GPU");
+        secs[w].cpu += wait, secs[w].cpuNow += wait;
+        t0 = after;
+    }
     double all = 0;
     for (const Section& x : secs) all += x.cpuNow;
     if (slowest.size() < 8 || 1000 * all > slowest.back().ms) {
