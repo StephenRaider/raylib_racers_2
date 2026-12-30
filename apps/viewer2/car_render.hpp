@@ -118,6 +118,7 @@ private:
     Vector3 head_{-0.028f, 0.715f, 0.21f};
     gfx::TextureSet driverSet_{};
     Image driverPic_{}, driverOrm_{};   // drawn, not yet textures
+    Image driverMask_{};                // the modelled driver's colour weights (none: home-made); the origin's
     void drawDriver(Color team, int number);
     void buildDriver(Vector3 lo, Vector3 hi);
     // tyre looks: 0 as modelled (yellow lettering), 1 soft, 2 hard, 3 inter, 4 wet
