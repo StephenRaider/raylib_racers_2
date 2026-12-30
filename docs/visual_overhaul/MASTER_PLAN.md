@@ -18,7 +18,20 @@ Broadcast Director, QA, Independent Visual Critic. The critic never reviews its 
 Hardware: 4 vCPU, 15 GB RAM, no GPU. Rendering is Mesa software GL under `xvfb-run`, so frame times are NOT representative of event hardware.
 - Build: cmake Release, `rr_viewer2` builds; `ctest` 38/38 pass (before and after milestone 1).
 - Headless throughput: `rr_race --track spa --laps 5` with 8 racingline cars, 8.3 s wall.
-- GPU/FPS/1% lows/VRAM: NOT measured yet (needs real GPU). Software-GL screenshots take about 25 s each.
+- Real GPU (user's laptop): RTX 3060 Laptop (driver 32.0.15.6607) + AMD iGPU, Ryzen 7 6800HS, 15 GB, 1080p. Release/MSVC, `--bench 40`, 11 racingline cars, vsync off, discrete GPU forced.
+
+| Scene | avg FPS | 1% low FPS | p99 ms | max ms |
+|---|---|---|---|---|
+| Spa TV cam, look 3 | 59.2 | 33.7 | 21.2 | 98 |
+| Spa TV cam, look 4 | 54.9 | 27.0 | 25.0 | 158 |
+| Monza TV cam, look 3 | 61.8 | 39.0 | 18.9 | 105 |
+| Monza TV cam, look 4 | 59.7 | 33.4 | 21.7 | 121 |
+| Spa heli cam, look 4 | 46.7 | 16.1 | 55.3 | 132 |
+
+  GPU peaked 86-100% (1 s samples). Not yet measured: VRAM, GPU vs CPU split, load time. Headless: 7.4 s (8 cars, 5 laps, Spa) on the laptop.
+  **Finding: the existing renderer already misses 1080p60 with lows of 16-39 fps, before any new content.** Perf work (profile passes: 2 cascades, SSAO, DoF taps, bloom, MSAA 4x) is now a priority and gates milestones 4+.
+  Look 4 costs 1-4 fps more than look 3 (tighter DoF/bloom settings differ); to be profiled.
+- Software-GL (container) screenshots take about 25 s each.
 - Screenshot recipe: `xvfb-run -a -s "-screen 0 1920x1080x24" build/rr_viewer2 --track T --car racingline x6 --no-menu --mute --camera N --look L --width 1920 --height 1080 --screenshot out.png --at 25`
 - Baselines: `shots/baseline_contact_tv_heli.jpg` (10 tracks, TV cam row then heli row).
 
