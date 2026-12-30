@@ -844,9 +844,7 @@ void TrackScene::buildTerrain(unsigned seed) {
                 }
                 wWide[(size_t)iz * G.nx + ix] = (unsigned char)(groove_[loc.idx].wide[side > 0 ? 0 : 1] * 255);
                 const int zs = tr.zoneSurface(loc.s, lat, loc.halfWidth);
-                // worn earth along the foot of the barrier, none on the verge
-                float foot = 1.0f - smoothstepf(0.3f, 1.4f, std::fabs(al - barrier - 0.3f));
-                dirt = std::max(dirt * smoothstepf(barrier, barrier + 8.0f, al), foot * 0.7f);
+                dirt *= smoothstepf(barrier, barrier + 8.0f, al);  // none on the verge
                 if (zs == RR_SURF_DIRT) dirt = 0.95f;
                 // the track file's "forest" and "clearing" lines push the woodland up or away
                 const float fb = forestBias(loc.s, side);
@@ -1427,9 +1425,11 @@ void TrackScene::drawShadows(gfx::Renderer& r) const {
     const Vector3 cam = r.cameraPosition();
     for (const Part& p : parts_) {
         if (!p.shadows || (p.maxDist > 0 && r.cascade() == 1)) continue;
+        // the ground casts from a little below itself: its gentle slopes would otherwise shade themselves in stripes
+        const Matrix at = p.mat.ground ? MatrixTranslate(0, r.cascade() == 1 ? -1.5f : -0.35f, 0) : MatrixIdentity();
         for (size_t i = 0; i < p.meshes.size(); ++i)
             if (r.inShadowView(p.boxes[i]))
-                r.drawShadow(pick(p, i, cam, r.cascade() == 1), MatrixIdentity(), p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
+                r.drawShadow(pick(p, i, cam, r.cascade() == 1), at, p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
     }
     drawTrees(r, 1 + r.cascade());
 }

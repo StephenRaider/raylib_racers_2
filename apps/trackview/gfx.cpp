@@ -375,25 +375,28 @@ void groundLand(float dist, inout Surface s) {
     // grass: green, with drier and clover patches; mown in bands along the track, long and dull behind the barrier
     float wild = smoothstep(-0.4, 2.5, beyond + (b.b - 0.5) * 3.0);
     float dry = smoothstep(0.5, 0.95, a.r * 0.6 + b.g * 0.4 + landParams.x);
-    vec3 g = mix(layerMean[0], vec3(0.142, 0.118, 0.050), 0.75 * dry);
+    vec3 g = mix(layerMean[0], vec3(0.094, 0.098, 0.036) * (0.75 + 0.5 * b.g), wild * landParams.z);
+    g = mix(g, vec3(0.142, 0.118, 0.050), 0.75 * dry);
     g *= mix(vec3(1.0), vec3(0.76, 0.86, 0.80), smoothstep(0.6, 0.9, b.r) * (1.0 - dry));
-    g = mix(g, vec3(0.094, 0.098, 0.036) * (0.75 + 0.5 * b.g), wild * landParams.z);
     float band = smoothstep(0.4, 0.6, abs(fract(edge * 0.19) - 0.5) * 2.0) - 0.5;
     g *= 1.0 + 0.30 * band * (1.0 - wild) * (1.0 - smoothstep(0.5, 2.0, px));
     g *= (0.86 + 0.28 * a.g) * (1.0 + (0.14 + 0.18 * wild) * (b.b - 0.5));
     if (landParams.y > 0.0 && beyond > 45.0) {
         // farmland: fields of their own colour with dark hedges between them
         vec2 q = mat2(0.93, 0.37, -0.37, 0.93) * p / vec2(210.0, 140.0)
-               + (textureLod(noiseMap, p * 0.0011, 5.0).rg - 0.5) * 0.9;
+               + 0.20 * sin(p.yx * vec2(0.0071, 0.0083) + 1.6 * sin(p * 0.0037 + 1.0));
+        q.x += 5.0 * hash(vec2(floor(q.y), 2.0));  // (rows of fields, each row shifted)
         vec2 cell = floor(q), f = 0.5 - abs(fract(q) - 0.5);
         float h = hash(cell), k = landParams.y * smoothstep(45.0, 80.0, beyond);
         vec3 crop = h < 0.35 ? g : h < 0.55 ? vec3(0.185, 0.150, 0.070) : h < 0.78 ? vec3(0.050, 0.082, 0.028) : vec3(0.125, 0.125, 0.052);
         g = mix(g, crop * (0.85 + 0.3 * b.r), k * 0.8);
-        g = mix(g, vec3(0.030, 0.042, 0.018), k * (1.0 - smoothstep(1.5, 3.5, min(f.x * 210.0, f.y * 140.0) + b.b)));
+        g = mix(g, vec3(0.030, 0.042, 0.018), k * 0.85 * step(0.4, fract(h * 7.3)) * (1.0 - smoothstep(0.7, 2.6, min(f.x * 210.0, f.y * 140.0) + b.b)));
     }
 
     // earth: worn along the tarmac, in ruts where cars run wide, and the dark floor of the woods
     float bare = smoothstep(0.3, 0.7, earth + ((b.b - 0.5) * 0.5 + (b.g - 0.5) * 0.5) * smoothstep(0.0, 0.3, earth));
+    // (the foot of the barrier, where nobody mows)
+    bare = max(bare, 0.75 * (1.0 - smoothstep(0.1, 0.9, abs(beyond + 0.1) + (b.r - 0.5) * 0.9)) * smoothstep(0.35, 0.7, b.g + 0.4 * (a.r - 0.5)));
     if (edge < 6.0) {
         float wob = edge + (b.r - 0.5) * 0.7;
         float rut = max(stripe(wob - 1.9, 0.2, max(px, 0.12)), stripe(wob - 3.6, 0.2, max(px, 0.12)));
@@ -416,7 +419,7 @@ void groundLand(float dist, inout Surface s) {
         float kn = 1.0 - smoothstep(20.0, 40.0, dist);
         vec2 u0 = p / (layerScale.x * (beyond > 0.7 ? 1.7 : 1.0)), u1 = p / layerScale.y, u2 = p / layerScale.z;
         if (wg > 0.01) {
-            g *= grain(albedo0, u0, layerTint[0], k * (1.0 - 0.6 * smoothstep(8.0, 60.0, dist)));
+            g *= grain(albedo0, u0, layerTint[0], k * (1.0 - 0.85 * smoothstep(8.0, 50.0, dist)));
             if (near) s.n.xy += (texture(normal0, u0).xy * 2.0 - 1.0) * wg * kn;
         }
         if (wd > 0.01) {

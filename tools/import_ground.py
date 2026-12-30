@@ -111,7 +111,7 @@ def turf(seed=7):
     nrm = np.stack([inv, -gy * inv, -gx * inv], -1) * 127.5 + 127.5  # BGR = z, y, x
     ao = np.clip(0.55 + 0.6 * (h - h.mean()) / h.std() * 0.25 + 0.3, 0.35, 1.0)
     orm = np.stack([np.zeros_like(ao), np.full_like(ao, 0.92), ao], -1) * 255
-    save("turf", flatten(np.clip(col, 0, 1) ** (1 / 2.2) * 255, 0.35), nrm, orm)
+    save("turf", flatten(np.clip(col, 0, 1) ** (1 / 2.2) * 255, 0.1), nrm, orm)
 
 
 def main():
