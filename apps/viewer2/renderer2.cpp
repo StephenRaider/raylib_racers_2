@@ -74,7 +74,6 @@ struct Renderer::Impl {
     std::vector<const rr::Car*> carPtrs;
     bool synced = false;
     double lastTime = -1;
-    int frame = 0;
     int skyIdx = 0;
     bool broadcast = false;  // look 4: neutral TV picture
     std::string trackName;
@@ -222,6 +221,7 @@ struct Renderer::Impl {
             std::string err;
             if (cars[i]->load(assets + dir, paint, &err)) {
                 loaded[m] = cars[i].get();
+                cars[i]->prepareTyres();
             } else {
                 std::fprintf(stderr, "car %d: %s\n", i, err.c_str());
                 cars[i].reset();
@@ -1090,7 +1090,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     auto shown = [&](int i) { return p.cars[i] && i < (int)race.cars().size() && !race.cars()[i].dnf; };
 
     // shadows: a sharp cascade round the view's middle, a coarse one out to about a kilometre
-    // (redrawn every third frame: it changes slowly), and a fine one just for the cars round
+    // (kept between frames, see beginFarShadows), and a fine one just for the cars round
     // the one in view (the middle cascade's 5 cm texels and bias lose an F1 car's shadow under it)
     const float kCarRadius = 12.0f;
     int lookAt = -1;
@@ -1102,6 +1102,14 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
                 if (d < best) best = d, lookAt = i;
             }
         if (lookAt >= 0 && (best > 8.0f || Vector3Distance(p.cars[lookAt]->origin(), cam.position) > 150.0f)) lookAt = -1;
+    }
+    {
+        // the ground that the near cascade reaches: a slanted column round its middle, 110 m in radius
+        const Vector3 sun = p.gr.sun().dir;
+        Vector3 at = Vector3Add(cam.position, Vector3Scale(fwd, 60.0f));
+        const float low = std::max(sun.y, 0.15f), drop = std::max(at.y - p.scene.groundHeight(at.x, at.z), 0.0f) / low;
+        at = Vector3Subtract(at, Vector3Scale(sun, drop));
+        p.gr.lookFrom(cam, p.scene.lowestGround(at, 110.0f / low + 20.0f));
     }
     gfx::prof::mark("shadows cars");
     auto boxOf = [&](int i) {
@@ -1115,7 +1123,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
             fine[i] = shown(i) && Vector3Distance(p.cars[i]->origin(), c) < kCarRadius - 3.5f;
         p.gr.beginShadows(c, kCarRadius, gfx::Renderer::kCarCascade);
         for (int i = 0; i < (int)p.cars.size(); ++i)
-            if (fine[i]) p.cars[i]->drawShadow(p.gr);
+            if (fine[i] && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
         p.gr.endShadows();
     }
     gfx::prof::mark("shadows near");
@@ -1127,12 +1135,11 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
         if (shown(i) && !fine[i] && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
     p.gr.endShadows();
     gfx::prof::mark("shadows far");
-    if (p.frame % 3 == 0) {
-        p.gr.beginShadows(Vector3Add(cam.position, Vector3Scale(fwd, 550.0f)), 750.0f, 1);
-        if (!night) p.scene.drawShadows(p.gr);
+    int slice = 0, slices = 1;
+    if (p.gr.beginFarShadows(Vector3Add(cam.position, Vector3Scale(fwd, 550.0f)), 750.0f, night ? 1 : 0, &slice, &slices)) {
+        if (!night) p.scene.drawShadows(p.gr, slice, slices);
         p.gr.endShadows();
     }
-    ++p.frame;
 
     // contact shadows under the cars nearest the camera, and on their own lower bodies
     struct Near { float d; int i; };
@@ -1141,7 +1148,14 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
         if (shown(i)) near.push_back({Vector3Distance(p.cars[i]->origin(), cam.position), i});
     std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
     p.gr.blobs.clear();
-    for (int k = 0; k < (int)near.size() && k < gfx::Renderer::kBlobs; ++k) {
+    if (near.size() > gfx::Renderer::kBlobs) near.resize(gfx::Renderer::kBlobs);
+    // (every fragment goes through the list: only the ones that reach into the view, 20 m for their reflections in wet road)
+    const float reach = p.gr.weather.on ? 20.5f : 6.5f;
+    near.erase(std::remove_if(near.begin(), near.end(), [&](const Near& c) {
+        const Vector3 o = p.cars[c.i]->origin();
+        return !p.gr.willSee({Vector3Subtract(o, {reach, 6, reach}), Vector3Add(o, {reach, 6, reach})});
+    }), near.end());
+    for (int k = 0; k < (int)near.size(); ++k) {
         const Vector3 o = p.cars[near[k].i]->origin();
         p.gr.blobs.push_back({o.x, o.z, race.cars()[near[k].i].state.yaw, o.y});
         const Color c = teamColor(near[k].i);

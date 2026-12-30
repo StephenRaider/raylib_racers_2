@@ -35,8 +35,10 @@ constexpr int kRubberCols = 64;  // columns per rubber mesh (256 m)
 void Decals::release() {
     if (!ready_) return;
     ready_ = false;
-    unload(skids_);
-    unload(tracks_);
+    for (auto* list : {&skids_, &tracks_}) {
+        for (Block& b : *list) unload(b.meshes);
+        list->clear();
+    }
     for (Chunk& c : rubber_) unload(c.meshes);
     gfx::unloadTextureSet(flat_);
     gfx::unloadTextureSet(puff_);
@@ -80,18 +82,40 @@ void Decals::init() {
     matDust_.depthBias = 0.0f;
 }
 
-void Decals::buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Mesh>& out) {
-    unload(out);
-    gfx::MeshBuilder mb;
-    for (const Effects::Mark& m : marks) {
-        const Vector3 d = Vector3Subtract(m.b, m.a);
-        const float len = std::sqrt(d.x * d.x + d.z * d.z);
-        if (len < 1e-3f) continue;
-        const Vector3 n = {-d.z / len * m.width * 0.5f, 0, d.x / len * m.width * 0.5f};
-        const Color c = {m.col.r, m.col.g, m.col.b, m.alpha};
-        quad(mb, Vector3Add(m.a, n), Vector3Add(m.b, n), Vector3Subtract(m.b, n), Vector3Subtract(m.a, n), c);
+void Decals::buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Block>& out) {
+    const size_t n = (marks.size() + kBlock - 1) / kBlock;
+    for (size_t i = n; i < out.size(); ++i) unload(out[i].meshes);
+    out.resize(n);
+    auto same = [](const Effects::Mark& a, const Effects::Mark& b) {
+        return Vector3Equals(a.a, b.a) && Vector3Equals(a.b, b.b) && a.width == b.width && a.alpha == b.alpha && a.col.r == b.col.r && a.col.g == b.col.g && a.col.b == b.col.b;
+    };
+    for (size_t k = 0; k < n; ++k) {
+        Block& bl = out[k];
+        const auto first = marks.begin() + k * kBlock, last = marks.begin() + std::min(marks.size(), (k + 1) * kBlock);
+        if (bl.of.size() == (size_t)(last - first) && std::equal(first, last, bl.of.begin(), same)) continue;
+        bl.of.assign(first, last);
+        unload(bl.meshes);
+        gfx::MeshBuilder mb;
+        Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+        for (const Effects::Mark& m : bl.of) {
+            const Vector3 d = Vector3Subtract(m.b, m.a);
+            const float len = std::sqrt(d.x * d.x + d.z * d.z);
+            if (len < 1e-3f) continue;
+            const Vector3 n = {-d.z / len * m.width * 0.5f, 0, d.x / len * m.width * 0.5f};
+            const Color c = {m.col.r, m.col.g, m.col.b, m.alpha};
+            quad(mb, Vector3Add(m.a, n), Vector3Add(m.b, n), Vector3Subtract(m.b, n), Vector3Subtract(m.a, n), c);
+            lo = Vector3Min(lo, Vector3Min(m.a, m.b));
+            hi = Vector3Max(hi, Vector3Max(m.a, m.b));
+        }
+        bl.box = {Vector3Subtract(lo, {1, 1, 1}), Vector3Add(hi, {1, 1, 1})};
+        bl.meshes = mb.build();
     }
-    out = mb.build();
+}
+
+void Decals::drawMarks(gfx::Renderer& gr, const std::vector<Block>& blocks, const gfx::Material& mat) {
+    for (const Block& b : blocks)
+        if (!b.meshes.empty() && gr.inView(b.box))
+            for (const Mesh& m : b.meshes) gr.draw(m, mat, MatrixIdentity());
 }
 
 // One 256 m stretch of the rubber map, as a mesh with shared corners: each corner's opacity is the mean of
@@ -189,8 +213,8 @@ void Decals::draw(gfx::Renderer& gr, const Effects& fx, const rr::Race& race, Ve
         buildMarks(fx.tyreTracks(), tracks_);
         buildMarks(fx.skidMarks(), skids_);
     }
-    for (const Mesh& m : tracks_) gr.draw(m, matTracks_, id);
-    for (const Mesh& m : skids_) gr.draw(m, matMarks_, id);
+    drawMarks(gr, tracks_, matTracks_);
+    drawMarks(gr, skids_, matMarks_);
 
     // dust, clods and sparks: camera-facing puffs near the camera
     if (fx.level() >= 2 && !fx.particles().empty()) {

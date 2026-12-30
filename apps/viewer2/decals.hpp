@@ -17,13 +17,21 @@ public:
 
 private:
     void init();
-    void buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Mesh>& out);
+    // Marks in blocks of kBlock, in the order they lie in the list (a ring): only the blocks that changed are built again.
+    static constexpr size_t kBlock = 200;
+    struct Block {
+        std::vector<Mesh> meshes;
+        BoundingBox box{};
+        std::vector<Effects::Mark> of;  // what it was built from
+    };
+    void buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Block>& out);
+    void drawMarks(gfx::Renderer& gr, const std::vector<Block>& blocks, const gfx::Material& mat);
     void unload(std::vector<Mesh>& m);
 
     bool ready_ = false;
     gfx::TextureSet flat_{}, puff_{};
     gfx::Material matRubber_, matMarks_, matTracks_, matDust_;
-    std::vector<Mesh> skids_, tracks_;
+    std::vector<Block> skids_, tracks_;
     unsigned skidVer_ = ~0u;
     int skidAge_ = 0;
     struct Chunk {

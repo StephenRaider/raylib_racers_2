@@ -1,6 +1,7 @@
 #include "car_render.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "mini_json.hpp"
@@ -8,6 +9,10 @@
 #include "track_scene.hpp"
 
 namespace {
+
+// The sidewalls in each compound's colour, by wheel model file and look; freed with the last car that has its own meshes.
+std::map<std::pair<std::string, int>, Texture2D> sidewalls;
+int sidewallUsers = 0;
 
 Vector3 W2(rr::Vec2 v) { return {v.x, 0, -v.y}; }
 
@@ -55,6 +60,8 @@ bool CarRender::loadPart(const std::string& file, const Finish& paint, int liver
         }
         // the wheels split into tyre (outer) and rim (inner) by distance from the axle
         gfx::MeshBuilder mb[2];
+        std::vector<int> made[2];  // the model's vertices in each, so that triangles share them
+        const bool tread = wheel && tex.width == 1024 && tex.height == 256;  // the one part that may wear a normal map
         const int tris = src.indices ? src.triangleCount : src.vertexCount / 3;
         for (int t = 0; t < tris; ++t) {
             int id[3];
@@ -66,18 +73,27 @@ bool CarRender::loadPart(const std::string& file, const Finish& paint, int liver
                 which = r > 0.74f * wheelRadius ? 0 : 1;
             }
             gfx::MeshBuilder& b = mb[which];
-            b.reserve(3);
-            int first = -1;
-            for (int k : id) {
-                gfx::Vertex v{};
-                v.p = {src.vertices[k * 3], src.vertices[k * 3 + 1], src.vertices[k * 3 + 2]};
-                v.n = src.normals ? Vector3{src.normals[k * 3], src.normals[k * 3 + 1], src.normals[k * 3 + 2]} : Vector3{0, 1, 0};
-                v.uv = src.texcoords ? Vector2{src.texcoords[k * 2], src.texcoords[k * 2 + 1]} : Vector2{0, 0};
-                v.c[0] = v.c[1] = v.c[2] = v.c[3] = 255;
-                int n = b.add(v);
-                if (first < 0) first = n;
+            if (b.reserve(3) || made[which].empty()) made[which].assign(src.vertexCount, -1);
+            int at[3];
+            for (int c = 0; c < 3; ++c) {
+                const int k = id[c];
+                int& n = made[which][k];
+                if (n < 0 || tread) {
+                    gfx::Vertex v{};
+                    v.p = {src.vertices[k * 3], src.vertices[k * 3 + 1], src.vertices[k * 3 + 2]};
+                    v.n = src.normals ? Vector3{src.normals[k * 3], src.normals[k * 3 + 1], src.normals[k * 3 + 2]} : Vector3{0, 1, 0};
+                    v.uv = src.texcoords ? Vector2{src.texcoords[k * 2], src.texcoords[k * 2 + 1]} : Vector2{0, 0};
+                    v.c[0] = v.c[1] = v.c[2] = v.c[3] = 255;
+                    if (!tread) {  // (no normal map: any tangent across the normal will do)
+                        const Vector3 t = std::fabs(v.n.x) < 0.9f ? Vector3CrossProduct(v.n, {1, 0, 0}) : Vector3Scale(Vector3CrossProduct({0, 0, 1}, v.n), v.n.x < 0 ? -1.0f : 1.0f);
+                        const Vector3 u = Vector3Normalize(t);
+                        v.t = {u.x, u.y, u.z, 1};
+                    }
+                    n = b.add(v);
+                }
+                at[c] = n;
             }
-            b.tri(first, first + 1, first + 2);
+            b.tri(at[0], at[1], at[2]);
         }
         for (int which = 0; which < 2; ++which) {
             if (!wheel && which == 1) break;
@@ -109,6 +125,80 @@ bool CarRender::loadPart(const std::string& file, const Finish& paint, int liver
         }
     }
     return true;
+}
+
+void CarRender::makeCoarse(std::vector<Part>& parts) {
+    constexpr float kCell = 0.02f;
+    typedef std::array<int, 3> Cell;
+    std::map<Cell, Vector3> where;  // each cell's one vertex position, the same for all the parts, so that no cracks open
+    for (Part& p : parts) {
+        const Mesh& m = p.mesh;
+        std::map<std::array<int, 8>, int> seen;  // cell, normal, uv
+        std::vector<Cell> cell(m.vertexCount);
+        std::vector<int> to(m.vertexCount);
+        std::vector<gfx::Vertex> v;
+        for (int i = 0; i < m.vertexCount; ++i) {
+            const Vector3 q = ((const Vector3*)m.vertices)[i], n = ((const Vector3*)m.normals)[i];
+            const Vector2 uv = ((const Vector2*)m.texcoords)[i];
+            const auto r = [](float x) { return (int)std::lround(x); };
+            const Cell c = cell[i] = {r(q.x / kCell), r(q.y / kCell), r(q.z / kCell)};
+            const auto [it, isNew] = seen.try_emplace({c[0], c[1], c[2], r(n.x * 3), r(n.y * 3), r(n.z * 3), r(uv.x * 64), r(uv.y * 64)}, (int)v.size());
+            if (isNew) {
+                gfx::Vertex w{};
+                w.p = where.try_emplace(c, q).first->second;
+                w.n = n;
+                w.uv = uv;
+                w.t = ((const Vector4*)m.tangents)[i];
+                w.c[0] = w.c[1] = w.c[2] = w.c[3] = 255;
+                v.push_back(w);
+            }
+            to[i] = it->second;
+        }
+        gfx::MeshBuilder mb;
+        for (const gfx::Vertex& w : v) mb.add(w);
+        int kept = 0;
+        for (int t = 0; t < m.triangleCount; ++t) {
+            const unsigned short* i = m.indices + 3 * t;
+            if (cell[i[0]] == cell[i[1]] || cell[i[1]] == cell[i[2]] || cell[i[0]] == cell[i[2]]) continue;
+            mb.tri(to[i[0]], to[i[1]], to[i[2]]);
+            ++kept;
+        }
+        if (kept) p.coarse = mb.build()[0];
+    }
+}
+
+std::vector<Mesh> CarRender::solidOf(const std::vector<Part>& parts, bool coarse) {
+    std::vector<Mesh> out;
+    std::vector<Vector3> v;
+    std::vector<unsigned short> idx;
+    std::map<std::array<float, 3>, int> seen;
+    auto flush = [&]() {
+        if (idx.empty()) return;
+        Mesh m{};
+        m.vertexCount = (int)v.size();
+        m.triangleCount = (int)idx.size() / 3;
+        m.vertices = (float*)MemAlloc((unsigned)(v.size() * sizeof(Vector3)));
+        m.indices = (unsigned short*)MemAlloc((unsigned)(idx.size() * 2));
+        std::copy(v.begin(), v.end(), (Vector3*)m.vertices);
+        std::copy(idx.begin(), idx.end(), m.indices);
+        UploadMesh(&m, false);
+        out.push_back(m);
+        v.clear(), idx.clear(), seen.clear();
+    };
+    for (const Part& p : parts) {
+        const Mesh& from = coarse ? p.coarse : p.mesh;
+        for (int t = 0; t < from.triangleCount; ++t) {
+            if (v.size() + 3 > 65535) flush();
+            for (int k = 0; k < 3; ++k) {
+                const float* q = from.vertices + 3 * from.indices[t * 3 + k];
+                const auto [it, isNew] = seen.try_emplace({q[0], q[1], q[2]}, (int)v.size());
+                if (isNew) v.push_back({q[0], q[1], q[2]});
+                idx.push_back((unsigned short)it->second);
+            }
+        }
+    }
+    flush();
+    return out;
 }
 
 bool CarRender::load(const std::string& dir, const Finish& paint, std::string* err) {
@@ -145,8 +235,8 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
         return FileExists(own.c_str()) ? own : dir + "/../f1_2013_02/" + name;
     };
     if (!loadPart(dir + "/body.glb", paint, livery, &body_parts_, false, 0, err, &steer_parts_, steerMat) ||
-        !loadPart(wheelFile("wheel_front.glb"), paint, -1, &wheel_parts_[0], true, wheels_[0].radius, err) ||
-        !loadPart(wheelFile("wheel_rear.glb"), paint, -1, &wheel_parts_[1], true, wheels_[2].radius, err))
+        !loadPart(wheelFile_[0] = wheelFile("wheel_front.glb"), paint, -1, &wheel_parts_[0], true, wheels_[0].radius, err) ||
+        !loadPart(wheelFile_[1] = wheelFile("wheel_rear.glb"), paint, -1, &wheel_parts_[1], true, wheels_[2].radius, err))
         return false;
     if (liveryFile_.empty() && FileExists((dir + "/livery_default.png").c_str()) && FileExists((dir + "/livery_mask.png").c_str())) {
         paintBase_ = LoadImage((dir + "/livery_default.png").c_str());
@@ -172,6 +262,10 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
             if (drs["materials"][k].str() == j["source_material"].str()) drsLivery = (int)k + 1;
         if (!loadPart(dir + "/" + drs["file"].str(), paint, drsLivery, &drs_parts_, false, 0, err)) return false;
     }
+    const std::vector<Part>* const from[kSolids] = {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1]};
+    for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1]}) makeCoarse(*list);
+    for (int k = 0; k < kSolids; ++k) solid_[k] = solidOf(*from[k], false), solidCoarse_[k] = solidOf(*from[k], true);
+    ++sidewallUsers;
     return true;
 }
 
@@ -185,6 +279,7 @@ void CarRender::shareFrom(const CarRender& src) {
     drsMax_ = src.drsMax_;
     wheel_parts_[0] = src.wheel_parts_[0];
     wheel_parts_[1] = src.wheel_parts_[1];
+    for (int k = 0; k < kSolids; ++k) solid_[k] = src.solid_[k], solidCoarse_[k] = src.solidCoarse_[k];
     for (int i = 0; i < 4; ++i) wheels_[i] = src.wheels_[i];
     wheelbase_ = src.wheelbase_;
     track_ = src.track_;
@@ -323,15 +418,16 @@ gfx::TextureSet* CarRender::tyreSet(int kind, int role, int look, const gfx::Tex
     auto* set = new gfx::TextureSet(*base);   // shares the base's other textures
     if (role == 1) {
         static const Color letters[] = {{0, 0, 0, 0}, {222, 28, 36, 255}, {244, 244, 244, 255}, {30, 175, 75, 255}, {30, 110, 235, 255}};
-        if (!sideImg_[kind].data) sideImg_[kind] = LoadImageFromTexture(base->albedo);
-        Image img = ImageCopy(sideImg_[kind]);
-        recolourLetters(img, letters[look]);
-        Texture2D t = LoadTextureFromImage(img);
-        UnloadImage(img);
-        GenTextureMipmaps(&t);
-        SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_16X);
+        Texture2D& t = sidewalls[{wheelFile_[kind], look}];
+        if (!t.id) {
+            Image img = LoadImageFromTexture(base->albedo);
+            recolourLetters(img, letters[look]);
+            t = LoadTextureFromImage(img);
+            UnloadImage(img);
+            GenTextureMipmaps(&t);
+            SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_16X);
+        }
         set->albedo = t;
-        tyreTex_.push_back(t);
     } else if (role == 2 && look >= 3) {
         Image n, o;
         treadMaps(look, &n, &o);
@@ -347,6 +443,13 @@ gfx::TextureSet* CarRender::tyreSet(int kind, int role, int look, const gfx::Tex
     }
     tyreSets_[key] = set;
     return set;
+}
+
+void CarRender::prepareTyres() {
+    for (int kind = 0; kind < 2; ++kind)
+        for (const Part& p : wheel_parts_[kind])
+            if (p.tyre == 1)
+                for (int look : {1, 2}) origin_->tyreSet(kind, 1, look, p.set);
 }
 
 void CarRender::setLook(int look) {
@@ -369,20 +472,31 @@ void CarRender::unload() {
         drs_parts_.clear();
         wheel_parts_[0].clear();
         wheel_parts_[1].clear();
+        for (auto& s : solid_) s.clear();
+        for (auto& s : solidCoarse_) s.clear();
         return;
     }
     for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1]}) {
-        for (Part& p : *list) UnloadMesh(p.mesh);
+        for (Part& p : *list) {
+            UnloadMesh(p.mesh);
+            if (p.coarse.vaoId) UnloadMesh(p.coarse);
+        }
         list->clear();
     }
     for (auto& kv : tyreSets_) delete kv.second;
     tyreSets_.clear();
     for (Texture2D& t : tyreTex_) UnloadTexture(t);
     tyreTex_.clear();
-    for (Image& i : sideImg_) {
-        UnloadImage(i);
-        i = {};
+    for (auto* set : {&solid_, &solidCoarse_})
+        for (auto& s : *set) {
+            for (Mesh& m : s) UnloadMesh(m);
+            s.clear();
+        }
+    if (!wheelFile_[0].empty() && --sidewallUsers == 0) {
+        for (auto& kv : sidewalls) UnloadTexture(kv.second);
+        sidewalls.clear();
     }
+    wheelFile_[0].clear();
     for (auto& kv : paintSets_) {
         gfx::unloadTextureSet(*kv.second);
         delete kv.second;
@@ -490,17 +604,25 @@ void CarRender::update(const rr::Car& car, const rr::Track& track, const TrackSc
 }
 
 void CarRender::draw(gfx::Renderer& r) const {
-    for (const Part& p : body_parts_) r.draw(p.mesh, p.mat, body_);
-    for (const Part& p : steer_parts_) r.draw(p.mesh, p.mat, MatrixMultiply(steerM_, body_));
-    for (const Part& p : drs_parts_) r.draw(p.mesh, p.mat, MatrixMultiply(drsM_, body_));
+    const bool far = r.pixelSize(origin()) > 0.05f;
+    auto part = [&](const Part& p, const Matrix& at) {
+        if (!far) r.draw(p.mesh, p.mat, at);
+        else if (p.coarse.vaoId) r.draw(p.coarse, p.mat, at);
+    };
+    for (const Part& p : body_parts_) part(p, body_);
+    for (const Part& p : steer_parts_) part(p, MatrixMultiply(steerM_, body_));
+    for (const Part& p : drs_parts_) part(p, MatrixMultiply(drsM_, body_));
     for (int i = 0; i < 4; ++i)
-        for (const Part& p : wheel_parts_[wheels_[i].front ? 0 : 1]) r.draw(p.mesh, p.mat, wheel_[i]);
+        for (const Part& p : wheel_parts_[wheels_[i].front ? 0 : 1]) part(p, wheel_[i]);
 }
 
 void CarRender::drawShadow(gfx::Renderer& r) const {
-    for (const Part& p : body_parts_) r.drawShadow(p.mesh, body_);
-    for (const Part& p : steer_parts_) r.drawShadow(p.mesh, MatrixMultiply(steerM_, body_));
-    for (const Part& p : drs_parts_) r.drawShadow(p.mesh, MatrixMultiply(drsM_, body_));
-    for (int i = 0; i < 4; ++i)
-        for (const Part& p : wheel_parts_[wheels_[i].front ? 0 : 1]) r.drawShadow(p.mesh, wheel_[i]);
+    auto all = [&](int k, const Matrix& at) {
+        // (cascade 0 has 5 cm texels)
+        for (const Mesh& m : (r.cascade() == gfx::Renderer::kCarCascade ? solid_ : solidCoarse_)[k]) r.drawShadow(m, at);
+    };
+    all(kBody, body_);
+    all(kSteer, MatrixMultiply(steerM_, body_));
+    all(kDrs, MatrixMultiply(drsM_, body_));
+    for (int i = 0; i < 4; ++i) all(wheels_[i].front ? kWheelF : kWheelR, wheel_[i]);
 }

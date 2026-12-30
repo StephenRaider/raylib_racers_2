@@ -341,7 +341,8 @@ int main(int argc, char** argv) {
 
     if (!cfg.soundTest.empty()) return runSoundTest(cfg, paths);
 
-    const bool shotMode = !cfg.screenshot.empty();
+    // (--bench with --at and --screenshot: the picture is the bench's last frame)
+    const bool shotMode = !cfg.screenshot.empty() && !(cfg.bench > 0 && cfg.screenshotAt > 0);
     // a screenshot without --at shows the menu
     bool inMenu = !cfg.noMenu && (!shotMode || cfg.screenshotAt < 0);
 
@@ -408,6 +409,9 @@ int main(int argc, char** argv) {
     SetTargetFPS(shotMode || cfg.bench > 0 ? 0 : 120);
     std::vector<double> benchFrames;  // --bench: wall time of each frame after the first 5 s of the race
     double benchStart = -1, benchLast = 0;
+    // with --at T as well: from race time T, fixed steps of 1/60 s, for that many seconds of racing, so that two
+    // builds draw the very same frames and their counts can be compared
+    const bool benchFixed = !shotMode && cfg.bench > 0 && cfg.screenshotAt > 0;
     SetExitKey(KEY_NULL);  // Esc goes back to the menu
 
     // The renderer and HUD are built for one track; a new track gets new ones.
@@ -467,7 +471,7 @@ int main(int argc, char** argv) {
     int shotFrames = 0;
     std::vector<MenuHit> menuHits;
 
-    if (shotMode && !inMenu && !cfg.test)
+    if ((shotMode || benchFixed) && !inMenu && !cfg.test)
         for (int n = 0; !race->cooledDown() && race->time() < cfg.screenshotAt; ++n) {
             race->step();
             if (renderer && n % 4 == 3) renderer->stepEffects(*race, 0.0f);  // lay the rubber and skid marks down
@@ -1139,7 +1143,7 @@ int main(int argc, char** argv) {
     bool quit = false;
     while (!WindowShouldClose() && !quit) {
         RR_PROF(frame());
-        const float frameDt = std::min(GetFrameTime(), 0.1f);
+        const float frameDt = benchFixed ? 1.0f / 60 : std::min(GetFrameTime(), 0.1f);
         const int n = (int)race->cars().size();
 
         if (!inMenu) wasInMenu = false;
@@ -1609,16 +1613,22 @@ int main(int argc, char** argv) {
             std::printf("%s %s at t=%.1fs\n", ok ? "saved" : "FAILED to save", cfg.screenshot.c_str(), race->time());
             break;
         }
+        if (benchFixed && !cfg.screenshot.empty() && benchFrames.size() + 1 == (size_t)std::lround(cfg.bench * 60)) {
+            rlDrawRenderBatchActive();
+            Image img = LoadImageFromScreen();
+            ExportImage(img, cfg.screenshot.c_str());
+            UnloadImage(img);
+        }
         RR_PROF(mark("swap"));
         EndDrawing();
         RR_PROF(mark("sim + app"));
         if (cfg.bench > 0) {
             const double now = GetTime();
-            if (benchStart < 0 && race->time() > 5.0) { benchStart = benchLast = now; RR_PROF(reset()); }
+            if (benchStart < 0 && race->time() > 5.0 + (benchFixed ? cfg.screenshotAt - 5.0 + 0.11 : 0.0)) { benchStart = benchLast = now; RR_PROF(reset()); }
             else if (benchStart >= 0) {
                 benchFrames.push_back(now - benchLast);
                 benchLast = now;
-                if (now - benchStart >= cfg.bench) {
+                if (benchFixed ? benchFrames.size() >= (size_t)std::lround(cfg.bench * 60) : now - benchStart >= cfg.bench) {
                     std::sort(benchFrames.begin(), benchFrames.end());
                     double sum = 0;
                     for (double f : benchFrames) sum += f;
