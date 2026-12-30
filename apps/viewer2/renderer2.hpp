@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "raylib.h"
+#include "gfx.hpp"
 #include "race.hpp"
 
 // Follow, cinematic, trackside TV, helicopter, top-down, free orbit, whole-track overview.

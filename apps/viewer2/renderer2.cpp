@@ -613,6 +613,11 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
             }
         if (lookAt >= 0 && (best > 8.0f || Vector3Distance(p.cars[lookAt]->origin(), cam.position) > 150.0f)) lookAt = -1;
     }
+    gfx::prof::mark("shadows cars");
+    auto boxOf = [&](int i) {
+        const Vector3 o = p.cars[i]->origin();
+        return BoundingBox{Vector3Subtract(o, {3.6f, 1.5f, 3.6f}), Vector3Add(o, {3.6f, 2.5f, 3.6f})};
+    };
     std::vector<char> fine(p.cars.size(), 0);
     if (lookAt >= 0) {
         const Vector3 c = p.cars[lookAt]->origin();
@@ -623,11 +628,13 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
             if (fine[i]) p.cars[i]->drawShadow(p.gr);
         p.gr.endShadows();
     }
+    gfx::prof::mark("shadows near");
     p.gr.beginShadows(Vector3Add(cam.position, Vector3Scale(fwd, 60.0f)), 110.0f, 0);
     p.scene.drawShadows(p.gr);
     for (int i = 0; i < (int)p.cars.size(); ++i)
-        if (shown(i) && !fine[i]) p.cars[i]->drawShadow(p.gr);
+        if (shown(i) && !fine[i] && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
     p.gr.endShadows();
+    gfx::prof::mark("shadows far");
     if (p.frame % 3 == 0) {
         p.gr.beginShadows(Vector3Add(cam.position, Vector3Scale(fwd, 550.0f)), 750.0f, 1);
         p.scene.drawShadows(p.gr);
@@ -646,13 +653,17 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
         const Vector3 o = p.cars[near[k].i]->origin();
         p.gr.blobs.push_back({o.x, o.z, race.cars()[near[k].i].state.yaw, o.y});
     }
+    gfx::prof::mark("scene");
     p.gr.beginScene(cam);
     p.scene.draw(p.gr);
+    gfx::prof::mark("cars");
     for (int i = 0; i < (int)p.cars.size(); ++i)
-        if (shown(i)) p.cars[i]->draw(p.gr);
+        if (shown(i) && p.gr.inView(boxOf(i))) p.cars[i]->draw(p.gr);
     p.gr.blobs.clear();
+    gfx::prof::mark("decals");
     p.fx.setLevel(opt.quality);
     p.decals.draw(p.gr, p.fx, race, cam.position);
+    gfx::prof::mark("sky, smoke");
     p.gr.drawSky();
     p.updateSmoke(race, std::min(GetFrameTime(), 0.1f));
     {
@@ -665,7 +676,9 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
         }
         p.gr.drawPuffs(puffs);
     }
+    gfx::prof::mark("resolve");
     p.gr.endScene();
+    gfx::prof::mark("post");
     p.setPost(camera, opt);
 
     rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());

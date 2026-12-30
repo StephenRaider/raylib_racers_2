@@ -406,7 +406,7 @@ int main(int argc, char** argv) {
 #endif
     if (cfg.fullscreen) ToggleFullscreen();
     SetTargetFPS(shotMode || cfg.bench > 0 ? 0 : 120);
-    std::vector<double> benchFrames;  // --bench: wall time of each frame after a 5 s warm-up
+    std::vector<double> benchFrames;  // --bench: wall time of each frame after the first 5 s of the race
     double benchStart = -1, benchLast = 0;
     SetExitKey(KEY_NULL);  // Esc goes back to the menu
 
@@ -1101,8 +1101,15 @@ int main(int argc, char** argv) {
         menu.algoChanged(1);
     }
 
+#ifdef RR2_RENDERER
+#define RR_PROF(x) gfx::prof::x
+    if (cfg.bench > 0) RR_PROF(enable());
+#else
+#define RR_PROF(x) (void)0
+#endif
     bool quit = false;
     while (!WindowShouldClose() && !quit) {
+        RR_PROF(frame());
         const float frameDt = std::min(GetFrameTime(), 0.1f);
         const int n = (int)race->cars().size();
 
@@ -1556,6 +1563,7 @@ int main(int argc, char** argv) {
         BeginDrawing();
         ClearBackground(BLACK);
         renderer->draw(*race, inMenu ? race->order()[0] : st.focus, st.view);
+        RR_PROF(mark("hud"));
         if (inMenu) hud->drawMenu(menu, menuHits);
         else if (phase == Phase::QualiDone || phase == Phase::PracticeDone) hud->drawQualiResults(st);
         else if (testing) hud->drawTest(*race, st, tv, testHits);
@@ -1569,10 +1577,12 @@ int main(int argc, char** argv) {
             std::printf("%s %s at t=%.1fs\n", ok ? "saved" : "FAILED to save", cfg.screenshot.c_str(), race->time());
             break;
         }
+        RR_PROF(mark("swap"));
         EndDrawing();
+        RR_PROF(mark("sim + app"));
         if (cfg.bench > 0) {
             const double now = GetTime();
-            if (benchStart < 0 && now > 5.0) benchStart = benchLast = now;
+            if (benchStart < 0 && race->time() > 5.0) { benchStart = benchLast = now; RR_PROF(reset()); }
             else if (benchStart >= 0) {
                 benchFrames.push_back(now - benchLast);
                 benchLast = now;
@@ -1586,6 +1596,7 @@ int main(int argc, char** argv) {
                     std::printf("bench: %zu frames in %.1f s, avg %.1f fps (%.2f ms), 1%% low %.1f fps, p99 %.2f ms, max %.2f ms, %dx%d\n",
                                 n, sum, n / sum, 1000 * sum / n, k / worst, 1000 * benchFrames[std::min(n - 1, n * 99 / 100)],
                                 1000 * benchFrames.back(), GetScreenWidth(), GetScreenHeight());
+                    RR_PROF(report());
                     break;
                 }
             }

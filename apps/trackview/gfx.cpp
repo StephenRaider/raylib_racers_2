@@ -1,6 +1,7 @@
 #include "gfx.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -40,6 +41,11 @@ CapFn enable, disable;
 typedef void (*TexParamFn)(unsigned, unsigned, int);
 TexParamFn texParameteri;
 DelFn deleteRenderbuffers;
+typedef void (*QueryCounterFn)(unsigned, unsigned);
+typedef void (*GetQueryFn)(unsigned, unsigned, unsigned long long*);
+GenFn genQueries;                 // (timer queries: core in OpenGL 3.3; only the profiler uses them)
+QueryCounterFn queryCounter;
+GetQueryFn getQueryObjectui64v;
 const unsigned RENDERBUFFER = 0x8D41, FRAMEBUFFER = 0x8D40, READ_FRAMEBUFFER = 0x8CA8, DRAW_FRAMEBUFFER = 0x8CA9;
 const unsigned COLOR_ATTACHMENT0 = 0x8CE0, DEPTH_ATTACHMENT = 0x8D00, RGBA16F = 0x881A, DEPTH_COMPONENT24 = 0x81A6;
 const unsigned COLOR_BUFFER_BIT = 0x4000, DEPTH_BUFFER_BIT = 0x100, NEAREST = 0x2600, SAMPLE_ALPHA_TO_COVERAGE = 0x809E;
@@ -952,6 +958,97 @@ Vector3 vec3Of(const mjson::Value& v, Vector3 def) {
 
 }  // namespace
 
+// ---------------------------------------------------------------- profiler
+
+namespace prof {
+namespace {
+typedef std::chrono::steady_clock Clock;
+constexpr int kSections = 24, kLag = 4;  // GPU times are read this many frames later, so nothing waits
+struct Section { const char* name; double cpu = 0, gpu = 0; };
+bool on = false;
+std::vector<Section> secs;
+int cur = -1;
+Clock::time_point t0;
+long frames = 0, gpuFrames = 0;
+long long draws = 0, tris = 0;
+struct GpuFrame { unsigned q[kSections + 1]; int sec[kSections + 1]; int n = 0; } ring[kLag];
+int slot = 0;
+int find(const char* n) {
+    for (int i = 0; i < (int)secs.size(); ++i)
+        if (!std::strcmp(secs[i].name, n)) return i;
+    secs.push_back({n});
+    return (int)secs.size() - 1;
+}
+void stamp(int sec) {
+    GpuFrame& g = ring[slot];
+    if (!gl::queryCounter || g.n > kSections) return;
+    g.sec[g.n] = sec;
+    gl::queryCounter(g.q[g.n++], 0x8E28 /* TIMESTAMP */);
+}
+}  // namespace
+
+void count(int triangles) { ++draws, tris += triangles; }
+
+void enable() {
+    on = true;
+    gl::genQueries = (gl::GenFn)glfwGetProcAddress("glGenQueries");
+    gl::queryCounter = (gl::QueryCounterFn)glfwGetProcAddress("glQueryCounter");
+    gl::getQueryObjectui64v = (gl::GetQueryFn)glfwGetProcAddress("glGetQueryObjectui64v");
+    if (!gl::genQueries || !gl::getQueryObjectui64v) gl::queryCounter = nullptr;
+    if (gl::queryCounter)
+        for (GpuFrame& g : ring) gl::genQueries(kSections + 1, g.q);
+}
+
+void mark(const char* name) {
+    if (!on) return;
+    rlDrawRenderBatchActive();  // what raylib has batched belongs to the section that drew it
+    const auto now = Clock::now();
+    if (cur >= 0) secs[cur].cpu += std::chrono::duration<double>(now - t0).count();
+    cur = find(name);
+    t0 = now;
+    stamp(cur);
+}
+
+void frame() {
+    if (!on) return;
+    mark("sim + app");
+    stamp(-1);  // closes this frame's last section
+    ++frames;
+    slot = (slot + 1) % kLag;
+    GpuFrame& g = ring[slot];
+    if (g.n > 1) {
+        unsigned long long last = 0;
+        for (int i = 0; i < g.n; ++i) {
+            unsigned long long t = 0;
+            gl::getQueryObjectui64v(g.q[i], 0x8866 /* QUERY_RESULT */, &t);
+            if (i && g.sec[i - 1] >= 0) secs[g.sec[i - 1]].gpu += (double)(t - last) * 1e-9;
+            last = t;
+        }
+        ++gpuFrames;
+    }
+    g.n = 0;
+    stamp(cur);
+}
+
+void reset() {
+    for (Section& s : secs) s.cpu = s.gpu = 0;
+    frames = gpuFrames = 0;
+    draws = tris = 0;
+}
+
+void report() {
+    if (!on || !frames) return;
+    std::printf("bench: %-14s %8s %8s   (ms a frame; CPU is submission time)\n", "section", "cpu", "gpu");
+    double c = 0, g = 0;
+    for (const Section& s : secs) {
+        const double cm = 1000 * s.cpu / frames, gm = gpuFrames ? 1000 * s.gpu / gpuFrames : 0;
+        std::printf("bench: %-14s %8.2f %8.2f\n", s.name, cm, gm);
+        c += cm, g += gm;
+    }
+    std::printf("bench: %-14s %8.2f %8.2f   %lld draws, %.2f M triangles a frame\n", "total", c, g, draws / frames, 1e-6 * tris / frames);
+}
+}  // namespace prof
+
 // ---------------------------------------------------------------- textures
 
 bool loadTextureSet(const std::string& dir, TextureSet* out, std::string* err) {
@@ -1010,6 +1107,16 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     l.skyMap = U("skyMap");
     l.blob = U("blob[0]");
     l.blobCount = U("blobCount");
+    // the sampler slots never change: three layers (0-8), shadows (9-11), sky (12, 13), colour map (14)
+    rlEnableShader(s.id);
+    int slot = 0;
+    auto S = [&](int loc) { rlSetUniform(loc, &slot, RL_SHADER_UNIFORM_INT, 1); ++slot; };
+    for (int i = 0; i < 9; ++i) S(l.tex[i]);
+    for (int i = 0; i < 3; ++i) S(l.shadow[i]);
+    S(l.spec);
+    S(l.skyMap);
+    S(l.colorMap);
+    rlDisableShader();
 }
 
 bool Renderer::init(int width, int height, std::string* err, int msaa) {
@@ -1037,6 +1144,11 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
         }
     lookUp(pbr_, L_);
     lookUp(pbrInst_, Li_);
+    for (auto [sh, d] : {std::pair<Shader*, DepthLocs*>{&depth_s_, &dl_}, {&depthCut_, &dlCut_}, {&depthInst_, &dlInst_}}) {
+        d->mvp = GetShaderLocation(*sh, "mvp");
+        d->alphaCut = GetShaderLocation(*sh, "alphaCut");
+        d->uvScale = GetShaderLocation(*sh, "uvScale");
+    }
 
     // Sun shadow map: a depth texture.
     for (int c = 0; c < kCascades; ++c) {
@@ -1286,20 +1398,19 @@ void Renderer::beginShadows(Vector3 focus, float radius, int cascade) {
 }
 
 void Renderer::drawShadow(const Mesh& m, Matrix model, unsigned alphaTex, float alphaCut, float uvScale) {
+    prof::count(m.triangleCount);
     Matrix mvp = MatrixMultiply(model, lightVP_[cascade_]);
     if (alphaTex) {
         rlEnableShader(depthCut_.id);
-        rlSetUniformMatrix(GetShaderLocation(depthCut_, "mvp"), mvp);
-        rlSetUniform(GetShaderLocation(depthCut_, "alphaCut"), &alphaCut, RL_SHADER_UNIFORM_FLOAT, 1);
-        rlSetUniform(GetShaderLocation(depthCut_, "uvScale"), &uvScale, RL_SHADER_UNIFORM_FLOAT, 1);
-        int slot = 0;
+        rlSetUniformMatrix(dlCut_.mvp, mvp);
+        rlSetUniform(dlCut_.alphaCut, &alphaCut, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(dlCut_.uvScale, &uvScale, RL_SHADER_UNIFORM_FLOAT, 1);
         rlActiveTextureSlot(0);
         rlEnableTexture(alphaTex);
-        rlSetUniform(GetShaderLocation(depthCut_, "tex"), &slot, RL_SHADER_UNIFORM_INT, 1);
         rlDisableBackfaceCulling();
     } else {
         rlEnableShader(depth_s_.id);
-        rlSetUniformMatrix(GetShaderLocation(depth_s_, "mvp"), mvp);
+        rlSetUniformMatrix(dl_.mvp, mvp);
     }
     rlEnableVertexArray(m.vaoId);
     if (m.indices) rlDrawVertexArrayElements(0, m.triangleCount * 3, 0);
@@ -1342,6 +1453,8 @@ void Renderer::beginScene(const Camera3D& cam) {
     prevViewProj_ = havePrev_ ? viewProj_ : vp;  // last frame's, for the motion blur
     havePrev_ = true;
     viewProj_ = vp;
+    for (ProgState& st : st_) st.frame = st.haveMat = false, st.blobs = -1;
+    std::fill(std::begin(bound_), std::end(bound_), 0u);
     rlEnableFramebuffer(msFbo_ ? msFbo_ : fbo_);
     rlViewport(0, 0, w_, h_);
     rlClearColor(0, 0, 0, 255);
@@ -1350,10 +1463,8 @@ void Renderer::beginScene(const Camera3D& cam) {
     rlEnableBackfaceCulling();
 }
 
-int Renderer::bindMaterial(const Material& mat, const Locs& L, Matrix model, Matrix mvp) {
-    rlSetUniformMatrix(L.mvp, mvp);
-    if (L.model >= 0) rlSetUniformMatrix(L.model, model);
-    if (L.normalMat >= 0) rlSetUniformMatrix(L.normalMat, MatrixTranspose(MatrixInvert(model)));
+// What is the same for every draw of a frame: the lights, the sky, the fog and their textures.
+void Renderer::frameUniforms(const Locs& L) {
     rlSetUniformMatrix(L.lightVP, lightVP_[0]);
     rlSetUniformMatrix(L.lightVP + 1, lightVP_[1]);
     rlSetUniformMatrix(L.lightVP + 2, lightVP_[2]);
@@ -1373,91 +1484,100 @@ int Renderer::bindMaterial(const Material& mat, const Locs& L, Matrix model, Mat
     if (haze > 0) fc = Vector3Lerp(fc, {fc.x * 1.25f + 0.10f, fc.y * 1.12f + 0.07f, fc.z * 0.98f + 0.03f}, haze);  // pale and warm
     rlSetUniform(L.fogColor, &fc, RL_SHADER_UNIFORM_VEC3, 1);
     rlSetUniform(L.specMax, &skyIntensity, RL_SHADER_UNIFORM_FLOAT, 1);
-    int layers = 0;
-    while (layers < 3 && mat.layer[layers]) ++layers;
-    rlSetUniform(L.layers, &layers, RL_SHADER_UNIFORM_INT, 1);
-    rlSetUniform(L.layerScale, mat.scale, RL_SHADER_UNIFORM_VEC3, 1);
-    rlSetUniform(L.tint, &mat.tint, RL_SHADER_UNIFORM_VEC3, 1);
-    rlSetUniform(L.layerTint, mat.layerTint, RL_SHADER_UNIFORM_VEC3, 3);
-    rlSetUniform(L.roughMul, &mat.roughness, RL_SHADER_UNIFORM_FLOAT, 1);
-    rlSetUniform(L.metalMul, &mat.metalness, RL_SHADER_UNIFORM_FLOAT, 1);
-    rlSetUniform(L.normalStrength, &mat.normalStrength, RL_SHADER_UNIFORM_FLOAT, 1);
-    rlSetUniform(L.clearcoat, &mat.clearcoat, RL_SHADER_UNIFORM_FLOAT, 1);
-    rlSetUniform(L.ccRough, &mat.clearcoatRoughness, RL_SHADER_UNIFORM_FLOAT, 1);
-    rlSetUniform(L.depthBias, &mat.depthBias, RL_SHADER_UNIFORM_FLOAT, 1);
-    rlSetUniform(L.alphaCut, &mat.alphaCut, RL_SHADER_UNIFORM_FLOAT, 1);
-    rlSetUniform(L.translucency, &mat.translucency, RL_SHADER_UNIFORM_FLOAT, 1);
-    int dec = mat.decal ? 1 : 0;
-    rlSetUniform(L.decal, &dec, RL_SHADER_UNIFORM_INT, 1);
+    rlSetUniform(L.shadowDeepen, &shadowDeepen, RL_SHADER_UNIFORM_FLOAT, 1);
+    const unsigned shared[5] = {shadowTex_[0], shadowTex_[1], shadowTex_[2], specTex_.id, skyTex_.id};
+    for (int i = 0; i < 5; ++i) {
+        rlActiveTextureSlot(9 + i);
+        rlEnableTexture(shared[i]);
+    }
+    rlActiveTextureSlot(0);
+}
+
+void Renderer::bindMaterial(const Material& mat, bool instanced, Matrix model, Matrix mvp) {
+    const Locs& L = instanced ? Li_ : L_;
+    ProgState& st = st_[instanced ? 1 : 0];
+    if (!st.frame) {
+        st.frame = true;
+        frameUniforms(L);
+    }
+    rlSetUniformMatrix(L.mvp, mvp);
+    if (L.model >= 0) rlSetUniformMatrix(L.model, model);
+    if (L.normalMat >= 0) rlSetUniformMatrix(L.normalMat, MatrixTranspose(MatrixInvert(model)));
+    if (const int n = (int)std::min(blobs.size(), (size_t)kBlobs); n != st.blobs) {
+        // (the footprints are set before the scene and cleared once the cars are drawn)
+        st.blobs = n;
+        rlSetUniform(L.blobCount, &n, RL_SHADER_UNIFORM_INT, 1);
+        if (n) rlSetUniform(L.blob, blobs.data(), RL_SHADER_UNIFORM_VEC4, n);
+    }
+    if (!st.haveMat || std::memcmp(&st.mat, &mat, sizeof mat) != 0) {
+        st.haveMat = true;
+        std::memcpy((void*)&st.mat, (const void*)&mat, sizeof mat);
+        auto flag = [](int loc, bool on) { const int v = on ? 1 : 0; rlSetUniform(loc, &v, RL_SHADER_UNIFORM_INT, 1); };
+        int layers = 0;
+        while (layers < 3 && mat.layer[layers]) ++layers;
+        rlSetUniform(L.layers, &layers, RL_SHADER_UNIFORM_INT, 1);
+        rlSetUniform(L.layerScale, mat.scale, RL_SHADER_UNIFORM_VEC3, 1);
+        rlSetUniform(L.tint, &mat.tint, RL_SHADER_UNIFORM_VEC3, 1);
+        rlSetUniform(L.layerTint, mat.layerTint, RL_SHADER_UNIFORM_VEC3, 3);
+        rlSetUniform(L.roughMul, &mat.roughness, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.metalMul, &mat.metalness, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.normalStrength, &mat.normalStrength, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.clearcoat, &mat.clearcoat, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.ccRough, &mat.clearcoatRoughness, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.depthBias, &mat.depthBias, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.alphaCut, &mat.alphaCut, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.translucency, &mat.translucency, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.grime, &mat.grime, RL_SHADER_UNIFORM_FLOAT, 1);
+        flag(L.decal, mat.decal);
+        flag(L.vertexTint, mat.vertexTint);
+        flag(L.macro, mat.macroVariation);
+        flag(L.detile, mat.detile);
+        flag(L.useColorMap, mat.colorMap != 0);
+        flag(L.a2c, mat.alphaCut > 0 && msFbo_);
+        rlSetUniform(L.colorMapRect, &mat.colorMapRect, RL_SHADER_UNIFORM_VEC4, 1);
+        rlSetUniform(L.colorMapRange, &mat.colorMapRange, RL_SHADER_UNIFORM_VEC2, 1);
+    }
     if (mat.decal) {
         rlEnableColorBlend();
         rlSetBlendMode(RL_BLEND_ALPHA);
         rlDisableDepthMask();
     }
-    int vtint = mat.vertexTint ? 1 : 0;
-    rlSetUniform(L.vertexTint, &vtint, RL_SHADER_UNIFORM_INT, 1);
-    int macro = mat.macroVariation ? 1 : 0;
-    rlSetUniform(L.macro, &macro, RL_SHADER_UNIFORM_INT, 1);
-    rlSetUniform(L.grime, &mat.grime, RL_SHADER_UNIFORM_FLOAT, 1);
-    rlSetUniform(L.shadowDeepen, &shadowDeepen, RL_SHADER_UNIFORM_FLOAT, 1);
-    {
-        int n = (int)std::min(blobs.size(), (size_t)kBlobs);
-        rlSetUniform(L.blobCount, &n, RL_SHADER_UNIFORM_INT, 1);
-        if (n) rlSetUniform(L.blob, blobs.data(), RL_SHADER_UNIFORM_VEC4, n);
-    }
-    int det = mat.detile ? 1 : 0;
-    rlSetUniform(L.detile, &det, RL_SHADER_UNIFORM_INT, 1);
-    int useCm = mat.colorMap ? 1 : 0;
-    rlSetUniform(L.useColorMap, &useCm, RL_SHADER_UNIFORM_INT, 1);
-    rlSetUniform(L.colorMapRect, &mat.colorMapRect, RL_SHADER_UNIFORM_VEC4, 1);
-    rlSetUniform(L.colorMapRange, &mat.colorMapRange, RL_SHADER_UNIFORM_VEC2, 1);
-    int a2c = (mat.alphaCut > 0 && msFbo_) ? 1 : 0;
-    rlSetUniform(L.a2c, &a2c, RL_SHADER_UNIFORM_INT, 1);
-    if (a2c) gl::enable(gl::SAMPLE_ALPHA_TO_COVERAGE);
+    if (mat.alphaCut > 0 && msFbo_) gl::enable(gl::SAMPLE_ALPHA_TO_COVERAGE);
 
-    int slot = 0;
-    auto bind = [&](int loc, unsigned id) {
+    auto bind = [&](int slot, unsigned id) {
+        if (slot && bound_[slot] == id) return;
+        bound_[slot] = id;
         rlActiveTextureSlot(slot);
         rlEnableTexture(id);
-        rlSetUniform(loc, &slot, RL_SHADER_UNIFORM_INT, 1);
-        ++slot;
     };
-    for (int l = 0; l < 3; ++l) {
-        const TextureSet* t = mat.layer[l] ? mat.layer[l] : mat.layer[0];
-        bind(L.tex[l * 3 + 0], t->albedo.id);
-        bind(L.tex[l * 3 + 1], t->normal.id);
-        bind(L.tex[l * 3 + 2], t->orm.id);
+    if (mat.colorMap) bind(14, mat.colorMap);
+    for (int l = 2; l >= 0; --l) {
+        if (!mat.layer[l]) continue;
+        bind(l * 3 + 2, mat.layer[l]->orm.id);
+        bind(l * 3 + 1, mat.layer[l]->normal.id);
+        bind(l * 3 + 0, mat.layer[l]->albedo.id);  // (slot 0 last, left active)
     }
-    bind(L.shadow[0], shadowTex_[0]);
-    bind(L.shadow[1], shadowTex_[1]);
-    bind(L.shadow[2], shadowTex_[2]);
-    bind(L.spec, specTex_.id);
-    bind(L.skyMap, skyTex_.id);
-    bind(L.colorMap, mat.colorMap ? mat.colorMap : specTex_.id);
+    rlActiveTextureSlot(0);
     if (mat.doubleSided) rlDisableBackfaceCulling();
-    return slot;
 }
 
-void Renderer::unbindMaterial(int slots, const Material& mat) {
+void Renderer::unbindMaterial(const Material& mat) {
     if (mat.doubleSided) rlEnableBackfaceCulling();
     if (mat.alphaCut > 0 && msFbo_) gl::disable(gl::SAMPLE_ALPHA_TO_COVERAGE);
     if (mat.decal) rlEnableDepthMask();  // (blending stays on, as raylib's 2D drawing expects)
-    for (int i = slots - 1; i >= 0; --i) {
-        rlActiveTextureSlot(i);
-        rlDisableTexture();
-    }
-    rlActiveTextureSlot(0);
+    rlDisableTexture();                  // slot 0, which raylib and the texture loaders use
     rlDisableShader();
 }
 
 void Renderer::draw(const Mesh& m, const Material& mat, Matrix model) {
+    prof::count(m.triangleCount);
     rlEnableShader(pbr_.id);
-    int slots = bindMaterial(mat, L_, model, MatrixMultiply(model, viewProj_));
+    bindMaterial(mat, false, model, MatrixMultiply(model, viewProj_));
     rlEnableVertexArray(m.vaoId);
     if (m.indices) rlDrawVertexArrayElements(0, m.triangleCount * 3, 0);
     else rlDrawVertexArray(0, m.vertexCount);
     rlDisableVertexArray();
-    unbindMaterial(slots, mat);
+    unbindMaterial(mat);
 }
 
 namespace {
@@ -1479,26 +1599,26 @@ void unbindInstances() {
 void Renderer::drawInstanced(const Mesh& m, const Material& mat, unsigned instances, int count) {
     if (count <= 0) return;
     rlEnableShader(pbrInst_.id);
-    int slots = bindMaterial(mat, Li_, MatrixIdentity(), viewProj_);
+    prof::count(m.triangleCount * count);
+    bindMaterial(mat, true, MatrixIdentity(), viewProj_);
     rlEnableVertexArray(m.vaoId);
     bindInstances(instances);
     rlDrawVertexArrayElementsInstanced(0, m.triangleCount * 3, 0, count);
     unbindInstances();
     rlDisableVertexArray();
-    unbindMaterial(slots, mat);
+    unbindMaterial(mat);
 }
 
 void Renderer::drawShadowInstanced(const Mesh& m, unsigned instances, int count, unsigned alphaTex, float alphaCut) {
     if (count <= 0) return;
+    prof::count(m.triangleCount * count);
     rlEnableShader(depthInst_.id);
-    rlSetUniformMatrix(GetShaderLocation(depthInst_, "mvp"), lightVP_[cascade_]);
-    rlSetUniform(GetShaderLocation(depthInst_, "alphaCut"), &alphaCut, RL_SHADER_UNIFORM_FLOAT, 1);
+    rlSetUniformMatrix(dlInst_.mvp, lightVP_[cascade_]);
+    rlSetUniform(dlInst_.alphaCut, &alphaCut, RL_SHADER_UNIFORM_FLOAT, 1);
     float one = 1.0f;
-    rlSetUniform(GetShaderLocation(depthInst_, "uvScale"), &one, RL_SHADER_UNIFORM_FLOAT, 1);
-    int slot = 0;
+    rlSetUniform(dlInst_.uvScale, &one, RL_SHADER_UNIFORM_FLOAT, 1);
     rlActiveTextureSlot(0);
     rlEnableTexture(alphaTex);
-    rlSetUniform(GetShaderLocation(depthInst_, "tex"), &slot, RL_SHADER_UNIFORM_INT, 1);
     rlDisableBackfaceCulling();
     rlEnableVertexArray(m.vaoId);
     bindInstances(instances);

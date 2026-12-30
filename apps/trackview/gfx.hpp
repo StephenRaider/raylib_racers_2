@@ -10,6 +10,16 @@
 
 namespace gfx {
 
+// Frame profiler for `--bench`: CPU and GPU time per named section of the frame, plus draw calls and
+// triangles. mark() ends the running section and starts the next; off (and free) unless enabled.
+namespace prof {
+void enable();
+void frame();                 // at the top of each frame
+void mark(const char* name);  // name must be a string literal
+void reset();                 // forget what was measured so far (after a warm-up)
+void report();                // prints the averages
+}  // namespace prof
+
 // One PBR texture set (assets/materials/<name>/albedo.jpg, normal.jpg, orm.jpg).
 struct TextureSet {
     Texture2D albedo{}, normal{}, orm{};
@@ -183,8 +193,13 @@ private:
         int carShadow;
     } L_{}, Li_{};  // plain and instanced
     void lookUp(Shader& s, Locs& l);
-    int bindMaterial(const Material& mat, const Locs& l, Matrix model, Matrix mvp);
-    void unbindMaterial(int slots, const Material& mat);
+    // What each of the two scene programs was last given, so that a draw only sends what changed.
+    struct ProgState { bool frame = false, haveMat = false; int blobs = -1; Material mat; } st_[2];
+    unsigned bound_[16] = {};   // textures on the scene's slots since beginScene (slot 0 is always rebound)
+    void frameUniforms(const Locs& l);
+    struct DepthLocs { int mvp = -1, alphaCut = -1, uvScale = -1; } dl_, dlCut_, dlInst_;
+    void bindMaterial(const Material& mat, bool instanced, Matrix model, Matrix mvp);
+    void unbindMaterial(const Material& mat);
     void createTargets();
     void freeTargets();
 };

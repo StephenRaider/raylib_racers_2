@@ -37,11 +37,11 @@ void Decals::release() {
     ready_ = false;
     unload(skids_);
     unload(tracks_);
-    for (Chunk& c : rubber_) UnloadMesh(c.mesh);
+    for (Chunk& c : rubber_) unload(c.meshes);
     gfx::unloadTextureSet(flat_);
     gfx::unloadTextureSet(puff_);
     rubber_.clear();
-    rubberVer_ = skidVer_ = ~0u;
+    skidVer_ = ~0u;
 }
 
 void Decals::unload(std::vector<Mesh>& m) {
@@ -94,33 +94,65 @@ void Decals::buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Mes
     out = mb.build();
 }
 
-void Decals::buildRubber(const rr::Race& race, const rr::TrackRubber& rub) {
-    for (Chunk& c : rubber_) UnloadMesh(c.mesh);
-    rubber_.clear();
+// One 256 m stretch of the rubber map, as a mesh with shared corners: each corner's opacity is the mean of
+// the cells round it, so the line fades at its edges instead of showing the cells.
+void Decals::buildRubber(Chunk& ch, int c0, const rr::Race& race, const rr::TrackRubber& rub) {
+    constexpr int kL = rr::TrackRubber::kLanes;
     const rr::Track& tr = race.track();
     const float cs = rr::TrackRubber::kCellS, cl = rr::TrackRubber::kCellL;
-    auto pt = [&](float s, float l) {
-        const rr::Vec2 p = tr.pointAt(s, l);
-        return Vector3{p.x, tr.heightAt(s, l) + 0.004f, -p.y};
+    const int cols = std::min(rub.cols() - c0, kRubberCols);
+    auto alphaOf = [&](int col, int lane) {
+        if (lane < 0 || lane >= kL) return 0.0f;
+        const float r = rub.cell((c0 + col + rub.cols()) % rub.cols(), lane);
+        return r < 0.03f ? 0.0f : 140.0f * std::pow(r, 0.6f);
     };
-    for (int c0 = 0; c0 < rub.cols(); c0 += kRubberCols) {
-        gfx::MeshBuilder mb;
-        Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
-        for (int col = c0; col < std::min(rub.cols(), c0 + kRubberCols); ++col)
-            for (int lane = 0; lane < rr::TrackRubber::kLanes; ++lane) {
-                const float r = rub.cell(col, lane);
-                if (r < 0.03f) continue;
-                const float s0 = col * cs, s1 = s0 + cs;
-                const float l0 = (lane - rr::TrackRubber::kLanes / 2) * cl, l1 = l0 + cl;
-                const Vector3 a = pt(s0, l0), b = pt(s1, l0), c = pt(s1, l1), d = pt(s0, l1);
-                quad(mb, a, b, c, d, Color{14, 14, 16, (unsigned char)(140 * std::pow(r, 0.6f))});
-                for (const Vector3& v : {a, c}) {
-                    lo = Vector3Min(lo, v);
-                    hi = Vector3Max(hi, v);
-                }
-            }
-        for (Mesh& m : mb.build()) rubber_.push_back({m, {Vector3Subtract(lo, {2, 2, 2}), Vector3Add(hi, {2, 2, 2})}});
+    std::vector<float> cell((size_t)(cols + 2) * kL);  // with a column either side
+    for (int c = -1; c <= cols; ++c)
+        for (int l = 0; l < kL; ++l) cell[(size_t)(c + 1) * kL + l] = alphaOf(c, l);
+    // unchanged to the eye since it was built: keep the mesh
+    if (ch.cell.size() == cell.size()) {
+        float most = 0;
+        for (size_t i = 0; i < cell.size(); ++i) most = std::max(most, std::fabs(cell[i] - ch.cell[i]));
+        if (most < 4.0f) return;
     }
+    ch.cell = cell;
+    auto at = [&](int c, int l) { return l < 0 || l >= kL ? 0.0f : cell[(size_t)(c + 1) * kL + l]; };
+    if (ch.pos.empty()) {
+        ch.pos.reserve((size_t)(cols + 1) * (kL + 1));
+        Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+        for (int c = 0; c <= cols; ++c)
+            for (int l = 0; l <= kL; ++l) {
+                const float s = (c0 + c) * cs, lat = (l - kL / 2) * cl;
+                const rr::Vec2 p = tr.pointAt(s, lat);
+                const Vector3 v{p.x, tr.heightAt(s, lat) + 0.004f, -p.y};
+                ch.pos.push_back(v);
+                lo = Vector3Min(lo, v);
+                hi = Vector3Max(hi, v);
+            }
+        ch.box = {Vector3Subtract(lo, {2, 2, 2}), Vector3Add(hi, {2, 2, 2})};
+    }
+    unload(ch.meshes);
+    gfx::MeshBuilder mb;
+    std::vector<int> idx((size_t)(cols + 1) * (kL + 1), -1);  // one chunk of the builder holds them all (65 x 33)
+    auto corner = [&](int c, int l) {
+        int& i = idx[(size_t)c * (kL + 1) + l];
+        if (i < 0) {
+            const float a = 0.25f * (at(c - 1, l - 1) + at(c - 1, l) + at(c, l - 1) + at(c, l));
+            i = mb.add(vert(ch.pos[(size_t)c * (kL + 1) + l], {0.5f, 0.5f}, Color{14, 14, 16, (unsigned char)a}));
+        }
+        return i;
+    };
+    for (int c = 0; c < cols; ++c)
+        for (int l = 0; l < kL; ++l) {
+            bool any = false;  // a corner of this cell touches rubber
+            for (int dc = -1; dc <= 1 && !any; ++dc)
+                for (int dl = -1; dl <= 1; ++dl) any |= at(c + dc, l + dl) > 0;
+            if (!any) continue;
+            const int i0 = corner(c, l), i1 = corner(c + 1, l), i2 = corner(c + 1, l + 1), i3 = corner(c, l + 1);
+            mb.tri(i0, i1, i2);  // (the material is double sided)
+            mb.tri(i0, i2, i3);
+        }
+    ch.meshes = mb.build();
 }
 
 void Decals::draw(gfx::Renderer& gr, const Effects& fx, const rr::Race& race, Vector3 camPos) {
@@ -128,19 +160,27 @@ void Decals::draw(gfx::Renderer& gr, const Effects& fx, const rr::Race& race, Ve
     if (!ready_) init();
     if (race_ != &race) {
         race_ = &race;
-        rubberVer_ = skidVer_ = ~0u;
+        for (Chunk& c : rubber_) unload(c.meshes);
+        rubber_.clear();
+        skidVer_ = ~0u;
     }
     const Matrix id = MatrixIdentity();
 
     // the rubber on the racing line: the sim's own map, rebuilt a couple of times a second while cars lay it
     if (const rr::TrackRubber* rub = race.rubber()) {
-        if ((rub->version() != rubberVer_ && ++rubberAge_ >= 20) || rubber_.empty()) {
-            rubberVer_ = rub->version();
-            rubberAge_ = 0;
-            buildRubber(race, *rub);
+        // one stretch a frame, in turn: rebuilding the whole lap's map at once dropped a frame every time
+        const int n = (rub->cols() + kRubberCols - 1) / kRubberCols;
+        if ((int)rubber_.size() != n) {
+            for (Chunk& c : rubber_) unload(c.meshes);
+            rubber_.assign(n, Chunk{});
+            for (int i = 0; i < n; ++i) buildRubber(rubber_[i], i * kRubberCols, race, *rub);
+        } else {
+            rubberNext_ = (rubberNext_ + 1) % n;
+            buildRubber(rubber_[rubberNext_], rubberNext_ * kRubberCols, race, *rub);
         }
         for (const Chunk& c : rubber_)
-            if (gr.inView(c.box)) gr.draw(c.mesh, matRubber_, id);
+            if (gr.inView(c.box))
+                for (const Mesh& m : c.meshes) gr.draw(m, matRubber_, id);
     }
     // skid marks and tyre tracks: rebuilt when one was added (at most a few times a second)
     if (fx.marksVersion() != skidVer_ && ++skidAge_ >= 6) {

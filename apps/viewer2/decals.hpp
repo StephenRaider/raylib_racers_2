@@ -18,7 +18,6 @@ public:
 private:
     void init();
     void buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Mesh>& out);
-    void buildRubber(const rr::Race& race, const rr::TrackRubber& rub);
     void unload(std::vector<Mesh>& m);
 
     bool ready_ = false;
@@ -27,9 +26,14 @@ private:
     std::vector<Mesh> skids_, tracks_;
     unsigned skidVer_ = ~0u;
     int skidAge_ = 0;
-    struct Chunk { Mesh mesh; BoundingBox box; };
+    struct Chunk {
+        std::vector<Mesh> meshes;
+        BoundingBox box{};
+        std::vector<Vector3> pos;  // the corners, once
+        std::vector<float> cell;   // the opacities it was built from
+    };
+    void buildRubber(Chunk& ch, int c0, const rr::Race& race, const rr::TrackRubber& rub);
     std::vector<Chunk> rubber_;
     const rr::Race* race_ = nullptr;
-    unsigned rubberVer_ = ~0u;
-    int rubberAge_ = 0;
+    int rubberNext_ = 0;
 };
