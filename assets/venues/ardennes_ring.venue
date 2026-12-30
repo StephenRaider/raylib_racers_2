@@ -1,0 +1,129 @@
+# Trackside of "Ardennes Ring" (tracks/spa.trk), added to the track file's own features: steep forest, stands cut into
+# the hillside, crowds on grass banks among the trees, half-timbered and slate-roofed houses, a village down the valley.
+# Viewer only; see docs/visual_overhaul/VENUES.md. The pits are on the right, 6702..271.
+
+# --- the forest: close to the fences, set back where people are
+feature clearing left 6600 1000
+feature clearing right 6600 640
+feature forest left 620 1000 0.85 24 0.25
+feature forest right 660 1000 0.9 20 0.25
+feature forest both 1000 1250 0.95 42 0.2
+feature forest both 1250 1800 0.95 16 0.15
+feature forest left 1800 2150 0.9 38 0.2
+feature forest right 1800 2150 0.95 30 0.2
+feature forest both 2150 2600 0.95 30 0.2
+feature forest both 2600 2860 0.95 14 0.15
+feature forest both 2860 3300 0.95 32 0.2
+feature forest both 3300 3500 0.95 14 0.15
+feature forest both 3500 3900 0.9 40 0.3
+feature forest both 3900 4300 0.95 16 0.2
+feature forest both 4300 4950 0.9 30 0.25
+feature forest both 4950 5650 0.95 24 0.15
+feature forest both 5650 6100 0.9 36 0.3
+feature forest both 6100 6400 0.9 18 0.2
+feature forest both 6400 6600 0.9 40 0.3
+
+# --- the pit straight and the hairpin
+feature gantry both 0 0 rr2_r
+feature grandstand left 6700 6890 14 7 0 0.95 0.45 aurelia_n
+feature grandstand left 10 180 12 7 0 0.93 0.45 nordwind_g
+feature grandstand left 190 290 12 9 0 0.92 0.5 veloce_y
+feature grandstand left 305 395 14 10 0 0.93 0.55 rr2_r
+feature screen left 280 280 18 14
+feature houses right 400 560 30 0 2 16
+feature tents right 440 560 14 9
+feature houses left 500 640 45 0 3 17
+feature church left 570 570 100
+feature flags left 6700 280 30 3.5
+feature hoarding left 6690 300 aurelia_n 0 0.95
+feature hoarding right 290 520 veloce_y 0 0.95
+feature fence left 6700 240 4
+
+# --- down to the compression and up the hill: banks full of people
+feature crowd left 720 880 8 22 0.45 0.4
+feature crowd right 760 900 14 30 0.5 0.4
+feature crowd left 900 1040 14 30 0.6 0.4
+feature grandstand right 1080 1200 16 10 0 0.94 0.5 veloce_y
+feature grandstand left 1215 1330 10 9 2 0.92 0.45 rr2_k
+feature crowd left 1140 1210 10 26 0.55 0.4
+feature camping right 1300 1400 24 20 0.6
+feature houses left 1140 1180 46 3 1 17
+feature fence left 700 900 3.8
+feature hoarding both 640 1250 mixed 0 0.95 nordwind_g apex_b
+feature paint left 1080 1230 1.3 6 tarmac
+
+# --- the long climb
+feature crowd left 1500 1700 8 14 0.25 0.4
+feature hoarding both 1250 1800 mixed 0 0.95 kestrel_t orbis_o meridio_w
+feature serviceroad right 1500 2100 6 4
+
+# --- the chicane at the top
+feature bank left 1780 2140 7
+feature grandstand left 1820 1960 14 8 0 0.94 0.55 nordwind_g
+feature grandstand right 1900 2060 10 9 2 0.93 0.5 apex_w
+feature crowd left 1960 2120 8 26 0.6 0.4
+feature crowd right 1770 1890 8 18 0.45 0.45
+feature screen left 2080 2080 16 -10
+feature tents left 1800 2000 27 9
+feature hoarding both 1800 2150 mixed 0 0.95 veloce_y veloce_k solaria_w
+feature paint left 1860 1960 1.3 7 tarmac
+feature paint right 1940 2050 1.3 7 tarmac
+feature crowd left 2390 2500 9 26 0.55 0.4
+feature bank left 2240 2330 6
+feature crowd left 2240 2330 9 26 0.55 0.4
+feature hoarding both 2150 2900 mixed 0 0.95 voltara_v nordwind_w
+
+# --- the downhill hairpin and the wood
+feature bank left 2860 3080 8
+feature crowd left 2880 3060 11 28 0.6 0.4
+feature camping left 2700 2830 18 24 0.7
+feature crowd right 3150 3260 8 22 0.55 0.4
+feature hoarding both 2900 3500 mixed 0 0.95 nordwind_g fontana_g rr2_r
+feature paint right 3150 3280 1.3 6 tarmac
+feature parking right 3360 3450 18 2 0.85
+
+# --- the long double left: the great bank
+feature bank right 3560 3900 11
+feature grandstand right 3640 3800 16 8 0 0.94 0.55 veloce_y
+feature crowd right 3560 3638 8 28 0.65 0.4
+feature crowd right 3805 3920 8 28 0.65 0.4
+feature camping right 3660 3820 34 20 0.5
+feature crowd left 3900 4060 9 24 0.45 0.45
+feature screen left 3700 3700 22 8
+feature hoarding both 3500 4100 mixed 0 0.95 veloce_y veloce_y apex_w
+feature fence left 3900 3980 3.8
+feature paint right 3660 3830 1.3 7 tarmac
+
+# --- the fast descent
+feature bank left 4330 4520 7
+feature grandstand left 4390 4470 10 9 2 0.92 0.45 orbis_o
+feature crowd left 4475 4560 8 24 0.55 0.4
+feature crowd right 4540 4660 8 22 0.5 0.4
+feature crowd left 4790 4900 9 22 0.45 0.45
+feature houses right 4700 4900 70 1 2 18
+feature camping left 4950 5050 22 26 0.6
+feature bank left 5060 5200 6
+feature grandstand left 5080 5200 12 9 0 0.93 0.5 meridio_w
+feature crowd right 5200 5340 8 22 0.45 0.4
+feature hoarding both 4100 4950 mixed 0 0.95 kestrel_t solaria_w voltara_v
+feature hoarding both 4950 5650 mixed 0 0.95 nordwind_g veloce_k
+
+# --- the flat-out run back
+feature houses right 5480 5640 36 0 2 19
+feature church right 5560 5560 80
+feature crowd left 5740 5960 10 26 0.5 0.4
+feature crowd right 5950 6060 8 20 0.4 0.45
+feature hoarding both 5650 6420 mixed 0 0.95 veloce_y nordwind_w aurelia_n
+
+# --- the last chicane
+feature grandstand left 6440 6560 14 9 1 0.94 0.5 veloce_y
+feature grandstand left 6590 6690 12 8 0 0.93 0.55 apex_b
+feature crowd right 6420 6500 8 18 0.45 0.5
+feature screen right 6640 6640 20 0
+feature hoarding both 6420 6695 mixed 0 0.95 rr2_r veloce_y
+
+# --- all round
+feature poles both 420 6600 85 4 9 1
+feature tvtower left 800 6300 6 6 760
+feature tvtower right 1300 6200 6 6 880
+feature brakeboards left 0 6899

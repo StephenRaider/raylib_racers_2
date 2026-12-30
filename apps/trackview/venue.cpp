@@ -7,6 +7,7 @@
 // is culled and a full view costs a few dozen draw calls. Signs, people and windows share one atlas
 // (tools/make_venue_atlas.py). Nothing here touches the simulation.
 #include "track_scene.hpp"
+#include "venue_a.hpp"
 
 #ifdef _MSC_VER
 #pragma warning(disable : 4996)  // sscanf
@@ -65,8 +66,9 @@ constexpr int kNumBrands = 15;
 // Colours by name, for the arguments that take one.
 struct NamedCol { const char* name; Col c; };
 const NamedCol kColours[] = {{"white", kWhite}, {"red", kRed}, {"blue", kBlue}, {"green", kGreen}, {"yellow", kYellow}, {"grey", kConcrete},
-                             {"black", kBlack}, {"orange", kOrange}, {"lightblue", {0.12f, 0.33f, 0.58f}}};
-constexpr int kNumColours = 9;
+                             {"black", kBlack}, {"orange", kOrange}, {"lightblue", {0.12f, 0.33f, 0.58f}},
+                             {"tarmac", {0.135f, 0.132f, 0.128f}}, {"sand", {0.52f, 0.40f, 0.22f}}};  // paved and sandy run-off, for "paint"
+constexpr int kNumColours = 11;
 Col colourOf(float i) { return kColours[std::clamp((int)i, 0, kNumColours - 1)].c; }
 
 const char* const kKinds[] = {"grandstand", "hoarding", "billboard", "fence", "tyrewall", "tecpro", "marshal", "crowd", "bridge", "gantry", "poles",
@@ -77,7 +79,7 @@ struct Region { float x = 0, y = 0, w = 1, h = 1; };  // of the atlas, 0..1
 using Atlas = std::map<std::string, Region>;
 
 // thin: posts, tubes and rails, which nobody misses far away; crowd: the single people, likewise (their rows stay in sign)
-struct Cell { gfx::MeshBuilder solid, thin, sign, crowd, glass, fence, paint; };
+struct Cell { gfx::MeshBuilder solid, thin, sign, crowd, glass, fence, paint, turf; };  // turf: sand, matt
 
 // An object's own axes: x along the track, y up, z away from it.
 struct Frame {
@@ -100,6 +102,7 @@ public:
     std::map<int, Cell> cells;
 
     void build(const Feature& f, const std::vector<Feature>& all);
+    void extras(const Feature& f, int side);  // the kinds of venue_a.cpp
     void pitBuilding(float s0, float s1);
 
 private:
@@ -251,7 +254,7 @@ private:
         picture(f.at(x0, y0, z), f.at(x1, y0, z), f.at(x1, y1, z), f.at(x0, y1, z), r, tint);
     }
     // One person of a strip of them (46 seated, fewer standing), feet or seat at p, looking towards `look`.
-    void person(Vector3 p, Vector3 look, const Region& r, float h, int seed, float lean = 0.0f) {
+    void person(Vector3 p, Vector3 look, const Region& r, float h, int seed, float lean = 0.0f, Col tint = {1, 1, 1}) {
         const float aspect = r.h > 0 ? 40.0f / (r.h * 2048.0f) : 0.5f;
         const int n = std::max(1, (int)std::lround((r.w * 2048.0f + 4.0f) / 44.0f));
         const int k = (int)(hash3(seed, 11, 3) % (unsigned)n);
@@ -262,7 +265,7 @@ private:
         const Vector3 top = up(h * std::cos(lean)) - look * (h * std::sin(lean));
         const float t = 0.55f + 0.33f * rnd(seed, 14, 3);
         const Vector3 nrm = Vector3Normalize(look * 0.75f + up(0.65f));
-        pictureN(p - right, p + right, p + right + top, p - right + top, nrm, r, {t, t * 0.985f, t * 0.96f}, u0, u1, 0.7f, true);
+        pictureN(p - right, p + right, p + right + top, p - right + top, nrm, r, {t * tint.r, t * 0.985f * tint.g, t * 0.96f * tint.b}, u0, u1, 0.7f, true);
     }
     void flag(Vector3 pole, Vector3 along, const char* name, float w) {
         const Region r = region(name);
@@ -1300,6 +1303,17 @@ void Kit::pitBuilding(float s0, float s1) {
 
 // ---------------------------------------------------------------- dispatch
 
+void Kit::extras(const Feature& f, int side) {
+    const venue_a::Ctx ctx{tr,
+                           [this](float s) { at(s); return venue_a::Sink{&c_->solid, &c_->thin, &c_->glass, &c_->turf}; },
+                           ground_, clear_,
+                           [this](Vector3 p, Vector3 look, bool sitting, float r, float g, float b, int seed) {
+                               if (sitting) person(p - up(0.12f), look, region("sit_mix"), 1.16f, seed, 0.3f, {r, g, b});
+                               else person(p, look, region("stand_mix"), 1.74f, seed, 0.0f, {r, g, b});
+                           }};
+    venue_a::build(ctx, f, side);
+}
+
 void Kit::build(const Feature& f, const std::vector<Feature>& all) {
     all_ = &all;
     if (f.kind == "bridge" || f.kind == "gantry") { overhead(f, f.kind == "gantry"); return; }
@@ -1331,6 +1345,7 @@ void Kit::build(const Feature& f, const std::vector<Feature>& all) {
         else if (k == "paint") paint(f, side);
         else if (k == "banking") banking(f, side);
         else if (k == "paddock") paddock(f, side);
+        else if (venue_a::isKind(k)) extras(f, side);
     }
 }
 
@@ -1372,7 +1387,7 @@ void TrackScene::loadVenue(const std::string& assetsDir) {
                 continue;
             }
             if (!std::isfinite(f.s0) || !std::isfinite(f.s1) || std::fabs(f.s0) > 1e6f || std::fabs(f.s1) > 1e6f) { warn("bad distance"); continue; }
-            if (std::find_if(std::begin(kKinds), std::end(kKinds), [&](const char* k) { return f.kind == k; }) == std::end(kKinds)) {
+            if (std::find_if(std::begin(kKinds), std::end(kKinds), [&](const char* k) { return f.kind == k; }) == std::end(kKinds) && !venue_a::isKind(f.kind)) {
                 warn("unknown kind '" + f.kind + "'");
                 continue;
             }
@@ -1464,7 +1479,7 @@ bool TrackScene::featureFootprint(const Feature& f, float* from, float* to) {
     if (f.kind == "tvtower") return band(arg(0, 3.5f) - 3.0f, arg(0, 3.5f) + 3.0f);
     if (f.kind == "bridge" || f.kind == "gantry") return band(0.0f, 7.0f);
     if (f.kind == "timingtower") return band(arg(0, 6) - 4.0f, arg(0, 6) + 4.0f);
-    return false;
+    return venue_a::footprint(f, from, to);
 }
 
 bool TrackScene::builtUpon(float s, int side, float beyond) const {
@@ -1578,6 +1593,11 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     solid.doubleSided = true;
     part(&Cell::solid, solid, true, false);
     part(&Cell::thin, solid, true, false, 420.0f);
+    gfx::Material turf = solid;  // no sheen at grazing angles, which turns sand white against the sun
+    turf.roughness = 1.6f;
+    turf.normalStrength = 0.0f;
+    turf.doubleSided = false;
+    part(&Cell::turf, turf, true, false);
     gfx::Material sign;
     sign.layer[0] = &venueAtlas_;
     sign.scale[0] = 1.0f;
