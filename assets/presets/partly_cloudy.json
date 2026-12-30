@@ -1,0 +1,8 @@
+{
+  "title": "Partly cloudy",
+  "sky": ["kloofendal_partly_cloudy"],
+  "exposure": 1.05,
+  "fog": {"density": 0.00022},
+  "grade": {"vignette": 0.12, "bloom": 0.15, "bloom_threshold": 1.0},
+  "blur": {"lens": 5, "haze": 0.8}
+}

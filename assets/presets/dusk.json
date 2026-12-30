@@ -1,0 +1,11 @@
+{
+  "title": "Dusk",
+  "sky": ["dusk", "evening", "kloofendal_partly_cloudy"],
+  "sky_intensity": 0.27,
+  "exposure": 1.25,
+  "sun": {"color": [1.0, 0.56, 0.27], "intensity": 2.3, "elevation": 11, "azimuth": 60, "disc": false},
+  "fog": {"density": 0.0003},
+  "grade": {"neutral": 0.8, "vignette": 0.14, "bloom": 0.16, "bloom_threshold": 1.1},
+  "blur": {"lens": 5, "haze": 0.9},
+  "lamps": {"key": 0.0, "fill": [1.25, 1.32, 1.4], "power": 0.6}
+}

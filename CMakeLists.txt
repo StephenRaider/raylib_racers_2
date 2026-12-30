@@ -131,7 +131,8 @@ if(RR_BUILD_VIEWER)
     apps/trackview/gfx.cpp
     apps/trackview/track_scene.cpp
     apps/trackview/track_features.cpp
-    apps/trackview/venue.cpp)
+    apps/trackview/venue.cpp
+    apps/trackview/atmosphere.cpp)
   target_include_directories(rr_gfx PUBLIC apps/trackview)
   target_link_libraries(rr_gfx PUBLIC rr_core raylib)
   target_compile_options(rr_gfx PRIVATE ${RR_WARNINGS} $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-missing-field-initializers>)
@@ -157,6 +158,7 @@ if(RR_BUILD_VIEWER)
     apps/viewer/engine_sound.cpp apps/viewer/surface_sound.cpp apps/viewer/race_audio.cpp
     apps/viewer/effects.cpp
     apps/viewer2/renderer2.cpp
+    apps/viewer2/presets.cpp
     apps/viewer2/decals.cpp
     apps/viewer2/car_render.cpp)
   target_compile_definitions(rr_viewer2 PRIVATE RR2_RENDERER=1)

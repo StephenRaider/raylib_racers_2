@@ -266,7 +266,12 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
     buildProps(assetsDir);
     buildFeatures(assetsDir);
     buildVenue(assetsDir);
-    for (Part& p : parts_) {
+    for (Part& p : parts_) finishPart(p);
+    return true;
+}
+
+void TrackScene::finishPart(Part& p) {
+    {
         p.boxes.clear();
         for (Mesh& mesh : p.lod) {
             for (float** a : {&mesh.vertices, &mesh.normals, &mesh.tangents, &mesh.texcoords, &mesh.texcoords2}) {
@@ -286,7 +291,6 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
             mesh.colors = nullptr;
         }
     }
-    return true;
 }
 
 void TrackScene::unload() {
@@ -295,6 +299,10 @@ void TrackScene::unload() {
         for (Mesh& m : p.lod) UnloadMesh(m);
     }
     parts_.clear();
+    if (groundMap_.tex) rlUnloadTexture(groundMap_.tex);
+    groundMap_ = GroundMap{};
+    lampHeads_.clear();
+    lampsOn_ = lampsBuilt_ = false;
     for (TreeType& tt : treeTypes_) {
         if (tt.lod[1].vaoId != tt.lod[0].vaoId) UnloadMesh(tt.lod[1]);
         UnloadMesh(tt.lod[0]);
@@ -1317,7 +1325,7 @@ const Mesh& TrackScene::pick(const Part& p, size_t i, Vector3 cam, bool coarse) 
 void TrackScene::drawShadows(gfx::Renderer& r) const {
     const Vector3 cam = r.cameraPosition();
     for (const Part& p : parts_) {
-        if (!p.shadows || (p.maxDist > 0 && r.cascade() == 1)) continue;
+        if (!p.shadows || p.cutout || (p.night && !lampsOn_) || (p.maxDist > 0 && r.cascade() == 1)) continue;
         for (size_t i = 0; i < p.meshes.size(); ++i)
             if (r.inShadowView(p.boxes[i]))
                 r.drawShadow(pick(p, i, cam, r.cascade() == 1), MatrixIdentity(), p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
@@ -1329,7 +1337,7 @@ void TrackScene::draw(gfx::Renderer& r) const {
     const Vector3 cam = r.cameraPosition();
     for (int late = 0; late < 2; ++late) {
         for (const Part& p : parts_)
-            if (p.late == (late == 1))
+            if (p.late == (late == 1) && !p.cutout && (!p.night || lampsOn_))
                 for (size_t i = 0; i < p.meshes.size(); ++i)
                     if (r.inView(p.boxes[i]) && (p.maxDist <= 0 || boxDistance(p.boxes[i], cam) < p.maxDist)) r.draw(pick(p, i, cam, false), p.mat, MatrixIdentity());
         if (!late) drawTrees(r, 0);

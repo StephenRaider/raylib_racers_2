@@ -80,6 +80,9 @@ std::string usage(const char* prog, bool viewer) {
              "  --camera N            0 follow, 1 cinematic, 2 TV, 3 helicopter, 4 top down, 5 orbit, 6 overview, 7 T-cam, 8 nose, 9 director\n"
              "  --quality N           graphics 0 low, 1 medium, 2 high (default)\n"
              "  --look N              lighting: 0 partly cloudy, 1 mud road, 2 overcast, 3 sunny haze, 4 broadcast (RR2 viewer; K cycles)\n"
+             "  --preset NAME         weather and time of day: clear, partly_cloudy, overcast, damp, rain, heavy_rain, dusk, night\n"
+             "                        (RR2 viewer; K cycles these after the looks). PICTURE ONLY: the simulation has no weather,\n"
+             "                        so grip, tyres and lap times are the same in all of them\n"
              "  --sun-turn DEG        turn the sky and its sun about the vertical (RR2 viewer; ; and ' turn it live)\n"
              "  --stock N             the followed car (--focus) drives stock car N, 1..11 (2 is the Mercedes in its own livery), the others a mix of the rest\n"
              "  --focus N             follow car N (0 = first --car); default: whoever leads\n"
@@ -190,6 +193,7 @@ bool parseArgs(int argc, char** argv, RaceConfig& cfg, bool viewer, bool& wantHe
             else if (viewer && a == "--camera") cfg.camera = std::stoi(need(i, a));
             else if (viewer && a == "--quality") cfg.quality = std::clamp(std::stoi(need(i, a)), 0, 2);
             else if (viewer && a == "--look") cfg.look = std::clamp(std::stoi(need(i, a)), 0, 4);
+            else if (viewer && a == "--preset") cfg.preset = need(i, a);
             else if (viewer && a == "--sun-turn") cfg.sunTurn = std::stof(need(i, a));
             else if (viewer && a == "--stock") cfg.stockCar = std::clamp(std::stoi(need(i, a)), 0, 11);
             else if (viewer && a == "--focus") cfg.focus = std::stoi(need(i, a));

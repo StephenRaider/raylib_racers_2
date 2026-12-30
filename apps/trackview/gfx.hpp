@@ -59,6 +59,11 @@ struct Material {
     unsigned colorMap = 0;
     Vector4 colorMapRect = {0, 0, 1, 1};  // x0, z0 of the map, then 1 / width, 1 / depth (m)
     Vector2 colorMapRange = {110, 200};
+    // Light of its own when the lamps are on (weather programs only): this many times its albedo; with rectangles of
+    // the albedo texture (x0, y0, x1, y1 in uv) that glow differently: a big screen, lit windows.
+    float glow = 0.0f;
+    Vector4 glowRect[3] = {};
+    Vector3 glowGain = {0, 0, 0};
 };
 
 struct Sun {
@@ -88,6 +93,42 @@ public:
     struct Blob { float x, z, yaw, y; };
     std::vector<Blob> blobs;
     Sun sun() const;            // after skyYaw and sunIntensity
+
+    // Overrides for the presets (assets/presets); all off for the plain looks.
+    struct SkyOverride {
+        bool sun = false;                 // use the values below instead of the sky's own sun
+        Vector3 irradiance = {0, 0, 0};   // facing it
+        float elevation = 0;              // rad; < 0: the sky's own
+        float azimuth = 0;                // rad, clockwise from the middle of the sky picture; used when hasAzimuth
+        bool hasAzimuth = false;
+        bool disc = true;                 // draw the sun's disc and glow in the sky
+        bool fog = false;                 // use fogColor instead of the sky's horizon
+        Vector3 fogColor = {0, 0, 0};
+        float mist = 0;                   // 0..1: the sky itself fades into the fog towards the horizon (rain)
+    } over;
+
+    // Wet ground and floodlights. While `on`, the scene is drawn with a second pair of programs that have these
+    // terms in them (compiled when first needed); while off, the plain programs run and none of this costs anything.
+    static constexpr int kLights = 24;
+    struct Weather {
+        bool on = false;
+        float wetness = 0;      // 0..1
+        float dryLine = 0;      // 0..1: how far the racing line has dried
+        float puddles = 0;      // 0..1
+        float rain = 0;         // 0..1: rings on standing water
+        float time = 0;         // s
+        // The ground from above, one RGBA texture over world x/z: r floodlight (1 on the road, falling off beyond the
+        // barriers), g racing line, b where water collects, a the road's height (see TrackScene::groundMap).
+        unsigned groundMap = 0;
+        Vector4 mapRect = {0, 0, 1, 1};
+        Vector2 mapY = {0, 1};
+        float floodKey = 0;     // 0..1: how much of the directional light is the floodlights' (1 at night)
+        Vector3 floodFill = {0, 0, 0};  // irradiance of the light coming from all the other masts
+        // Bright things mirrored by wet road and lacquer: the lamp heads and rear lights near the view.
+        struct Light { Vector3 p; Vector3 c; };
+        std::vector<Light> lights;
+        Vector3 blobTint[8] = {};  // the cars' colours, for their reflection in the road
+    } weather;
 
     // A frame: shadow passes, then the colour pass into the HDR target, then present().
     // Shadow casters are drawn between beginShadows/endShadows with drawShadow(), once per
@@ -141,6 +182,11 @@ public:
         // bloom
         float bloom = 0;        // strength; 0 = off
         float bloomThreshold = 1.0f;
+        // rain streaks between the lens and the scene
+        float rain = 0;         // 0..1; 0 = off
+        float rainSlant = 0;    // sideways drift per unit of fall
+        float rainTime = 0;     // s
+        Vector3 rainLight = {0, 0, 0};
     } post;
 
     // Tone map to the current framebuffer (the screen, or a texture for screenshots), after the post effects.
@@ -149,6 +195,18 @@ public:
     // Soft camera-facing puffs of smoke, drawn into the scene after the sky (depth tested, not written).
     struct Puff { Vector3 p; float size; float alpha; float rot; };
     void drawPuffs(const std::vector<Puff>& puffs);
+
+    // Spray and light halos: soft-edged billboards drawn into the resolved picture (one sample a pixel) after
+    // endScene(), fading where they meet the scene. `screens` caps the total area drawn, in screenfuls: the
+    // billboards that cover the most are dropped first, and any that nears the lens thins out.
+    struct Soft {
+        Vector3 p;
+        Vector3 axis;         // world direction it is drawn out along
+        float size, stretch;  // m across; how much longer than wide
+        float alpha, rot;
+        Vector3 color;        // 0..1, times the call's light
+    };
+    void drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos);
     Vector3 ambientColor() const;  // what a white, matt thing looks like in the shade: the sky's horizon light
 
     int width() const { return w_; }
@@ -167,7 +225,8 @@ private:
     static constexpr int kBloomLevels = 6;
     Target ppA_, ppB_, bloomDown_[kBloomLevels], bloomUp_[kBloomLevels];
     int bloomLevels_ = 0;
-    Shader dof_{}, mblur_{}, bloomDownS_{}, bloomUpS_{}, puff_{}, ssao_{}, aoApply_{};
+    Shader dof_{}, mblur_{}, bloomDownS_{}, bloomUpS_{}, puff_{}, ssao_{}, aoApply_{}, soft_{}, tonemapRain_{};
+    unsigned softFbo_ = 0;       // the resolved colour without its depth, which the soft billboards read
     Texture2D puffTex_{};
     Matrix prevViewProj_{};
     bool havePrev_ = false;
@@ -191,7 +250,10 @@ private:
         int layerScale, tint, layerTint, depthBias, alphaCut, translucency, vertexTint, roughMul, metalMul, normalStrength, clearcoat, ccRough, macro, layers, decal, shadowDeepen;
         int tex[9], shadow[kCascades], spec, skyMap, blob, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap;
         int carShadow;
-    } L_{}, Li_{};  // plain and instanced
+        int trackMap, trackMapRect, trackMapY, wet, weatherTime, floodFill, glow, glowRect, glowGain, lightPos, lightCol, lightCount, blobTint;
+    } L_{}, Li_{}, Lw_{}, Liw_{};  // plain and instanced, then the same with weather
+    Shader pbrW_{}, pbrInstW_{};
+    bool weatherOn_ = false;       // this frame's programs
     void lookUp(Shader& s, Locs& l);
     // What each of the two scene programs was last given, so that a draw only sends what changed.
     struct ProgState { bool frame = false, haveMat = false; int blobs = -1; Material mat; } st_[2];

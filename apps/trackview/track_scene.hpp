@@ -14,6 +14,23 @@ public:
 
     void drawShadows(gfx::Renderer& r) const;
     void draw(gfx::Renderer& r) const;
+    // See-through meshes (fences): blended, no depth writes, so they go over the sky and the cars. Call after both.
+    void drawCutouts(gfx::Renderer& r) const;
+
+    // ---- night and rain (atmosphere.cpp); nothing here is built until it is first asked for
+    // Floodlights on or off: their masts (beside stretches the venue has no lamp posts on) and lit heads.
+    void setLamps(bool on);
+    const std::vector<Vector3>& lampHeads() const { return lampHeads_; }  // after setLamps(true)
+    // The ground from above: r floodlight, g racing line, b where water collects, a road height.
+    struct GroundMap {
+        unsigned tex = 0;
+        Vector4 rect{0, 0, 1, 1};  // x0, z0, 1 / width, 1 / depth
+        Vector2 y{0, 1};           // lowest height, range
+        int w = 0, h = 0;
+        std::vector<unsigned char> flood;  // the r channel, for light on things that are not meshes
+        float floodAt(float x, float z) const;
+    };
+    const GroundMap& groundMap();
 
     // World position (y up) of the road surface at track distance s, lateral offset (+ left), plus up.
     Vector3 roadPoint(float s, float lateral, float up = 0) const;
@@ -33,9 +50,17 @@ private:
         bool shadows = true;
         unsigned alphaTex = 0;           // cut-out shadows (leaves)
         float maxDist = 0;               // > 0: not drawn further off than this, nor in the far shadows
-        bool late = false;               // drawn after the trees (blended: fence mesh)
+        bool late = false;               // drawn after the trees (blended: painted ground)
+        bool cutout = false;             // drawn by drawCutouts() (fence mesh)
+        bool night = false;              // drawn only while the lamps are on
     };
     std::vector<Part> parts_;
+    bool lampsOn_ = false, lampsBuilt_ = false;
+    std::vector<Vector3> lampHeads_;     // the venue's lamp posts, then the masts of buildLamps()
+    void buildLamps();
+    GroundMap groundMap_;
+    std::vector<float> racingLine() const;  // lateral offset at each centreline sample
+    static void finishPart(Part& p);     // boxes for culling; drops the CPU copies
     gfx::TextureSet asphalt_, asphaltWorn_, concrete_, grass_, gravel_, dirt_, metal_;
     Texture2D treeAtlas_{};
     gfx::TextureSet foliage_, rubber_;

@@ -98,6 +98,7 @@ public:
     const rr::Track& tr;
     const Atlas& atlas;
     std::map<int, Cell> cells;
+    std::vector<Vector3> lampHeads;  // of the lamp posts, for the night presets
 
     void build(const Feature& f, const std::vector<Feature>& all);
     void pitBuilding(float s0, float s1);
@@ -780,6 +781,7 @@ void Kit::poles(const Feature& f, int side) {
         if (kind == 0) {
             beam(fr.at(0, h, 0), fr.at(0, h + 0.3f, -1.5f), 0.07f, kSteel);
             block(fr, -0.16f, 0.16f, h + 0.24f, h + 0.36f, -2.1f, -1.4f, kDarkSteel, true);
+            lampHeads.push_back(fr.at(0, h + 0.22f, -1.75f));
         } else {
             for (int k = 0; k < 2; ++k) {
                 const Frame t = fr.turned(k ? 0.8f : -0.8f);
@@ -1531,6 +1533,7 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     Kit kit(tr, atlas, [this](Vec2 p) { return groundHeight(p.x, -p.y); }, [this](Vec2 p, float m) { return clearOf(p, m); });
     if (tr.hasPit()) kit.pitBuilding(tr.pit().lane_start_s + 10.0f, tr.pit().lane_end_s - 10.0f);
     for (const Feature& f : features_) kit.build(f, features_);
+    lampHeads_ = kit.lampHeads;
 
     // RR_VENUE_STATS=1: the cost of each part, and anything low that stands inside a barrier (there should be nothing)
     const bool stats = std::getenv("RR_VENUE_STATS") != nullptr;
@@ -1585,7 +1588,18 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     sign.alphaCut = 0.5f;
     sign.normalStrength = 0.0f;
     sign.doubleSided = true;
+    // with the lamps on (night presets) boards are lit, and screens, garages and office windows shine
+    sign.glow = 0.30f;
+    const char* const lit[3] = {"screen", "garage", "office"};
+    const float gain[3] = {2.2f, 1.3f, 1.1f};
+    for (int k = 0; k < 3; ++k)
+        if (const auto it = atlas.find(lit[k]); it != atlas.end()) {
+            const Region& r = it->second;
+            sign.glowRect[k] = {r.x, r.y, r.x + r.w, r.y + r.h};
+            (&sign.glowGain.x)[k] = gain[k];
+        }
     part(&Cell::sign, sign, false, false);
+    sign.glow = 0.0f;
     part(&Cell::crowd, sign, false, false, 260.0f);
     gfx::Material glass;
     glass.layer[0] = &metal_;
@@ -1613,7 +1627,9 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     mesh.decal = true;
     mesh.doubleSided = true;
     mesh.normalStrength = 0.0f;
+    const size_t fences = parts_.size();
     part(&Cell::fence, mesh, false, true, 600.0f);
+    if (parts_.size() > fences) parts_.back().cutout = true;
     std::printf("venue: %d features, %d meshes, %ld k triangles\n", (int)features_.size(), meshes, tris / 1000);
     if (stats) std::printf("venue: %ld vertices inside a barrier\n", inside);
 }
