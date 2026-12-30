@@ -491,6 +491,9 @@ namespace {
 // The driver's picture: the helmet in the upper half (across: round the head, the middle being the face; down: crown
 // to neck), below it overalls, gloves and black cloth.
 constexpr float kSuitU = 0.25f, kGloveU = 0.625f, kBlackU = 0.875f, kClothV = 0.75f;
+// (gloves and black cloth keep to the bottom of their half, clear of what the modelled driver's picture has there)
+float clothV(float u, float c) { return u < 0.5f ? kClothV + 0.1f * c : 0.9375f + 0.04f * c; }
+constexpr const char* kDriverDir = "assets/cars/driver";
 
 // Skins a grid of (nu + 1) x (nv + 1) points; the normals come from the grid too.
 template <class F>
@@ -529,7 +532,7 @@ void blob(gfx::MeshBuilder& mb, Vector3 at, Vector3 r, float u, int nu = 10, int
     skin(mb, nu, nv, [&](float s, float t, Vector2* uv) {
         const float a = s * 2 * PI, b = t * PI;
         const Vector3 q = {r.x * std::sin(b) * std::sin(a), r.y * std::cos(b), r.z * std::sin(b) * std::cos(a)};
-        *uv = {u + 0.05f * std::sin(a) * std::sin(b), kClothV + 0.1f * std::cos(b)};
+        *uv = {u + 0.05f * std::sin(a) * std::sin(b), clothV(u, std::cos(b))};
         return Vector3Add(at, {q.x, q.y * std::cos(tilt) - q.z * std::sin(tilt), q.y * std::sin(tilt) + q.z * std::cos(tilt)});
     });
 }
@@ -562,7 +565,7 @@ Vector3 helmetAt(float round, float down) {
 
 }  // namespace
 
-// The driver, home-made: placed by the steering wheel (lo, hi: its corners), which every model has in the same place
+// The driver: assets/cars/driver (tools/make_driver.py), or a home-made one when that is missing. Placed by the steering wheel (lo, hi: its corners), which every model has in the same place
 // in front of the seat.
 void CarRender::buildDriver(Vector3 lo, Vector3 hi) {
     const Vector3 wheel = {0.5f * (lo.x + hi.x), 0.5f * (lo.y + hi.y), lo.z};
@@ -578,34 +581,71 @@ void CarRender::buildDriver(Vector3 lo, Vector3 hi) {
         }
     };
     gfx::MeshBuilder mb;
-    skin(mb, 32, 20, [&](float u, float v, Vector2* uv) {
-        *uv = {u, 0.5f * std::clamp(v, 0.004f, 0.996f)};
-        return Vector3Add(head, helmetAt(u, v));
-    });
-    blob(mb, Vector3Add(head, {0, -0.125f, 0}), {0.075f, 0.06f, 0.08f}, kBlackU);                    // balaclava
-    blob(mb, Vector3Add(head, {0, -0.165f, -0.01f}), {0.125f, 0.035f, 0.125f}, kBlackU, 14, 6);        // the neck restraint's yoke
-    // chest and shoulders; the straps are painted on, seen from above
-    const Vector3 chest = Vector3Add(head, {0, -0.29f, 0.01f});
-    skin(mb, 18, 9, [&](float s, float t, Vector2* uv) {
-        const float a = s * 2 * PI, b = t * PI;
-        const float sx = std::sin(b) * std::sin(a), sz = std::sin(b) * std::cos(a);
-        // (squarer than an ellipsoid across the shoulders)
-        const Vector3 q = {0.205f * sx * (1.12f - 0.12f * std::fabs(sx)), 0.135f * std::cos(b), 0.135f * sz};
-        *uv = {0.25f + 0.24f * sx, kClothV - 0.24f * sz};
-        return Vector3Add(chest, q);
-    });
+    // the model's three meshes: the driver about the middle of the helmet, a left and a right forearm of unit length
+    const std::string file = std::string(kDriverDir) + "/driver.glb", mask = std::string(kDriverDir) + "/driver_mask.png";
+    if (FileExists(file.c_str()) && FileExists(mask.c_str())) {
+        Model model = LoadModel(file.c_str());
+        driverMask_ = LoadImage(mask.c_str());
+        bool good = model.meshCount == 3 && driverMask_.data && driverMask_.width == driverMask_.height;
+        for (int i = 0; good && i < 3; ++i) good = model.meshes[i].indices && model.meshes[i].normals && model.meshes[i].texcoords;
+        if (good) {
+            ImageFormat(&driverMask_, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+            for (int i = 0; i < 3; ++i) {
+                const Mesh& m = model.meshes[i];
+                for (int k = 0; k < m.vertexCount; ++k) {
+                    gfx::Vertex w{};
+                    w.p = ((const Vector3*)m.vertices)[k];
+                    if (i == 0) w.p = Vector3Add(w.p, head);
+                    w.n = ((const Vector3*)m.normals)[k];
+                    w.uv = ((const Vector2*)m.texcoords)[k];
+                    const Vector3 t = Vector3Normalize(Vector3CrossProduct(w.n, std::fabs(w.n.x) < 0.9f ? Vector3{1, 0, 0} : Vector3{0, 0, 1}));
+                    w.t = {t.x, t.y, t.z, 1};
+                    w.c[0] = w.c[1] = w.c[2] = w.c[3] = 255;
+                    mb.add(w);
+                }
+                for (int t = 0; t < m.triangleCount; ++t) mb.tri(m.indices[3 * t], m.indices[3 * t + 1], m.indices[3 * t + 2]);
+                finish(mb, i == 0 ? driver_parts_ : arm_parts_[i - 1]);
+            }
+        } else {
+            TraceLog(LOG_WARNING, "DRIVER: %s is not what tools/make_driver.py writes; using the home-made driver", file.c_str());
+            UnloadImage(driverMask_);
+            driverMask_ = {};
+        }
+        UnloadModel(model);
+    }
+    const bool modelled = driverMask_.data != nullptr;
+    if (!modelled) {
+        skin(mb, 32, 20, [&](float u, float v, Vector2* uv) {
+            *uv = {u, 0.5f * std::clamp(v, 0.004f, 0.996f)};
+            return Vector3Add(head, helmetAt(u, v));
+        });
+        blob(mb, Vector3Add(head, {0, -0.125f, 0}), {0.075f, 0.06f, 0.08f}, kBlackU);                    // balaclava
+        blob(mb, Vector3Add(head, {0, -0.165f, -0.01f}), {0.125f, 0.035f, 0.125f}, kBlackU, 14, 6);        // the neck restraint's yoke
+        // chest and shoulders; the straps are painted on, seen from above
+        const Vector3 chest = Vector3Add(head, {0, -0.29f, 0.01f});
+        skin(mb, 18, 9, [&](float s, float t, Vector2* uv) {
+            const float a = s * 2 * PI, b = t * PI;
+            const float sx = std::sin(b) * std::sin(a), sz = std::sin(b) * std::cos(a);
+            // (squarer than an ellipsoid across the shoulders)
+            const Vector3 q = {0.205f * sx * (1.12f - 0.12f * std::fabs(sx)), 0.135f * std::cos(b), 0.135f * sz};
+            *uv = {0.25f + 0.24f * sx, kClothV - 0.24f * sz};
+            return Vector3Add(chest, q);
+        });
+    }
     Vector3 grip[2];
     for (int k = 0; k < 2; ++k) {
         const float side = k ? -1.0f : 1.0f;
         const Vector3 shoulder = Vector3Add(head, {0.165f * side, -0.25f, 0.03f});
         elbow_[k] = {wheel.x + 0.215f * side, wheel.y - 0.085f, wheel.z - 0.20f};
-        blob(mb, shoulder, {0.055f, 0.055f, 0.06f}, kSuitU);
-        sleeve(mb, shoulder, elbow_[k], 0.052f, 0.044f, kSuitU);
-        blob(mb, elbow_[k], {0.044f, 0.044f, 0.046f}, kSuitU);
+        if (!modelled) {
+            blob(mb, shoulder, {0.055f, 0.055f, 0.06f}, kSuitU);
+            sleeve(mb, shoulder, elbow_[k], 0.052f, 0.044f, kSuitU);
+            blob(mb, elbow_[k], {0.044f, 0.044f, 0.046f}, kSuitU);
+        }
         grip[k] = {wheel.x + (0.5f * (hi.x - lo.x) - 0.012f) * side, wheel.y + 0.02f, wheel.z + 0.030f};
         wrist_[k] = Vector3Add(grip[k], {0.012f * side, -0.022f, -0.045f});
     }
-    finish(mb, driver_parts_);
+    if (!modelled) finish(mb, driver_parts_);
     // gloves: the back of the hand, four fingers round the grip, the thumb on the wheel's face
     for (int k = 0; k < 2; ++k) {
         const float side = k ? -1.0f : 1.0f;
@@ -618,7 +658,7 @@ void CarRender::buildDriver(Vector3 lo, Vector3 hi) {
     }
     finish(mb, hand_parts_);
     // a forearm of unit length along z, thinner at the wrist
-    for (int k = 0; k < 2; ++k) {
+    for (int k = 0; k < 2 && !modelled; ++k) {
         sleeve(mb, {0, 0, 0}, {0, 0, 1}, 0.043f, 0.031f, kSuitU);
         finish(mb, arm_parts_[k]);
     }
@@ -633,6 +673,35 @@ void CarRender::drawDriver(Color team, int number) {
     const bool swap = number % 2 == 0;
     const Vector3 a = swap ? rgb(second) : rgb(team), b = swap ? rgb(team) : rgb(second), accent = accents[(number / 5) % 4];
     const int pattern = number % 5;
+    const Vector3 suit = Vector3Lerp(rgb(team), {60, 60, 62}, 0.12f), glove = Vector3Lerp(rgb(second), black, 0.25f);
+    if (const Image& mask = origin_->driverMask_; mask.data) {
+        // the modelled driver: the mask says how much of each colour a texel has (tools/make_driver.py); the helmet in
+        // the upper half, then overalls, the neck restraint, the visor (black) and its strip, gloves, black cloth
+        const int n = mask.width, small = n / 4;
+        driverPic_ = GenImageColor(n, n, BLACK);
+        const unsigned char* from = (const unsigned char*)mask.data;
+        unsigned char* to = (unsigned char*)driverPic_.data;
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x, from += 4, to += 4) {
+                const bool shell = 2 * y < n || 2 * x >= n;
+                const Vector3 one = shell ? a : suit, two = shell ? b : rgb(second);
+                const float w[4] = {from[0] / 255.0f, from[1] / 255.0f, from[2] / 255.0f, from[3] / 255.0f};
+                const float rest = std::max(0.0f, 1 - w[0] - w[1] - w[2] - w[3]);
+                Vector3 c = Vector3Add(Vector3Scale(one, w[0]), Vector3Scale(two, w[1]));
+                c = Vector3Add(Vector3Add(c, Vector3Scale(accent, w[2])), Vector3Add(Vector3Scale(white, w[3]), Vector3Scale(black, rest)));
+                if (16 * y >= 14 * n && 2 * x >= n) c = 4 * x < 3 * n ? glove : black;
+                to[0] = (unsigned char)std::min(c.x, 255.0f), to[1] = (unsigned char)std::min(c.y, 255.0f), to[2] = (unsigned char)std::min(c.z, 255.0f);
+            }
+        driverOrm_ = GenImageColor(small, small, BLACK);
+        unsigned char* o = (unsigned char*)driverOrm_.data;
+        for (int y = 0; y < small; ++y)
+            for (int x = 0; x < small; ++x, o += 4) {
+                const float u = (x + 0.5f) / small, v = (y + 0.5f) / small;
+                const float rough = v < 0.5f ? 0.13f : u < 0.5f || v > 0.75f ? 0.85f : u < 0.75f ? 0.40f : 0.07f;
+                o[0] = 255, o[1] = (unsigned char)(255 * rough), o[2] = 0;
+            }
+        return;
+    }
     const auto shell = [&](float round, float down) -> Vector3 {
         const Vector3 p = helmetAt(round, down);
         const float x = p.x / 0.119f, y = p.y / 0.13f, z = p.z / 0.14f, ax = std::fabs(x), ang = std::fabs(round - 0.5f) * 2;  // 0 front, 1 back
@@ -662,7 +731,6 @@ void CarRender::drawDriver(Color team, int number) {
     Image img = GenImageColor(W, H, BLACK), orm = GenImageColor(W, H, BLACK);
     unsigned char* px = (unsigned char*)img.data;
     unsigned char* ox = (unsigned char*)orm.data;
-    const Vector3 suit = Vector3Lerp(rgb(team), {60, 60, 62}, 0.12f), glove = Vector3Lerp(rgb(second), black, 0.25f);
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) {
             const float u = (x + 0.5f) / W, v = (y + 0.5f) / H;
@@ -892,7 +960,7 @@ void CarRender::unload() {
         delete kv.second.set;
     }
     paintSets_.clear();
-    for (Image* im : {&design_, &numberMap_, &digits_, &driverPic_, &driverOrm_}) UnloadImage(*im), *im = {};
+    for (Image* im : {&design_, &numberMap_, &digits_, &driverPic_, &driverOrm_, &driverMask_}) UnloadImage(*im), *im = {};
     designOf_ = -1;
     for (auto& kv : baked_) UnloadImage(kv.second);
     baked_.clear();

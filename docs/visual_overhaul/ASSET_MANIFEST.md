@@ -69,6 +69,7 @@ Removed (no longer used): `asphalt`, `grass`, `gravel`, `dirt` (ambientCG). `asp
 | Path | Source | Author | Licence | Changes | Purpose |
 |---|---|---|---|---|---|
 | `assets/cars/f1_2013_01..11/*` | "[FREE!] 2013 F1 Pack", https://skfb.ly/pCRIA | Dave Love | **CC BY 4.0** | split per car, RR axes, DRS flap hinged, livery sheet unwrapped | cars |
+| `assets/cars/driver/*` | "Race Car Driver - Low Poly", https://sketchfab.com/3d-models/race-car-driver-low-poly-0fedfae53537473ba2ee3d9b722e0c66 | tomkart | **CC BY 4.0** | upper body only, seated, curves smoothed, brand marks painted over, textures turned into a team-colour mask (`tools/make_driver.py`) | driver |
 | `assets/cars/f1_gearari/*` | `Gearari-FBX.fbx` (named in its `car.json`) | not recorded in the repository | **not recorded: the project owner should confirm** | see its README | car |
 | `assets/sound/exhaust_f1v10.wav` | `smooth_35.wav`, https://github.com/ange-yaghi/engine-sim | Ange Yaghi | **MIT** (copy beside it) | renamed | engine sound |
 | `assets/fonts/DejaVu*.ttf` | https://dejavu-fonts.github.io | DejaVu fonts team | **Bitstream Vera / DejaVu** (copy beside them) | none | HUD |

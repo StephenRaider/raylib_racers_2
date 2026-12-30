@@ -54,6 +54,13 @@ split into one folder per car (body and wheels, metres, RR layout; see each `car
 wing's DRS flap cut out and hinged (`tools/rig_drs.py`), and the paint re-mapped as a livery sheet
 (`tools/unwrap_livery.py`). Only `f1_2013_02` carries the wheels; the others use its.
 
+## assets/cars/driver
+
+The driver is made from "Race Car Driver - Low Poly" by tomkart
+(https://sketchfab.com/3d-models/race-car-driver-low-poly-0fedfae53537473ba2ee3d9b722e0c66), licensed CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Changes: cropped to the upper body, seated, curves smoothed, all brand
+marks painted over, and recoloured for each team (`tools/make_driver.py`).
+
 ## tools/track_refs/spa_profile.json
 
 The road heights of the Ardennes Ring come from "Circuit de Spa-Francorchamps 1992 layout"
