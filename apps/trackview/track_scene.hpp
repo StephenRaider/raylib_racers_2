@@ -135,7 +135,7 @@ private:
     // How far beyond the barrier a feature's footprint reaches (false: it takes no ground trees could stand on).
     static bool featureFootprint(const rr::Track::Feature& f, float* from, float* to);
     // Whether a stand, a building, a road... of the feature lines covers this spot (no trees there).
-    bool builtUpon(float s, int side, float beyondBarrier) const;
+    bool builtUpon(float s, int side, float beyondBarrier, bool skipRepeated = false) const;
     // The last "forest" line covering this spot: how far behind the barrier its trees start (m; -1 when the line does
     // not say) and how many of them are broadleaved park trees (0..1).
     void forestStyle(float s, int side, float* setback, float* park) const;

@@ -1,12 +1,12 @@
 {
   "title": "Rain",
   "sky": ["overcast_day", "overcast_soil"],
-  "exposure": 1.05,
-  "sky_intensity": 0.8,
-  "fog": {"density": 0.0008, "mist": 0.45},
-  "grade": {"vignette": 0.14, "bloom": 0.14, "bloom_threshold": 1.0},
+  "exposure": 0.92,
+  "sky_intensity": 0.72,
+  "fog": {"density": 0.0011, "mist": 0.35, "color": [0.44, 0.47, 0.51]},
+  "grade": {"vignette": 0.14, "bloom": 0.14, "bloom_threshold": 1.0, "neutral": 0.55},
   "blur": {"lens": 5, "haze": 1.4},
-  "wet": {"wetness": 1.0, "dry_line": 0.0, "puddles": 0.6},
+  "wet": {"wetness": 1.0, "dry_line": 0.0, "puddles": 0.7},
   "rain": 0.5,
   "spray": 0.75
 }

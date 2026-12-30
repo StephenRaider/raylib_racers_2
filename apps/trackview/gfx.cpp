@@ -485,18 +485,10 @@ void groundTarmac(float dist, inout Surface s) {
 
     if (dist < 110.0) {
         float k = 1.0 - smoothstep(55.0, 110.0, dist);
-        // sealed cracks in the older lengths, and rectangular repairs
+        // sealed cracks in the older lengths (no rectangular repairs: under a car one reads as a broken shadow)
         vec4 w = texture(noiseMap, p * 0.031);
         float crack = (1.0 - smoothstep(0.02, 0.09, w.a)) * smoothstep(0.80, 0.88, b.g);
         c *= 1.0 - 0.45 * crack * k;
-        vec2 pc = vec2(uv.x / 2.6 + 0.2, uv.y / 11.0), pi = floor(pc), pf = (fract(pc) - 0.5) * vec2(2.6, 11.0);
-        float h = hash(pi + 31.0);
-        if (h > 0.965) {
-            vec2 half_ = vec2(0.55 + 0.6 * hash(pi + 5.0), 0.8 + 3.6 * hash(pi + 9.0));
-            vec2 o = abs(pf) - half_;
-            float inside = max(o.x, o.y);
-            c *= 1.0 - k * (0.20 * (1.0 - smoothstep(-0.02, 0.02, inside)) + 0.3 * stripe(inside, 0.02, max(px, 0.01)));
-        }
         vec2 u = uv / layerScale.x;
         c *= grain(albedo0, u, layerTint[0], 0.45 * k);
         if (dist < 30.0) s.n.xy = (texture(normal0, u).xy * 2.0 - 1.0) * (1.0 - smoothstep(10.0, 30.0, dist));
@@ -646,7 +638,7 @@ void main() {
     vec3 envSpec = (rough > 0.8 ? irradianceSH(R) / PI * specScale : prefiltered(R, rough)) * (f0 * ab.x + ab.y) * horizon * horizon;
 #ifdef WEATHER
     envSpec += fillE * 0.10 * (f0 * ab.x + ab.y);
-    if (film > 0.0) envSpec = wetMirror(envSpec, R, f0 * ab.x + ab.y, film, fillE);
+    if (film > 0.0) envSpec = wetMirror(envSpec, R, f0 * ab.x + ab.y, rough, film, fillE);
 #endif
     float specAO = clamp(pow(NoV + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao, 0.0, 1.0);
     // deeper, cooler shade: inside a shadow only the sky lights a surface, so on a sunny sky pull that
@@ -664,11 +656,11 @@ void main() {
     if (clearcoat > 0.0) {
         // under floodlights lacquer mirrors the lit surroundings: a bright band of barriers and stands, less road, dark sky
         vec3 Rf = reflect(-V, N);
-        float band = 0.26 * smoothstep(0.5, 0.02, abs(Rf.y - 0.06)) + 0.05 * step(Rf.y, 0.0);
+        float band = 0.14 * smoothstep(0.5, 0.02, abs(Rf.y - 0.06)) + 0.05 * step(Rf.y, 0.0);
         amb += clearcoat * fillE * band * (0.05 + 0.95 * pow(max(1.0 - NoV, 0.0), 4.0)) * specAO;
     }
     if (lightCount > 0 && (film > 0.05 || clearcoat > 0.0))
-        amb += lampGlints(clearcoat > 0.0 ? N : n, V, clearcoat > 0.0 ? 0.19 : max(rough, 0.16), clearcoat > 0.0 ? clearcoat : film) * carOcc.y;
+        amb += lampGlints(clearcoat > 0.0 ? N : n, V, clearcoat > 0.0 ? 0.13 : max(rough, 0.16), clearcoat > 0.0 ? clearcoat : film) * carOcc.y;
     amb += glowCol;
 #endif
     col += amb;
@@ -678,7 +670,11 @@ void main() {
 
     // aerial perspective: fade to the blurred sky along the view ray, warmer towards the sun
     float dist = length(viewPos - fragPos);
-    float fog = 1.0 - exp(-dist * fogDensity);
+    float fogDepth = dist * fogDensity;
+#ifdef WEATHER
+    fogDepth *= fogDepth / (fogDepth + 0.35);  // thin nearby, closing in further off
+#endif
+    float fog = 1.0 - exp(-fogDepth);
     vec3 fogCol = fogColor + sunC * 0.03 * pow(max(dot(-V, L), 0.0), 8.0);
     col = mix(col, fogCol, fog);
     if (decal != 0) outAlpha = fragColor.a * texture(albedo0, fragUV / layerScale.x).a;
@@ -717,7 +713,7 @@ vec3 glowOf(vec3 albedo) {
 void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rough, inout float metal, out float flood, out float film) {
     vec4 m = texture(trackMap, (fragPos.xz - trackMapRect.xy) * trackMapRect.zw);
     flood = m.r * (1.0 - 0.85 * smoothstep(7.0, 24.0, fragPos.y - trackMapY.x - m.a * trackMapY.y));
-    if (macroVariation != 0) flood *= 0.72;  // the lamps are aimed at the road, not the grass
+    if (ground == 1) flood *= 0.30;  // the lamps are aimed at the road, not the grass
     film = 0.0;
     if (wet.x <= 0.0 || clearcoat > 0.0 || alphaCut > 0.0) return;
     float up = abs(normalize(fragNormal).y);
@@ -727,19 +723,30 @@ void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rou
     w *= 1.0 - wet.y * smoothstep(0.2, 0.75, m.g + 0.35 * (mid - 0.5));
     w = clamp(w * (0.8 + 0.4 * broad), 0.0, 1.0);
     if (w <= 0.01) return;
-    float soft = macroVariation != 0 ? 1.0 : 0.0;  // grass, earth and gravel take the water in
+    float soft = ground == 1 ? 1.0 : 0.0;  // grass, earth and gravel take the water in
     float pores = clamp((rough - 0.4) / 0.45, 0.0, 1.0) * (1.0 - metal);
-    float dark = mix(1.0, mix(0.55, 0.60, soft), min(w * 1.4, 1.0) * pores);
+    float dark = mix(1.0, mix(0.40, 0.60, soft), min(w * 1.4, 1.0) * pores);
+    // on tarmac the water lies in streaks along the road, thin where the tyres have just pushed it away
+    float thick = 0.6;
+    if (ground == 2 || ground == 3) {
+        thick = texture(noiseMap, vec2(fragUV.x * 0.085, fragUV.y * 0.0031)).r;
+        thick = clamp(thick * 1.1 - 0.15 + 0.40 * wet.z, 0.0, 1.0);
+        if (ground == 2) {
+            float ax = abs(fragUV.x - (fragColor.r - 0.5) * 20.0) - 0.78;
+            thick *= 1.0 - 0.75 * exp(-ax * ax * 4.0);
+        }
+    }
     float grey = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
     albedo = max(mix(vec3(grey), albedo, 1.0 - 0.22 * w * soft), 0.0) * dark;
     // standing water: broad shapes where the road holds it, broken up by finer noise
-    float hold = m.b * 0.6 + broad * 0.35 + mid * 0.22 + vnoise(fragPos.xz * 0.9) * 0.08;
-    float level = mix(1.05, 0.62, wet.z);
-    float pool = wet.z > 0.0 ? smoothstep(level, level + 0.16, hold) * smoothstep(0.5, 0.9, w) * (1.0 - 0.75 * soft) : 0.0;
+    float hold = m.b * 0.6 + broad * 0.25 + mid * 0.17 + thick * 0.20 + vnoise(fragPos.xz * 0.9) * 0.06;
+    float level = mix(0.90, 0.52, wet.z);
+    float pool = wet.z > 0.0 ? smoothstep(level, level + 0.07, hold) * smoothstep(0.5, 0.9, w) * (1.0 - 0.75 * soft) : 0.0;
     pool *= smoothstep(0.93, 0.99, up);
-    rough = mix(rough, mix(mix(0.32, 0.20, wet.z), 0.55, soft), w * 0.88);
-    rough = mix(rough, 0.07, pool);
-    tn = mix(tn, vec3(0.0, 0.0, 1.0), max(w * mix(0.70, 0.97, smoothstep(5.0, 32.0, camDist)) * (1.0 - soft), pool));
+    rough = mix(rough, mix(mix(0.52, 0.17, thick), 0.62, soft), w);
+    rough = mix(rough, 0.05, pool);
+    albedo *= 1.0 - 0.35 * pool;
+    tn = mix(tn, vec3(0.0, 0.0, 1.0), max(w * mix(0.86, 0.98, smoothstep(5.0, 32.0, camDist)) * (1.0 - soft), pool));
     if (wet.w > 0.0 && camDist < 26.0) {
         // drops keep the water moving
         vec2 q = fragPos.xz * 7.0;
@@ -751,8 +758,11 @@ void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rou
 
 // What the wet road mirrors: less sky low down, where walls and trees stand in front of it, and the cars, from
 // the same footprints as their contact shadows (a box per car, in the car's colour).
-vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float film, vec3 light) {
-    vec3 c = sky * mix(1.0, mix(0.62, 1.0, smoothstep(0.02, 0.25, R.y)), film);
+vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light) {
+    // the skyline: noise at the point the ray reaches some way off, so that it keeps its place beside the road
+    float line = 0.015 + 0.13 * texture(noiseMap, (fragPos.xz + R.xz * 70.0) * 0.0047).g;
+    float blur = 0.012 + 0.16 * rough;
+    vec3 c = sky * mix(1.0, mix(0.26, 1.0, smoothstep(line - blur, line + blur, R.y)), film);
     for (int i = 0; i < blobCount; ++i) {
         vec4 b = blob[i];
         vec2 d = fragPos.xz - b.xy;
@@ -761,12 +771,13 @@ vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float film, vec3 light) {
         vec3 o = vec3(cs * d.x - sn * d.y, fragPos.y - b.w, -sn * d.x - cs * d.y);
         vec3 r = vec3(cs * R.x - sn * R.z, R.y, -sn * R.x - cs * R.z);
         r = mix(r, vec3(1e-4), lessThan(abs(r), vec3(1e-4)));
-        vec3 t0 = (vec3(-2.45, 0.06, -0.85) - o) / r, t1 = (vec3(2.3, 0.62, 0.85) - o) / r;
+        vec3 t0 = (vec3(-2.45, 0.06, -0.85) - o) / r, t1 = (vec3(2.3, 0.80, 0.85) - o) / r;
         vec3 a = min(t0, t1), e = max(t0, t1);
         float tn = max(max(a.x, a.y), a.z), tf = min(min(e.x, e.y), e.z);
         // (soft at the edges, the more so the further the ray went: the film is not a mirror)
-        float k = 0.25 + 0.55 * max(tn, 0.0);
-        float hit = smoothstep(-k, k, tf - max(tn, 0.0)) * (1.0 - smoothstep(2.0, 9.0, tn)) * step(0.0, tf);
+        float k = 0.15 + (0.06 + 0.5 * rough) * max(tn, 0.0);
+        float hit = smoothstep(-k, k, tf - max(tn, 0.0)) * (1.0 - smoothstep(5.0, 18.0, tn)) * step(0.0, tf);
+        hit *= 1.0 - smoothstep(0.30, 0.85, o.y + r.y * max(tn, 0.0));  // a car is lower and thinner towards its top
         c = mix(c, blobTint[i] * (irradianceSH(vec3(0.0, 1.0, 0.0)) * 0.5 + light) / PI * spec, hit * film * 0.85);
     }
     return c;

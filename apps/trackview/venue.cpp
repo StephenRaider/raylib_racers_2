@@ -1494,9 +1494,11 @@ bool TrackScene::featureFootprint(const Feature& f, float* from, float* to) {
     return venue_a::footprint(f, from, to);
 }
 
-bool TrackScene::builtUpon(float s, int side, float beyond) const {
+bool TrackScene::builtUpon(float s, int side, float beyond, bool skipRepeated) const {
     for (const Feature& f : features_) {
         float from = 0, to = 0;
+        // (camera towers and marshal posts strung out over a long stretch: small, and mostly not here)
+        if (skipRepeated && (f.kind == "tvtower" || f.kind == "marshal") && (f.s1 - f.s0 > 100.0f || f.s1 < f.s0)) continue;
         if ((f.side != 0 && f.side != side) || !featureFootprint(f, &from, &to) || beyond < from || beyond > to) continue;
         const float pad = f.kind == "screen" || f.kind == "bridge" ? 12.0f : 4.0f;
         if (tr_->inSpan(s, f.s0 - pad, f.s1 + pad) || f.s1 - f.s0 >= tr_->length() - 2.0f * pad) return true;

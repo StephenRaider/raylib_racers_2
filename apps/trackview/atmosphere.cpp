@@ -82,7 +82,7 @@ void TrackScene::buildLamps() {
             const float lat = side * (tr.barrierOffset(s, side, hw) + back);
             const Vec2 q = tr.pointAt(s, lat);
             if (!clearOf(q, 1.2f) || (tr.hasPit() && side == tr.pit().side && tr.inPitArea(s))) continue;
-            if (builtUpon(s, side, back)) continue;
+            if (builtUpon(s, side, back, true)) continue;
             const float g = groundHeight(q.x, -q.y), top = std::max(g, tr.heightAt(s, 0)) + 15.0f;
             bool near = false;
             for (const Vector3& v : venue)
@@ -245,7 +245,7 @@ const TrackScene::GroundMap& TrackScene::groundMap() {
     // even light between the barriers, falling off quickly behind them
     g.flood.assign(cells, 0);
     for (size_t k = 0; k < cells; ++k) {
-        const float d = std::max(0.0f, dist[k] - 2.0f) / 12.0f;
+        const float d = std::max(0.0f, dist[k] - 2.0f) / 7.0f;
         const float f = dist[k] > 140.0f ? 0.0f : inside[k] * (1.0f / (1.0f + d * d)) * (1.0f - smooth(70.0f, 140.0f, dist[k]));
         px[k * 4] = g.flood[k] = (unsigned char)(f * 255 + 0.5f);
     }

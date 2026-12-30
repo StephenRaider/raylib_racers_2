@@ -906,7 +906,12 @@ void Renderer::Impl::prepareWeather(const rr::Race& race, const Camera3D& cam) {
     if (q.wetness > 0) {
         const float on = rainLight(race.time());
         for (int i = 0; i < (int)cars.size(); ++i)
-            if (cars[i] && !race.cars()[i].dnf) c.push_back({off(rearLight(i)), rearLight(i), {2.2f * on, 0.05f * on, 0.03f * on}});
+            if (cars[i] && !race.cars()[i].dnf) {
+                // (seen from ahead the car itself is in the way)
+                const Vector3 p = rearLight(i), back = Vector3Negate(cars[i]->forward());
+                const float k = on * std::clamp(Vector3DotProduct(Vector3Normalize(Vector3Subtract(cam.position, p)), back) * 3.0f, 0.0f, 1.0f);
+                if (k > 0.01f) c.push_back({off(p), p, {2.2f * k, 0.05f * k, 0.03f * k}});
+            }
         std::sort(c.begin(), c.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
         if (c.size() > 8) c.resize(8);
     }

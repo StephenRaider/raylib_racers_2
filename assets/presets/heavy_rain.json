@@ -1,12 +1,12 @@
 {
   "title": "Heavy rain",
-  "sky": ["overcast_day", "overcast_soil"],
-  "exposure": 1.1,
-  "sky_intensity": 0.62,
-  "fog": {"density": 0.0024, "mist": 0.95},
-  "grade": {"vignette": 0.16, "bloom": 0.18, "bloom_threshold": 0.9},
+  "sky": ["overcast_day", "mud_road"],
+  "exposure": 0.95,
+  "sky_intensity": 0.68,
+  "fog": {"density": 0.0027, "mist": 0.85, "color": [0.4, 0.43, 0.47]},
+  "grade": {"vignette": 0.16, "bloom": 0.18, "bloom_threshold": 0.9, "neutral": 0.55},
   "blur": {"lens": 5, "haze": 2.2},
-  "wet": {"wetness": 1.0, "dry_line": 0.0, "puddles": 1.0},
+  "wet": {"wetness": 1.0, "dry_line": 0.0, "puddles": 0.8},
   "rain": 1.0,
   "spray": 1.0
 }
