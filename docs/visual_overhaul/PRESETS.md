@@ -50,3 +50,13 @@ The looks (`--look 0..4`) use the same shader programs as before and give the sa
 - **Floodlights**: the light map, one directional term with the cars' shadows, one fill term. A venue's own lamp posts
   (`poles`, kind 0) are lit; stretches more than 90 m from any get masts of six lamps every 45 m on alternate sides.
 - **Fences** are drawn by `TrackScene::drawCutouts()` after the sky and the cars. Before, both painted over the mesh.
+
+## Cost and known limits
+
+Software GL, 640 x 360, Monza TV camera, GPU ms of the scene pass: look 4 before 310, after 307 (no change); rain 430, heavy rain 366,
+night 408; spray and halos 4 to 5. Single runs on a busy machine: relative only, **not measured on a real GPU**.
+
+- Walls, trees and boards are not mirrored in the road. Clear, overcast, dusk and night need the skies named in the files; without
+  them the next in the list is used.
+- Night grass reads yellow-green, and at dusk the road is dark beside it.
+- The drying line is a computed least-curvature path, not where the cars actually drove.

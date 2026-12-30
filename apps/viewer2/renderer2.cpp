@@ -873,7 +873,7 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
             s.life = (1.1f + 1.3f * rnd()) * (0.6f + 0.7f * k);
             s.size0 = 0.9f + 0.4f * rnd();
             s.size1 = (3.2f + 3.2f * k + 1.4f * rnd()) * (gap > 3 ? 1.35f : 1.0f);
-            s.alpha0 = 0.44f * std::sqrt(k) * (0.7f + 0.5f * rnd());
+            s.alpha0 = 0.32f * std::sqrt(k) * (0.7f + 0.5f * rnd());
             s.rot = rnd() * 6.2832f;
             spray.push_back(s);
         }
@@ -934,7 +934,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
             list.push_back({s.p, s.axis, s.size0 + (s.size1 - s.size0) * grow, 1.6f * young, s.alpha0 * fade, s.rot, {lit, lit, lit}});
         }
         const Vector3 sun = gr.sun().irradiance;
-        const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.0f), Vector3Add(Vector3Scale(q.floodFill, 0.22f), Vector3Scale(sun, 0.07f)));
+        const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 0.86f), Vector3Add(Vector3Scale(q.floodFill, 0.22f), Vector3Scale(sun, 0.07f)));
         gr.drawSoft(list, light, 12.0f, false);
         list.clear();
     }
