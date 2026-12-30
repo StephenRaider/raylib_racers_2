@@ -130,6 +130,7 @@ void Director::cut(const Story& s) {
     ++aux_;
     // two helicopter shots to one onboard, the other way round when a pass is on
     shot_ = (aux_ % 3 != 0) != (s.kind == OVERTAKE) ? CAM_HELI : kOnboard;
+    if (s.kind == LEADER && aux_ % 3 != 1) shot_ = kOnboard;  // from the air a lone car is a speck
     tvRun_ = 0;
 }
 
@@ -154,7 +155,7 @@ void Director::update(const rr::Race& race, float dt) {
         cut(*best);
         return;
     }
-    if (shotHeld_ < kMinShot) {
+    if (shotHeld_ < kMinShot || (shot_ == CAM_TV && angle_ < kMinShot)) {
         if (same) current_ = *same, caption_ = same->caption;
         return;
     }

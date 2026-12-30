@@ -1,7 +1,7 @@
 #pragma once
-// The trackside TV cameras: where they stand and what stretch of the track each one can film.
-// Built once per track, deterministically, from the track and the terrain. Nothing here is ever
-// seen by the simulation.
+// The trackside TV cameras: where they stand, what stretch of the track each one can film, and which one takes the
+// car when. Built once per track, deterministically, from the track, the terrain and everything that stands beside the
+// road (Occluders: fences, hoardings, stands, buildings, trees). Nothing here is ever seen by the simulation.
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "occluders.hpp"
 #include "raylib.h"
 #include "raymath.h"
 #include "track.hpp"
@@ -16,6 +17,10 @@
 namespace tv {
 
 enum Kind { LONG, EXIT, WIDE, HEAD, SIDE, GRID, KINDS };
+inline const char* kindName(Kind k) {
+    static const char* const n[KINDS] = {"LONG", "EXIT", "WIDE", "HEAD", "SIDE", "GRID"};
+    return n[k];
+}
 
 struct Spot {
     Vector3 pos{};
@@ -23,16 +28,21 @@ struct Spot {
     int side = 1;            // +1 left of the track, -1 right
     Kind kind = LONG;
     float from = 0, len = 0;  // it films a car whose track distance is in [from, from + len]
+    float quality = 1;        // of its picture: a clean foreground, something to see behind the car
 };
 
-// How much of the frame's width a lone car fills.
-inline float fill(Kind k) {
-    switch (k) {
-        case WIDE: return 0.13f;
-        case SIDE: return 0.30f;
-        default: return 0.27f;
-    }
+// The share of the frame's width a lone car fills d metres away, seen `dip` (sine) from above. Close to and from high
+// up the frame is looser, so that what lines the road stays in the picture and not only the road.
+inline float fill(Kind k, float d, float dip) {
+    static constexpr float f[KINDS] = {0.41f, 0.39f, 0.23f, 0.38f, 0.38f, 0.30f};
+    return f[k] * std::clamp(d / 60.0f, 0.75f, 1.0f) * std::clamp(1.0f - 1.8f * (dip - 0.09f), 0.65f, 1.0f);
 }
+// The width a car shows: `side` 0 head-on .. 1 broadside.
+inline float apparent(float side) {
+    return std::max(2.2f, 5.0f * side + 1.9f * std::sqrt(std::max(0.0f, 1 - side * side)));
+}
+inline float lens(Kind k, float d, float side, float dip) { return 2.0f * std::atan(apparent(side) / fill(k, d, dip) * 0.5f / d); }
+constexpr float kLow = 0.09f;  // of the frame's height: how far a lone car sits below its middle
 
 class Cameras {
 public:
@@ -44,27 +54,26 @@ public:
         tr_ = &track;
         return true;
     }
-    void build(const rr::Track& track, std::function<float(float, float)> ground) {
+    void build(const rr::Track& track, std::function<float(float, float)> ground, const Occluders* occ) {
         tr_ = &track;
         name_ = track.name(), size_ = track.size();
         ground_ = std::move(ground);
-        hashSamples();
+        occ_ = occ;
+        pace();
         spots.clear();
         const float L = tr_->length();
         // the start: from beyond the line, looking back down the pit straight at the grid
-        place(GRID, {95, 115, 75, 140, 60}, 0, {8.5f, 10.0f, 7.0f});
-        // the corners: a long lens that watches the cars arrive, one that watches them leave, and every
-        // other corner an elevated wide
+        place(GRID, {95, 125, 75, 155, 60}, 0, {8.0f, 10.0f, 6.5f, 13.0f});
+        // the corners: a long lens that watches the cars arrive, one that watches them leave, and an elevated wide
         int n = 0;
         for (const RRTurn& t : tr_->turns()) {
             const int out = -t.direction;
             const float arc = std::fmod(t.end_s - t.start_s + L, L);
             if (t.angle < 0.35f) continue;  // a kink is part of its straight
-            place(LONG, {t.apex_s, t.start_s + 12, t.apex_s + 15, t.start_s - 8, t.apex_s + 30}, out, {6.5f, 8.0f, 5.5f});
+            place(LONG, {t.apex_s, t.start_s + 12, t.apex_s + 18, t.start_s - 10, t.apex_s + 35}, out, {5.0f, 6.5f, 8.5f, 11.0f});
             place(EXIT, {t.start_s + arc + 45, t.start_s + arc + 70, t.start_s + arc + 25, t.start_s + arc + 100},
-                  n % 2 ? out : -out, {5.5f, 7.0f, 9.0f});
-            if (t.angle > 0.8f && n % 2 == 0)
-                place(WIDE, {t.apex_s + 5, t.apex_s - 20, t.apex_s + 30}, out, {13.0f, 11.0f, 15.0f});
+                  n % 2 ? out : -out, {5.0f, 6.5f, 8.5f, 11.0f});
+            if (t.angle > 0.8f) place(WIDE, {t.apex_s + 5, t.apex_s - 20, t.apex_s + 30}, out, {12.0f, 15.0f, 10.0f});
             ++n;
         }
         // the straights: head-on long lenses and side pan cameras, turn about
@@ -74,37 +83,37 @@ public:
             run = tr_->turnAt(s) < 0 ? run + 10 : 0;
             if (run >= 230) {
                 const int side = k % 2 ? 1 : -1;
-                if (k % 2) place(SIDE, {s - 60, s - 90, s - 40}, side, {6.5f, 8.0f, 5.5f});
-                else place(HEAD, {s, s - 30, s + 20}, side, {6.0f, 8.0f, 5.0f});
+                if (k % 2) place(SIDE, {s - 60, s - 90, s - 40}, 0, {5.0f, 6.5f, 8.5f});
+                else place(HEAD, {s, s - 30, s + 20}, side, {5.0f, 6.5f, 8.5f, 11.0f});
                 ++k;
                 run = 70;
             }
         }
-        // wherever no camera can see the car, stand one more
-        for (int pass = 0; pass < 3; ++pass) {
-            for (float s = 0; s < L; s += 15) {
-                if (covered(s)) continue;
-                const Kind kind = pass == 2 ? SIDE : HEAD;
-                for (float ahead : {70.0f, 45.0f, 100.0f, 20.0f, 130.0f, 0.0f, -20.0f}) {
-                    if (!place(kind, {s + ahead}, 0, {6.5f, 9.0f, 12.0f, 16.0f})) continue;
-                    if (covers(spots.back(), s)) break;
-                    spots.pop_back();
+        // wherever no camera sees the car for a decent while to come, stand one more
+        for (float secs : {3.8f, 3.0f, 2.3f, 1.5f, 0.0f})
+            for (float s = 0; s < L; s += 25) {
+                if (longest(s) > secs) continue;
+                clean_ = secs > 3.5f ? 0.05f : secs > 2.5f ? 0.08f : secs > 2 ? 0.10f : 0.12f;
+                reach_ = secs > 1 ? 0.75f : 0.6f;
+                const size_t had = spots.size();
+                for (Kind kind : {HEAD, WIDE}) {
+                    place(kind, {s + 220, s + 160, s + 110, s + 270, s + 75, s + 45, s + 15}, 0,
+                          kind == HEAD ? std::vector<float>{5.0f, 7.0f, 10.0f, 15.0f} : std::vector<float>{12.0f, 17.0f, 23.0f},  // (a mast, a crane)
+                          s, secs);
+                    if (spots.size() > had) break;
                 }
             }
-        }
+        clean_ = 0.05f, reach_ = 0.75f;
+        plan();
     }
 
+    float lapTime() const { return time_.back(); }  // of the lap the running order is planned for
     // Track distance left before the car leaves this camera's stretch, or -1 if it is not in it.
     float remaining(const Spot& c, float s) const {
         const float d = wrapped(s - c.from);
         return d <= c.len ? c.len - d : -1.0f;
     }
     bool covers(const Spot& c, float s) const { return remaining(c, s) >= 0; }
-    bool covered(float s) const {
-        for (const Spot& c : spots)
-            if (covers(c, s)) return true;
-        return false;
-    }
     float wrapped(float d) const {
         d = std::fmod(d, tr_->length());
         return d < 0 ? d + tr_->length() : d;
@@ -116,56 +125,33 @@ public:
         return {v.x, tr_->heightAt(s, lateral) + 0.6f, -v.y};
     }
 
-    // Is the line from a camera to a point by the road clear? It may not dip into the ground, pass through
-    // a footbridge, or leave the corridor between the barriers low down (trees, stands and buildings).
+    // Is the line from a camera to a car by the road clear of the ground and of everything beside the track?
     bool clearLine(Vector3 from, Vector3 to) const {
         const float len = Vector3Distance(from, to);
         const int n = std::max(2, (int)(len / 4.0f));
         for (int i = 1; i < n; ++i) {
-            const float t = (float)i / n;
-            const Vector3 p = Vector3Lerp(from, to, t);
-            if (p.y < ground_(p.x, p.z) + 0.25f) return false;
-            if (t * len < 7.0f) continue;  // the camera's own stand, just behind the barrier
-            float lat;
-            const int k = nearest({p.x, -p.z}, &lat);
-            if (k < 0) {
-                if (p.y < ground_(p.x, p.z) + 12.0f) return false;
-                continue;
-            }
-            const auto& a = tr_->at(k);
-            if (std::fabs(lat) > tr_->barrierOffset(a.s, lat > 0 ? 1 : -1, a.halfWidth) + 2.5f && p.y < a.z + 9.0f)
-                return false;
+            const Vector3 p = Vector3Lerp(from, to, (float)i / n);
+            if (p.y < ground_(p.x, p.z) + 0.2f) return false;
         }
-        for (const auto& f : tr_->features()) {
-            if (f.kind != "bridge") continue;
-            const auto& a = tr_->at(tr_->indexAt(f.s0));
-            // where the line crosses the bridge's two faces
-            const float d0 = (from.x - a.p.x) * a.t.x + (-from.z - a.p.y) * a.t.y;
-            const float d1 = (to.x - a.p.x) * a.t.x + (-to.z - a.p.y) * a.t.y;
-            for (float face : {-2.6f, 2.6f}) {
-                if ((d0 - face) * (d1 - face) >= 0) continue;
-                const Vector3 p = Vector3Lerp(from, to, (face - d0) / (d1 - d0));
-                const float across = (p.x - a.p.x) * a.n.x + (-p.z - a.p.y) * a.n.y;
-                if (std::fabs(across) < a.halfWidth + 25.0f && p.y > a.z + 6.8f && p.y < a.z + 10.8f) return false;
-            }
-        }
-        return true;
+        return occ_->hit(from, Vector3Lerp(to, from, std::min(0.5f, 1.2f / std::max(len, 0.1f)))) < 0;
     }
 
-    // Whether the camera can film a car at s: near enough, in sight, and not from behind.
-    bool films(const Spot& c, float s, float lateral = 0) const {
-        const Vector3 p = carPoint(s, lateral);
+    // Whether the camera can film a car at s: near enough, in sight wherever on the road it is, not just its back.
+    bool films(const Spot& c, float s) const {
+        const Vector3 p = carPoint(s);
         const float dx = c.pos.x - p.x, dz = c.pos.z - p.z;
         const float d = std::sqrt(dx * dx + dz * dz);
-        const float maxD = c.kind == WIDE ? 190.0f : c.kind == SIDE ? 130.0f : 265.0f;
-        if (d < 9.0f || d > maxD) return false;
+        const float maxD = c.kind == WIDE ? 240.0f : c.kind == SIDE ? 150.0f : 340.0f;
+        if (d < 13.0f || d > maxD) return false;
+        if (c.pos.y - p.y > (c.kind == WIDE ? 0.55f : 0.30f) * d) return false;  // looking down on it: nothing but road
         const rr::Vec2 t = tr_->dirAt(s);
         const float cosA = (t.x * dx - t.y * dz) / d;  // 1: coming straight at the lens
-        if (cosA < -0.45f) return false;               // going away
-        return clearLine(c.pos, p);
+        if (cosA < (c.kind == WIDE ? -0.92f : d < 140.0f ? -0.82f : -0.40f)) return false;  // going away
+        const float half = (c.kind == WIDE ? 0.75f : reach_) * tr_->at(tr_->indexAt(s)).halfWidth;
+        return clearLine(c.pos, p) && clearLine(c.pos, carPoint(s, half)) && clearLine(c.pos, carPoint(s, -half));
     }
 
-    // Outside the barrier of every part of the track, and above the ground.
+    // Outside the barrier of every part of the track, above the ground, with room round it.
     bool standable(Vector3 p) const {
         const rr::Vec2 v{p.x, -p.z};
         for (int i = 0; i < tr_->size(); i += 2) {
@@ -176,43 +162,93 @@ public:
             const float barrier = tr_->barrierOffset(a.s, rr::dot(d, a.n) > 0 ? 1 : -1, a.halfWidth);
             if (d2 < (barrier + 0.8f) * (barrier + 0.8f)) return false;
         }
-        return p.y > ground_(p.x, p.z) + 2.0f;
+        return p.y > ground_(p.x, p.z) + 2.0f && occ_->room(p, 1.0f);
+    }
+
+    // Which camera takes a car at s next, and where along the track the one after it should (*until). `from` is the
+    // camera on air (-1: none). It looks a few laps' worth of shots ahead, at racing speed, so that taking a camera
+    // now does not leave a scrap of a shot behind it.
+    int choose(int from, float s, const Vector3& car, bool lone, int cuts, float* until) const {
+        const int k = cell(s);
+        int best = -1;
+        float bestScore = -1e30f;
+        for (int i = 0; i < (int)spots.size(); ++i) {
+            const Spot& c = spots[i];
+            if (i == from || remaining(c, s) < kDs) continue;
+            int e = 0;
+            float score = shot(i, k, &e);
+            const uint32_t h = (uint32_t)(cuts * 7919 + i * 104729) * 2654435761u;
+            score += 0.9f * (float)(h >> 16) / 65536.0f;  // not the same cameras every lap
+            if (c.kind == WIDE && lone) score -= 1.5f;  // small in a wide picture
+            if ((c.kind == WIDE && !lone && cuts % 4 == 2) || (c.kind == SIDE && cuts % 4 == 0)) score += 1.2f;
+            if (from >= 0) {
+                const Spot& o = spots[from];
+                if (o.kind == c.kind) score -= 0.9f;
+                const Vector3 a = Vector3Normalize(Vector3Subtract(car, o.pos)), b = Vector3Normalize(Vector3Subtract(car, c.pos));
+                const float ratio = Vector3Distance(c.pos, car) / std::max(1.0f, Vector3Distance(o.pos, car));
+                if (Vector3DotProduct(a, b) > 0.87f && ratio > 0.6f && ratio < 1.7f) score -= 1.6f;  // a jump cut
+            }
+            if (score > bestScore) bestScore = score, best = i, *until = wrapped(e * kDs);
+        }
+        if (best >= 0) return best;
+        // no camera has this spot in its stretch: the nearest that can see it, or failing that the nearest
+        float bd = 1e30f;
+        for (int i = 0; i < (int)spots.size(); ++i) {
+            const float d = Vector3Distance(spots[i].pos, car);
+            if (d < bd) {
+                const float w = d + (clearLine(spots[i].pos, car) ? 0.0f : 1000.0f);
+                if (w < bd) bd = w, best = i;
+            }
+        }
+        *until = wrapped(s + 60);
+        return best;
     }
 
 private:
-    // Tries the track distances in turn (on the given side, or both for 0) and the heights above the road;
-    // keeps the candidate that films the longest stretch.
-    bool place(Kind kind, const std::vector<float>& at, int side, const std::vector<float>& heights) {
-        const float L = tr_->length();
+    // Tries the track distances in turn (on the given side, or both for 0), how far behind the barrier and the heights
+    // above the road; keeps the one with the best picture for the longest. With `mustS` it has to film a car there, for
+    // more than `mustSecs` from then on.
+    bool place(Kind kind, const std::vector<float>& at, int side, const std::vector<float>& heights, float mustS = -1, float mustSecs = 0) {
         Spot best;
         float bestScore = 0;
+        float order = 1.0f;
         for (float s0 : at) {
+            order *= 0.96f;
             const float s = wrapped(s0);
-            bool bridge = false;
-            for (const auto& f : tr_->features())
-                if (f.kind == "bridge" && std::fabs(std::remainder(f.s0 - s, L)) < 14.0f) bridge = true;
-            if (bridge) continue;
             for (int sd : {1, -1}) {
                 if (side != 0 && sd != side) continue;
                 // not in the pit lane or among its garages
                 if (tr_->hasPit() && sd == tr_->pit().side && tr_->inPitArea(s)) continue;
                 const auto& sm = tr_->at(tr_->indexAt(s));
-                const float back = kind == WIDE ? 2.2f : 1.4f;
-                const float lat = sd * (tr_->barrierOffset(s, sd, sm.halfWidth) + back);
-                const rr::Vec2 v = tr_->pointAt(s, lat);
                 const float road = tr_->heightAt(s, 0);
-                for (float h : heights) {
-                    Spot c;
-                    c.kind = kind, c.s = s, c.side = sd;
-                    c.pos = {v.x, std::max(road + h, ground_(v.x, -v.y) + std::min(h, 3.5f)), -v.y};
-                    if (!standable(c.pos)) continue;
-                    stretch(c);
-                    bool twin = false;  // as good as a camera that is already there
-                    for (const Spot& o : spots)
-                        if (Vector3Distance(o.pos, c.pos) < 18.0f) twin = true;
-                    if (twin || c.len < 55.0f) continue;
-                    if (c.len > bestScore * 1.2f) bestScore = c.len, best = c;  // (the earlier choices are the better ones)
-                    break;  // the preferred height that works
+                for (float back : {1.5f, 5.0f, 11.0f}) {
+                    if (back > 6 && (mustS < 0 || kind != WIDE)) continue;
+                    const float lat = sd * (tr_->barrierOffset(s, sd, sm.halfWidth) + back);
+                    const rr::Vec2 v = tr_->pointAt(s, lat);
+                    float high = 1.0f;
+                    for (float h : heights) {
+                        high *= 0.96f;
+                        Spot c;
+                        c.kind = kind, c.s = s, c.side = sd;
+                        c.pos = {v.x, std::max(road + h, ground_(v.x, -v.y) + std::min(h, 3.5f)), -v.y};
+                        bool twin = false;  // as good as a camera that is already there
+                        for (const Spot& o : spots)
+                            if (Vector3Distance(o.pos, c.pos) < 18.0f && (mustS < 0 || covers(o, mustS))) twin = true;
+                        if (twin || !standable(c.pos) || (mustS >= 0 && !films(c, mustS))) continue;
+                        stretch(c, mustS);
+                        const float weight = order * high * (back > 4 ? 0.97f : 1.0f);
+                        auto worth = [&]() {
+                            if (c.len < 55.0f) return 0.0f;
+                            const float all = std::min(secs(c.from, c.len), 6.0f);
+                            return (mustS < 0 ? all : 0.15f * all + std::min(secs(mustS, remaining(c, mustS)), 5.0f)) * weight;
+                        };
+                        if (worth() * 1.35f <= bestScore) continue;
+                        if (mustS >= 0 && (!covers(c, mustS) || secs(mustS, remaining(c, mustS)) <= mustSecs)) continue;
+                        look(c, mustS);
+                        if (mustS >= 0 && (!covers(c, mustS) || secs(mustS, remaining(c, mustS)) <= mustSecs)) continue;
+                        const float score = worth() * c.quality;
+                        if (score > bestScore) bestScore = score, best = c;
+                    }
                 }
             }
         }
@@ -221,101 +257,163 @@ private:
         return true;
     }
 
-    // The longest unbroken stretch of track the camera can film.
-    void stretch(Spot& c) const {
-        constexpr float kStep = 6.0f;
+    static constexpr float kStep = 10.0f;
+    // The longest unbroken stretch of track the camera can film, or the one with `must` in it.
+    void stretch(Spot& c, float must) const {
         float runFrom = 0, run = -1;
         c.len = 0;
-        for (float d = -300.0f; d <= 80.0f; d += kStep) {
+        for (float d = -340.0f; d <= 150.0f; d += kStep) {
             if (films(c, wrapped(c.s + d))) {
                 if (run < 0) runFrom = d, run = 0;
                 else run += kStep;
                 if (run > c.len) c.len = run, c.from = wrapped(c.s + runFrom);
             } else {
+                if (must >= 0 && c.len > 0 && covers(c, must)) return;
+                if (must >= 0) c.len = 0;
                 run = -1;
             }
         }
     }
-
-    // Centreline samples by plan-view cell, for the line of sight.
-    void hashSamples() {
-        x0_ = y0_ = 1e9f;
-        float x1 = -1e9f, y1 = -1e9f;
-        for (int i = 0; i < tr_->size(); ++i) {
-            const auto& a = tr_->at(i);
-            x0_ = std::min(x0_, a.p.x), y0_ = std::min(y0_, a.p.y);
-            x1 = std::max(x1, a.p.x), y1 = std::max(y1, a.p.y);
-        }
-        x0_ -= kCell, y0_ -= kCell;
-        w_ = (int)((x1 - x0_) / kCell) + 2, h_ = (int)((y1 - y0_) / kCell) + 2;
-        cells_.assign((size_t)w_ * h_, {});
-        for (int i = 0; i < tr_->size(); i += 3) {
-            const auto& a = tr_->at(i);
-            cells_[(size_t)((a.p.y - y0_) / kCell) * w_ + (size_t)((a.p.x - x0_) / kCell)].push_back(i);
-        }
-    }
-    int nearest(rr::Vec2 p, float* lateral) const {
-        const int cx = (int)std::floor((p.x - x0_) / kCell), cy = (int)std::floor((p.y - y0_) / kCell);
-        int best = -1;
-        float bd = 1e30f;
-        for (int y = std::max(0, cy - 1); y <= std::min(h_ - 1, cy + 1); ++y)
-            for (int x = std::max(0, cx - 1); x <= std::min(w_ - 1, cx + 1); ++x)
-                for (int i : cells_[(size_t)y * w_ + x]) {
-                    const rr::Vec2 d = p - tr_->at(i).p;
-                    const float d2 = rr::dot(d, d);
-                    if (d2 < bd) bd = d2, best = i;
+    // The picture along that stretch, through the lens it will have: what stands between the lens and the road,
+    // and whether there is anything behind the car. Shortens the stretch to its longest part with a clean foreground.
+    void look(Spot& c, float must) const {
+        constexpr int kNx = 8, kNy = 5;
+        constexpr float kLoose = 1.6f;  // (the lens may open up for a group)
+        float runFrom = 0, run = -1, len = 0, from = 0, behind = 0, fore = 0;
+        int n = 0, nb = 0;
+        float dip = 0;
+        const float step = kStep;
+        for (float d = 0; d <= c.len; d += step) {
+            const float s = wrapped(c.from + d);
+            // (cars on either side of the road in turn: through a long lens they are different pictures)
+            const float lat = (float)((int)(d / step) % 3 - 1) * 0.65f * tr_->at(tr_->indexAt(s)).halfWidth;
+            const Vector3 p = Vector3Add(carPoint(s, lat), {0, 0.3f, 0}), rel = Vector3Subtract(p, c.pos);
+            const float dist = Vector3Length(rel);
+            const Vector3 f = Vector3Scale(rel, 1 / dist), r = Vector3Normalize(Vector3CrossProduct(f, {0, 1, 0})), u = Vector3CrossProduct(r, f);
+            const rr::Vec2 t = tr_->dirAt(s);
+            const float tw = kLoose * std::tan(0.5f * lens(c.kind, dist, std::fabs(t.x * r.x - t.y * r.z), -f.y)), th = tw * 9 / 16;
+            int hits = 0;
+            for (int j = 0; j < kNy; ++j)
+                for (int i = 0; i < kNx; ++i) {
+                    const Vector3 dir = Vector3Normalize(Vector3Add(f, Vector3Add(Vector3Scale(r, ((i + 0.5f) / kNx * 2 - 1) * tw),
+                                                                                  Vector3Scale(u, ((j + 0.5f) / kNy * 2 - 0.9f) * th))));
+                    const float near = std::max(0.8f * dist, dist - 10.0f);
+                    float x = 0.3f;
+                    bool stop = false;
+                    for (; x < near && !stop; x += 1.0f) {
+                        const Vector3 q = Vector3Add(c.pos, Vector3Scale(dir, x));
+                        if (occ_->solid(q)) ++hits, stop = true;
+                        else if (dir.y < 0 && q.y < ground_(q.x, q.z)) stop = true;
+                    }
+                    if (j < kNy - 2) continue;
+                    ++nb;
+                    for (; x < dist + 130 && !stop; x += 1.4f) {
+                        const Vector3 q = Vector3Add(c.pos, Vector3Scale(dir, x));
+                        const float g = ground_(q.x, q.z);
+                        if (q.y < g) stop = true;
+                        else if (q.y > g + 2.0f && occ_->solid(q)) ++behind, stop = true;
+                    }
                 }
-        if (best >= 0) *lateral = rr::dot(p - tr_->at(best).p, tr_->at(best).n);
+            const float share = (float)hits / (kNx * kNy);
+            if (share <= (c.kind == WIDE ? std::max(clean_, 0.075f) : clean_)) {  // (looking down over a fence is no harm)
+                if (run < 0) runFrom = d, run = 0;
+                else run += step;
+                if (run > len) len = run, from = runFrom;
+                fore += share, dip -= f.y, ++n;
+            } else {
+                if (must >= 0 && len > 0 && wrapped(must - c.from - from) <= len) break;
+                if (must >= 0) len = 0;
+                run = -1;
+            }
+        }
+        c.from = wrapped(c.from + from), c.len = len;
+        const float b = nb ? behind / nb : 0;
+        c.quality = (1.0f - (c.kind == WIDE ? 4.0f : 5.0f) * (n ? fore / n : 0.2f)) * (0.8f + 0.6f * std::min(b, 0.6f));
+        if (n && c.kind != WIDE) c.quality *= std::clamp(1.0f - 3.0f * (dip / n - 0.07f), 0.5f, 1.0f);
+        // straight across the road at nothing but a wall: no picture
+        if (c.kind == SIDE && b < (tr_->inPitArea(c.s) ? 0.35f : 0.18f)) c.len = 0;
+        if (c.kind == WIDE) c.quality *= 0.88f;
+    }
+
+    // ---- the running order
+    static constexpr float kDs = 10.0f;  // m of track to a cell
+    int cells() const { return (int)time_.size() - 1; }
+    int cell(float s) const { return std::clamp((int)(wrapped(s) / kDs), 0, cells() - 1); }
+    // Seconds a car at racing speed takes for `len` metres from s.
+    float secs(float s, float len) const {
+        const int n = cells(), a = cell(s), b = a + (int)(len / kDs);
+        return time_[b % n] - time_[a] + (float)(b / n) * time_[n];
+    }
+    // A plausible lap: how fast the corners allow, with braking and acceleration.
+    void pace() {
+        const int n = std::max(8, (int)(tr_->length() / kDs));
+        std::vector<float> v(n);
+        for (int i = 0; i < n; ++i) {
+            const rr::Vec2 a = tr_->dirAt(wrapped(i * kDs - 8)), b = tr_->dirAt(wrapped(i * kDs + 8));
+            const float k = std::acos(std::clamp(rr::dot(a, b), -1.0f, 1.0f)) / 16.0f;
+            v[i] = std::clamp(std::sqrt(28.0f / std::max(k, 1e-4f)), 17.0f, 88.0f);
+        }
+        for (int i = 2 * n; i-- > 0;) v[i % n] = std::min(v[i % n], std::sqrt(v[(i + 1) % n] * v[(i + 1) % n] + 2 * 32.0f * kDs));
+        for (int i = 0; i < 2 * n; ++i) {
+            const float w = v[i % n], acc = 13.0f * std::max(0.0f, 1 - w * w / 8100.0f) + 0.5f;
+            v[(i + 1) % n] = std::min(v[(i + 1) % n], std::sqrt(w * w + 2 * acc * kDs));
+        }
+        time_.assign(n + 1, 0);
+        for (int i = 0; i < n; ++i) time_[i + 1] = time_[i] + kDs / v[i];
+    }
+public:
+    // The longest any camera can stay with a car from s on.
+    float longest(float s) const {
+        float t = 0;
+        for (const Spot& c : spots)
+            if (const float r = remaining(c, s); r >= 0) t = std::max(t, secs(s, r));
+        return t;
+    }
+private:
+    // The worth of taking camera i from cell k until the best cell to leave it (*end), with all that follows.
+    float shot(int i, int k, int* end) const {
+        const int n = cells();
+        const Spot& c = spots[i];
+        const int most = std::min((int)(remaining(c, k * kDs) / kDs), n - 1);
+        float best = -1e30f;
+        for (int m = 1; m <= most; ++m) {
+            const float t = secs(k * kDs, m * kDs);
+            float r = c.quality * (std::min(t, 6.0f) + 0.4f * std::clamp(t - 6.0f, 0.0f, 3.0f)) - 2.0f;
+            if (t < 4.0f) r -= 3.0f * (4.0f - t);  // (a cut every few seconds is restless)
+            if (t < 3.0f) r -= 5.0f * (3.0f - t);
+            const float w = r + (k + m < n ? next_[k + m] : after_[k + m - n]);
+            if (w > best) best = w, *end = (k + m) % n;
+        }
         return best;
     }
+    // Backwards round a few laps: next_[k] is the worth of the best programme from cell k on, after_ the same from the
+    // next time round.
+    void plan() {
+        const int n = cells();
+        next_.assign(n, 0.0f);
+        for (int lap = 0; lap < 4; ++lap) {
+            after_ = next_;
+            for (int k = n; k-- > 0;) {
+                float best = (k + 1 < n ? next_[k + 1] : after_[0]) - 4.0f;  // nobody can film this
+                for (int i = 0; i < (int)spots.size(); ++i) {
+                    int e;
+                    if (remaining(spots[i], k * kDs) >= kDs) best = std::max(best, shot(i, k, &e));
+                }
+                next_[k] = best;
+            }
+        }
+    }
 
-    static constexpr float kCell = 48.0f;
     const rr::Track* tr_ = nullptr;
     std::string name_;
     int size_ = 0;
     std::function<float(float, float)> ground_;
-    float x0_ = 0, y0_ = 0;
-    int w_ = 0, h_ = 0;
-    std::vector<std::vector<int>> cells_;
+    const Occluders* occ_ = nullptr;
+    float clean_ = 0.05f;      // how much of the picture may be hidden by things nearer than the car
+    float reach_ = 0.75f;      // how far off the middle of the road (of its half width) a car has to be in sight
+    std::vector<float> time_;  // when a car at racing speed passes each cell
+    std::vector<float> next_, after_;
 };
-
-// Which camera takes the car next. `from` is the camera on air (-1: none). Prefers a long stretch still
-// to come, the car seen coming, and an angle unlike the one on air.
-inline int choose(const Cameras& cams, int from, float s, float speed, const Vector3& car, int cuts) {
-    int best = -1;
-    float bestScore = -1e30f;
-    for (int i = 0; i < (int)cams.spots.size(); ++i) {
-        const Spot& c = cams.spots[i];
-        const float rem = cams.remaining(c, s);
-        if (rem < 0 || (i == from)) continue;
-        const float d = Vector3Distance(c.pos, car);
-        if (d > 265.0f) continue;
-        const float secs = rem / std::max(speed, 8.0f);
-        // above all a shot that lasts
-        float score = 1.5f * std::min(secs, 4.0f);
-        if (secs < 2.5f) score -= 1.0f + 2.0f * (2.5f - secs);
-        score -= std::max(0.0f, d - 170.0f) / 80.0f;
-        if (c.kind == LONG) score += 0.5f;
-        if (c.kind == WIDE) score += (cuts % 5 == 3) ? 0.9f : -0.6f;
-        if (c.kind == GRID) score += 0.4f;
-        if (from >= 0) {
-            const Spot& o = cams.spots[from];
-            if (o.kind == c.kind) score -= 0.3f;
-            const Vector3 a = Vector3Normalize(Vector3Subtract(car, o.pos)), b = Vector3Normalize(Vector3Subtract(car, c.pos));
-            const float ratio = d / std::max(1.0f, Vector3Distance(o.pos, car));
-            if (Vector3DotProduct(a, b) > 0.87f && ratio > 0.6f && ratio < 1.7f) score -= 1.2f;  // a jump cut
-        }
-        if (score > bestScore) bestScore = score, best = i;
-    }
-    if (best >= 0) return best;
-    // no camera has this spot in its stretch: the nearest that can see it, or failing that the nearest
-    float bd = 1e30f;
-    for (int i = 0; i < (int)cams.spots.size(); ++i) {
-        const float d = Vector3Distance(cams.spots[i].pos, car) + (cams.clearLine(cams.spots[i].pos, car) ? 0.0f : 1000.0f);
-        if (d < bd) bd = d, best = i;
-    }
-    return best;
-}
 
 // Critically damped easing of x towards target, reaching it in about `time` seconds.
 inline void damp(float& x, float& v, float target, float time, float dt) {

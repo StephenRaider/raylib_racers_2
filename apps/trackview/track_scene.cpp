@@ -193,7 +193,8 @@ Vector3 TrackScene::roadPoint(float s, float lateral, float up) const {
 // ---------------------------------------------------------------- build
 
 bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err) {
-    tr_ = &track;
+    own_ = track;
+    tr_ = &own_;
     const std::string m = assetsDir + "/materials/";
     struct { gfx::TextureSet* set; const char* name; } sets[] = {
         {&tarmac_, "tarmac"}, {&asphaltWorn_, "asphalt_worn"}, {&concrete_, "concrete"}, {&turf_, "turf"},
@@ -268,8 +269,48 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
     buildProps(assetsDir);
     buildFeatures(assetsDir);
     buildVenue(assetsDir);
+    findOccluders();
     for (Part& p : parts_) finishPart(p);
     return true;
+}
+
+// (while the meshes still have their vertices)
+void TrackScene::findOccluders() {
+    const float reach = 60.0f, half = extent_ * 0.5f + 100.0f;  // m beyond the centreline
+    const auto ground = [this](float x, float z) { return groundHeight(x, z); };
+    float ext = half;
+    for (int i = 0; i < tr_->size(); i += 8) {
+        const Vec2 p = tr_->at(i).p;
+        ext = std::max({ext, std::fabs(p.x - centre_.x) + 100.0f, std::fabs(-p.y - centre_.z) + 100.0f});
+    }
+    occluders_.reset(centre_.x - ext, centre_.z - ext, centre_.x + ext, centre_.z + ext, [&](float x, float z) {
+        float d;
+        return nearest({x, -z}, reach + 24.0f, &d) >= 0;
+    });
+    for (const Part& p : parts_) {
+        if (p.mat.decal && !p.cutout) continue;  // painted on the ground
+        for (const Mesh& m : p.meshes) {
+            if (!m.vertices) continue;
+            const auto* v = (const Vector3*)m.vertices;
+            const int n = m.triangleCount;
+            for (int t = 0; t < n; ++t) {
+                const Vector3 &a = v[m.indices ? m.indices[t * 3] : t * 3], &b = v[m.indices ? m.indices[t * 3 + 1] : t * 3 + 1],
+                              &c = v[m.indices ? m.indices[t * 3 + 2] : t * 3 + 2];
+                // the ground itself
+                if (a.y - ground(a.x, a.z) < Occluders::kFloor && b.y - ground(b.x, b.z) < Occluders::kFloor && c.y - ground(c.x, c.z) < Occluders::kFloor) continue;
+                occluders_.triangle(a, b, c, ground);
+            }
+        }
+    }
+    for (const TreeTile& t : treeTiles_)
+        for (size_t k = 0; k < t.inst.size(); ++k)
+            for (const Matrix& T : t.inst[k]) {
+                const Matrix M = MatrixTranspose(T);
+                const Vector3 at{M.m12, M.m13, M.m14};
+                float d;
+                if (nearest({at.x, -at.z}, reach + 30.0f, &d) < 0) continue;
+                occluders_.tree(at, M.m5, treeTypes_[k].radius * M.m5, treeTypes_[k].bush, ground);
+            }
 }
 
 void TrackScene::finishPart(Part& p) {

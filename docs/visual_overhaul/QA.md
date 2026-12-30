@@ -15,23 +15,25 @@ and any commit newer than 27563ac.
 | Cameras 0-9 on 10 tracks, looks 0-4, quality 0-2, 1/11/22 cars (480x270) | 100/100 load and save, no new warnings |
 | Menu, testing, race, results 1-6, menu pages; 1280x720, 1600x900, 2560x1080; `rr_viewer` | all load |
 | `rr_trackview`, 10 tracks | all run |
-| ASan + UBSan: 10 tracks, menu, testing, results | no reports; restart finds H1 |
+| ASan + UBSan: 10 tracks, menu, testing, results | no reports; restart found H1, since fixed |
 
 Race check: `python3 tools/check_race_integrity.py OLD/rr_race NEW/rr_race [-- extra args]`. It ignores only the JSON fields
 `wall_time`, `cpu_avg_ms`, `cpu_max_ms`.
 
 ## Defects
 
-### H1. Use-after-free on the TV camera after a new race on the same track (verified, introduced by the overhaul)
-`apps/viewer2/tv_cameras.hpp:265` keeps `const rr::Track* tr_`, set once by `build()` (`renderer2.cpp:296`, only when `spots` is
-empty). The track belongs to the `rr::Race`. A new race on the same track keeps the Renderer (`main.cpp` `buildScene`) and frees
-the old race, so the next frame reads freed memory in `Cameras::remaining` (`tv_cameras.hpp:94`, from `renderer2.cpp:325`).
+### H1. Use-after-free on the TV camera after a new race on the same track: fixed (verified)
+Found at 27563ac: `tv::Cameras` kept a pointer to the track of the race it was built for, which a restart frees.
+Fixed in facf99b: `Cameras::follow()` takes the current race's track on every call.
 
-Trigger: `rr_viewer2 --track oval --car racingline --car racingline --no-menu --camera 2`, press R. ASan: heap-use-after-free.
-By reading, not run: the same applies to the director's TV shots, the next qualifying or practice run, a season's next round on
-the same track, and Esc then Start.
+Checked at facf99b with an ASan + UBSan build (same flags as before): `rr_viewer2 --track oval --car racingline --car racingline
+--no-menu --camera 2`, R pressed twice, then the same with `--camera 9`. Both runs were still alive at the end with no report;
+screenshots show the race back at the start lights after each R. Repeated with the reworked cameras, again no report.
 
-Fix: give `Cameras` the current track on every call (the spots stay valid), or clear `spots` whenever the race changes.
+By reading: `TrackScene` had the same stale pointer (used when the lamps or the wet ground are first built after a restart). It
+now keeps its own copy of the track. That path was not run before or after the change.
+
+Not run: a season's next round on the same track, the next qualifying or practice run, Esc then Start (same code path).
 
 ### Low
 - L1 (verified, not from the overhaul): the viewer's results JSON differs from headless in `sim_time`, `distance`, `tire_wear`
@@ -50,3 +52,8 @@ without `--bench`, asset paths do not depend on the working directory any more t
 Textures stay bound on units 1-14 after the scene, with no effect seen. The profiler's query objects are never deleted.
 
 Not measured: GL object leaks over repeated track changes (LeakSanitizer was off and no run switched tracks), MSVC build.
+
+## Camera figures
+`RR_CAM_STATS=<seconds> rr_viewer2 --track T ... --no-menu --camera 2 --screenshot x.png --at 0.1` draws nothing: it runs the race
+that long and prints every shot's length, the followed car's share of the width, how often something hides it and how much of the
+picture is taken up by things nearer than the car (`apps/viewer2/cam_stats.hpp`). It needs a window (Xvfb will do). Cameras 3 and 9 work too.
