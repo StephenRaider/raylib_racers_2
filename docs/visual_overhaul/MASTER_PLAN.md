@@ -58,7 +58,7 @@ haze, sun glare, instanced trees with LOD, baked terrain AO, tyre smoke. See `/p
 | Trackside TV cameras, helicopter, director | done | `tv_cameras.hpp`, `occluders.hpp` |
 | Liveries, driver model | done | `tools/make_liveries.py`, `assets/cars/driver` |
 | Fewer draws and triangles, cached far shadows, threaded loading | done | profiler: `--bench S`, fixed frames with `--at T` |
-| Frame rate on a real GPU after all this | see Benchmarking | |
+| Frame rate on a real GPU: 61 to 74 fps before the HUD fix | see Benchmarking | |
 
 Pictures: `shots/before_after_tv.jpg`, `all_circuits_tv.jpg`, `all_circuits_helicopter.jpg`, `weather_night_onboard.jpg`.
 
@@ -79,6 +79,21 @@ The second critique's eight main points were worked on afterwards; no third crit
 
 ## Benchmarking
 `rr_viewer2 ... --bench 60` runs 60 s (after a 5 s warm-up) with vsync off and no frame cap and prints avg FPS, 1% low and p99 frame time. The table in the audit was measured before the new content and the performance work.
+
+Same laptop, 2026-12-31, commit cf5eae5, all content in, 11 cars, 1080p (GPU memory about 1.6 GB):
+
+| Run | avg FPS | 1% low | p99 ms | max ms |
+|---|---|---|---|---|
+| Spa TV | 68.8 | 40.0 | 17.0 | 90 |
+| Spa helicopter | 65.9 | 39.5 | 18.2 | 89 |
+| Monza TV | 73.4 | 36.9 | 19.6 | 92 |
+| Sepang TV | 74.4 | 52.6 | 15.9 | 25 |
+| Spa TV, heavy rain | 63.1 | 38.4 | 18.8 | 93 |
+| Sepang TV, night | 61.3 | 29.7 | 27.5 | 102 |
+| Silverstone follow | 73.0 | 40.3 | 17.3 | 93 |
+
+The HUD took 10 to 13 ms of the CPU in each frame, because the minimap's track was drawn anew from thousands of circles: it is a
+texture now. `--bench` also lists the slowest frames and which section they spent their time in.
 
 ## Decisions
 - D1: Added as a new look (4) instead of retuning looks 0-3, so existing screenshots/README stay reproducible. Look 4 is the default since 2026-12-31 (`--look 0` for the old one).

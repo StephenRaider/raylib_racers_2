@@ -180,6 +180,12 @@ int runSoundTest(const rr::RaceConfig& cfg, const Paths& paths) {
     return 0;
 }
 
+// What is on the screen. (raylib's own takes a larger picture where Windows scales the desktop, partly black.)
+Image screenPicture() {
+    const int w = GetScreenWidth(), h = GetScreenHeight();
+    return {rlReadScreenPixels(w, h), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+}
+
 }  // namespace
 
 #ifdef _WIN32
@@ -1563,7 +1569,9 @@ int main(int argc, char** argv) {
                 shot = director.shot();
                 st.directorCaption = director.caption();
             }
+            RR_PROF(mark("camera"));
             renderer->updateCamera(*race, st.focus, shot, shotMode ? 1.0f / 60 : frameDt);
+            RR_PROF(mark("sim + app"));
         }
         // Testing away from live: show the car as it was at the cursor.
         const bool testing = phase == Phase::Test && !inMenu;
@@ -1614,7 +1622,7 @@ int main(int argc, char** argv) {
         else hud->draw(*race, st);
         if (shotMode && ++shotFrames == 3) {
             rlDrawRenderBatchActive();
-            Image img = LoadImageFromScreen();
+            Image img = screenPicture();
             bool ok = ExportImage(img, cfg.screenshot.c_str());
             UnloadImage(img);
             EndDrawing();
@@ -1623,7 +1631,7 @@ int main(int argc, char** argv) {
         }
         if (benchFixed && !cfg.screenshot.empty() && benchFrames.size() + 1 == (size_t)std::lround(cfg.bench * 60)) {
             rlDrawRenderBatchActive();
-            Image img = LoadImageFromScreen();
+            Image img = screenPicture();
             ExportImage(img, cfg.screenshot.c_str());
             UnloadImage(img);
         }

@@ -1535,6 +1535,8 @@ std::vector<Section> secs;
 int cur = -1;
 Clock::time_point t0;
 long frames = 0, gpuFrames = 0;
+struct Slow { double ms; long frame; std::string what; };  // the worst frames since reset(), and where their time went
+std::vector<Slow> slowest;
 struct GpuFrame { unsigned q[kSections + 1], f[kSections + 1]; int sec[kSections + 1]; int n = 0; } ring[kLag];
 bool fragQueries = false, fragOpen = false;  // shaded fragments, where the driver has pipeline statistics
 int slot = 0;
@@ -1612,6 +1614,16 @@ void frame() {
     ++frames;
     slot = (slot + 1) % kLag;
     collect(ring[slot]);
+    double all = 0;
+    for (const Section& x : secs) all += x.cpuNow;
+    if (slowest.size() < 8 || 1000 * all > slowest.back().ms) {
+        Slow w{1000 * all, frames, ""};
+        for (const Section& x : secs)
+            if (x.cpuNow > 0.1 * all) w.what += std::string("  ") + x.name + " " + std::to_string((int)std::lround(1000 * x.cpuNow));
+        slowest.push_back(w);
+        std::sort(slowest.begin(), slowest.end(), [](const Slow& a, const Slow& b) { return a.ms > b.ms; });
+        if (slowest.size() > 8) slowest.pop_back();
+    }
     for (Section& x : secs) {
         x.cpuMax = std::max(x.cpuMax, x.cpuNow), x.trisMax = std::max(x.trisMax, x.trisNow);
         x.cpuNow = 0, x.trisNow = 0;
@@ -1622,6 +1634,7 @@ void frame() {
 void reset() {
     for (Section& s : secs) s = Section{s.name};
     frames = gpuFrames = 0;
+    slowest.clear();
 }
 
 void report() {
@@ -1643,6 +1656,7 @@ void report() {
         t.cpuMax += s.cpuMax, t.trisMax += s.trisMax;
     }
     line(t, 1000 * t.gpu / gf, 1e-3 * t.frags / gf);
+    for (const Slow& w : slowest) std::printf("bench: slow frame %5ld %7.1f ms:%s\n", w.frame, w.ms, w.what.c_str());
 }
 }  // namespace prof
 

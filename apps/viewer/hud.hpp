@@ -202,5 +202,9 @@ private:
     Font regular_{}, bold_{}, mono_{};
     bool ownFonts_ = false;
     std::vector<rr::Vec2> outline_;  // centreline samples for the minimap
+    // The minimap's track (road, DRS zones, start line) never changes in a race: drawn once, large, into a texture.
+    RenderTexture2D map_{};
+    bool mapDrawn_ = false;
+    void drawMapTexture(const rr::Track& tr, float w, float h, float scale);
     float minX_ = 0, minY_ = 0, maxX_ = 1, maxY_ = 1, trackWidth_ = 14;
 };
