@@ -70,6 +70,7 @@ struct Renderer::Impl {
     std::string assets;
     std::vector<std::unique_ptr<CarRender>> cars;
     std::vector<int> carModel;
+    std::vector<int> carSlot;      // the livery slot (team and number) each car was painted for
     std::vector<Color> carPaint;   // the team colour each car was painted with (model 0 only)
     std::vector<const rr::Car*> carPtrs;
     bool synced = false;
@@ -162,6 +163,27 @@ struct Renderer::Impl {
         return t.empty() || t[carLivery(i)].model == 0 || !stockPresent(t[carLivery(i)].model);
     }
 
+    // The car's team (0, 1, ... in the livery table's order) picks its paint scheme, its number goes on it, and the
+    // driver wears the colours.
+    void applyPaint(int i) {
+        const auto& t = liveryTable();
+        const int slot = t.empty() ? 0 : carLivery(i);
+        int team = i;
+        if (!t.empty()) {
+            std::vector<std::string> seen;
+            for (const CarLivery& l : t) {
+                if (std::find(seen.begin(), seen.end(), l.team) == seen.end()) seen.push_back(l.team);
+                if (l.team == t[slot].team) break;
+            }
+            team = (int)seen.size() - 1;
+        }
+        const int number = t.empty() ? i + 1 : t[slot].number;
+        if (carPaint[i].a) cars[i]->setPaint(carPaint[i], team % 10, number);
+        else cars[i]->clearPaint();
+        cars[i]->setDriver(teamColor(i), number);
+        carSlot[i] = slot;
+    }
+
     // Glossy lacquer on every car; chrome on the McLaren and metallic silver on the Mercedes in their
     // own team livery (not the Mercedes standing in for a team that asked for its own colour).
     void applyFinish(int i) {
@@ -169,7 +191,7 @@ struct Renderer::Impl {
         CarRender::Finish f;
         f.roughness = 0.3f, f.metalness = 0.1f;
         if (carPaint[i].a == 0 && carModel[i] == 8) {
-            f.metalness = 1.0f, f.roughness = 0.08f, f.clearcoat = 0.0f;
+            f.metalness = 1.0f, f.roughness = 0.08f, f.clearcoat = 0.01f;  // (still a car to the shader: it mirrors tarmac)
         } else if (carPaint[i].a == 0 && carModel[i] == 2) {  // the Mercedes' metallic silver under the lacquer
             f.metalness = 0.7f, f.roughness = 0.28f;
         }
@@ -187,10 +209,10 @@ struct Renderer::Impl {
             if (same) {
                 for (int i = 0; i < n; ++i) {
                     const Color c = ownColour(i) ? teamColor(i) : Color{0, 0, 0, 0};
-                    if (cars[i] && (c.r != carPaint[i].r || c.g != carPaint[i].g || c.b != carPaint[i].b || c.a != carPaint[i].a)) {
-                        if (c.a) cars[i]->setPaint(c);
-                        else cars[i]->clearPaint();
+                    if (cars[i] && (c.r != carPaint[i].r || c.g != carPaint[i].g || c.b != carPaint[i].b || c.a != carPaint[i].a ||
+                                    (!liveryTable().empty() && carSlot[i] != carLivery(i)))) {
                         carPaint[i] = c;
+                        applyPaint(i);
                         applyFinish(i);
                     }
                 }
@@ -200,6 +222,7 @@ struct Renderer::Impl {
         unloadCars();
         carModel.assign(n, 0);
         carPaint.assign(n, Color{0, 0, 0, 0});
+        carSlot.assign(n, 0);
         std::vector<CarRender*> loaded(kCarModels + 1, nullptr);  // by model: the car that owns its meshes
         for (int i = 0; i < n; ++i) {
             const int want = modelOf(i);
@@ -230,7 +253,7 @@ struct Renderer::Impl {
         for (int i = 0; i < n; ++i)
             if (cars[i]) {
                 carPaint[i] = ownColour(i) ? teamColor(i) : Color{0, 0, 0, 0};
-                if (carPaint[i].a) cars[i]->setPaint(carPaint[i]);
+                applyPaint(i);
                 applyFinish(i);
             }
     }
@@ -716,7 +739,8 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
             break;
         }
         case CAM_TCAM:  // above and just behind the driver, the airbox camera of the era
-            c.position = local(0, 1.12f, -0.35f);
+            // (0.5 m, the near plane, behind the helmet: the camera's own housing and the roll hoop are cut away)
+            c.position = local(0, 1.14f, cr->head().z - 0.67f);
             c.target = local(0, 0.85f, 25.0f);
             c.up = u;
             c.fovy = 70;

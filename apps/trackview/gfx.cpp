@@ -104,8 +104,9 @@ out vec2 fragUV;
 out vec4 fragColor;
 void main() {
     fragPos = vec3(matModel * vec4(vertexPosition, 1.0));
-    fragNormal = normalize(mat3(matNormal) * vertexNormal);
-    fragTangent = vec4(normalize(mat3(matModel) * vertexTangent.xyz), vertexTangent.w);
+    vec3 n = mat3(matNormal) * vertexNormal, t = mat3(matModel) * vertexTangent.xyz;
+    fragNormal = n / max(length(n), 1e-9);  // (some models have a few normals of no length)
+    fragTangent = vec4(t / max(length(t), 1e-9), vertexTangent.w);
     fragUV = vertexTexCoord;
     fragColor = vertexColor;
     gl_Position = mvp * vec4(vertexPosition, 1.0);
@@ -280,6 +281,14 @@ vec3 prefiltered(vec3 r, float rough) {
 
 )"  // (split: MSVC caps a single string literal at 16 KB)
 R"(
+// What a car's paint mirrors: the sky, darker just over the horizon where stands and trees are in its way, and
+// under it the road (road: the light it sends up, times pi).
+vec3 carMirror(vec3 r, float rough, vec3 road) {
+    float soft = 0.05 + 0.4 * rough;
+    vec3 sky = prefiltered(vec3(r.x, max(r.y, 0.03), r.z), rough) * mix(0.55, 1.0, smoothstep(0.0, 0.28 + soft, r.y));
+    return mix(road / PI, sky, smoothstep(-soft, soft, r.y));
+}
+
 // Karis' analytic fit of the split-sum environment BRDF.
 vec2 envBRDF(float rough, float NoV) {
     const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
@@ -292,13 +301,13 @@ vec2 envBRDF(float rough, float NoV) {
 float D_GGX(float NoH, float a) {
     float a2 = a * a;
     float d = NoH * NoH * (a2 - 1.0) + 1.0;
-    return a2 / (PI * d * d);
+    return a2 / max(PI * d * d, 1e-9);  // (d can round to 0 on a mirror finish, and infinity times no light is NaN)
 }
 float V_Smith(float NoV, float NoL, float a) {
     float k = a * 0.5;
     return 0.25 / ((NoV * (1.0 - k) + k) * (NoL * (1.0 - k) + k));
 }
-vec3 F_Schlick(vec3 f0, float VoH) { return f0 + (1.0 - f0) * pow(1.0 - VoH, 5.0); }
+vec3 F_Schlick(vec3 f0, float VoH) { return f0 + (1.0 - f0) * pow(clamp(1.0 - VoH, 0.0, 1.0), 5.0); }
 
 // Each tap is a hardware 2x2 comparison (linear-filtered depth compare), so a 3x3
 // pattern of them is a soft 4x4 filter.
@@ -324,8 +333,10 @@ float shadow(vec3 n) {
     bool inside;
     float sc = 1.0;
     if (carShadow != 0) {
-        float slope = 1.0 - clamp(dot(n, normalize(sunDir)), 0.0, 1.0);
-        sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.03 * slope, 0.00004, 2, inside);
+        float up = clamp(dot(n, normalize(sunDir)), 0.0, 1.0);
+        // (the car's own skin needs the whole width of the filter, or it shades itself in fine stripes)
+        float off = clearcoat > 0.0 ? 0.012 + 0.05 * sqrt(1.0 - up * up) : 0.012 + 0.03 * (1.0 - up);
+        sc = shadowIn(shadowMap2, lightVP[2], n, off, 0.00004, 2, inside);
     }
     float s0 = shadowIn(shadowMap0, lightVP[0], n, 0.08, 0.00008, 1, inside);
     if (inside) return min(sc, s0);
@@ -602,32 +613,37 @@ void main() {
     vec3 sunC = sunColor * mix(1.0, flood, floodFill.a);
 #endif
 
-    vec3 N = normalize(fragNormal);
-    if (!gl_FrontFacing) N = -N;
+    // (interpolated normals and tangents may cancel out or line up: no division by zero then)
+    vec3 Ng = dot(fragNormal, fragNormal) > 1e-12 ? normalize(fragNormal) : vec3(0.0, 1.0, 0.0);
+    vec3 N = gl_FrontFacing ? Ng : -Ng;
     vec2 carOcc = blobCount > 0 ? carOcclusion(N) : vec2(1.0);
     ao *= carOcc.x;
-    vec3 T =normalize(fragTangent.xyz - N * dot(N, fragTangent.xyz));
+    vec3 T = fragTangent.xyz - N * dot(N, fragTangent.xyz);
+    if (!(dot(T, T) > 1e-8)) T = cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+    T = normalize(T);
     vec3 B = cross(N, T) * fragTangent.w;
     vec3 tn = s.n;
     tn.xy *= normalStrength;
     vec3 n = normalize(mat3(T, B, N) * tn);
 
     vec3 V = normalize(viewPos - fragPos);
-    float NoV = max(dot(n, V), 1e-4);
-    vec3 f0 = mix(vec3(0.04), albedo, metal);
+    float NoV = clamp(dot(n, V), 1e-4, 1.0);  // (a dot product of unit vectors can round to more than 1, and pow() of less than 0 is NaN)
+    // paint under lacquer hardly reflects by itself: there is next to no step in the refractive index
+    vec3 f0 = mix(vec3(0.04 - 0.034 * clearcoat), albedo, metal);
     vec3 diffuseColor = albedo * (1.0 - metal);
     float a = rough * rough;
 
     // sun
     vec3 L = normalize(sunDir);
-    vec3 H = normalize(L + V);
-    float NoL = max(dot(n, L), 0.0);
-    float NoH = max(dot(n, H), 0.0), VoH = max(dot(V, H), 0.0);
+    vec3 H = L + V;
+    H = dot(H, H) > 1e-8 ? normalize(H) : n;
+    float NoL = clamp(dot(n, L), 0.0, 1.0);
+    float NoH = clamp(dot(n, H), 0.0, 1.0), VoH = clamp(dot(V, H), 0.0, 1.0);
     vec3 col = vec3(0.0);
-    float shRaw = (NoL > 0.0 || translucency > 0.0) ? shadow(normalize(fragNormal)) : 0.0;
+    float shRaw = (NoL > 0.0 || translucency > 0.0) ? shadow(Ng) : 0.0;
     float sh = (NoL > 0.0 ? shRaw : 0.0) * carOcc.y;
     // the shading normal can face the sun when the surface does not: no light there
-    sh *= smoothstep(-0.05, 0.05, dot(normalize(fragNormal), L));
+    sh *= smoothstep(-0.05, 0.05, dot(Ng, L));
     vec3 F = F_Schlick(f0, VoH);
     vec3 spec = D_GGX(NoH, a) * V_Smith(NoV, NoL, a) * F;
     vec3 kd = (1.0 - F) * diffuseColor / PI;
@@ -643,6 +659,12 @@ void main() {
 
     // sky: diffuse from the SH, reflections from the prefiltered atlas
     vec3 E = irradianceSH(n);
+    // a car stands on tarmac, not on the ground of the sky picture (a meadow, which turned its lower parts olive)
+    vec3 road = vec3(0.0);
+    if (clearcoat > 0.0) {
+        road = 0.13 * (irradianceSH(vec3(0.0, 1.0, 0.0)) + sunC * max(L.y, 0.0));
+        E = mix(E, road, 0.85 * smoothstep(0.1, -0.8, n.y));
+    }
 #ifdef WEATHER
     vec3 fillE = floodFill.rgb * flood * (0.7 + 0.3 * n.y);
     E += fillE;
@@ -650,10 +672,10 @@ void main() {
     vec2 ab = envBRDF(rough, NoV);
     vec3 R = reflect(-V, n);
     // reflections of the ground below the horizon are darker than the sky there
-    float horizon = clamp(1.0 + dot(R, normalize(fragNormal)) * 1.5, 0.0, 1.0);
+    float horizon = clamp(1.0 + dot(R, Ng) * 1.5, 0.0, 1.0);
     // rough surfaces reflect a blur of the whole sky: the SH irradiance is close enough
     // and saves the reflection lookup
-    vec3 envSpec = (rough > 0.8 ? irradianceSH(R) / PI * specScale : prefiltered(R, rough)) * (f0 * ab.x + ab.y) * horizon * horizon;
+    vec3 envSpec = (rough > 0.8 ? irradianceSH(R) / PI * specScale : clearcoat > 0.0 ? carMirror(R, rough, road) : prefiltered(R, rough)) * (f0 * ab.x + ab.y) * horizon * horizon;
 #ifdef WEATHER
     envSpec += fillE * 0.10 * (f0 * ab.x + ab.y);
     if (film > 0.0) envSpec = wetMirror(envSpec, R, f0 * ab.x + ab.y, rough, film, fillE);
@@ -666,9 +688,12 @@ void main() {
     vec3 shadeTint = mix(vec3(1.0), vec3(0.86, 0.94, 1.1), inShade);
     vec3 amb = diffuseColor * E / PI * ao * (1.0 - shadowDeepen * inShade) * shadeTint + envSpec * specAO;
     if (clearcoat > 0.0) {
-        float FcV = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
-        vec3 Rc = reflect(-V, normalize(fragNormal));
-        amb = amb * (1.0 - clearcoat * FcV) + clearcoat * FcV * prefiltered(Rc, ccRough) * specAO;
+        // (never quite a mirror at a glancing angle, and not as blue as the sky: the team colour has to stay itself)
+        float FcV = 0.04 + 0.50 * pow(1.0 - NoV, 5.0);
+        vec3 c = carMirror(reflect(-V, Ng), ccRough, road);
+        c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.55);
+        c *= mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.6);
+        amb = amb * (1.0 - clearcoat * FcV) + clearcoat * FcV * c * specAO;
     }
 #ifdef WEATHER
     if (clearcoat > 0.0) {
@@ -682,9 +707,8 @@ void main() {
     amb += glowCol;
 #endif
     col += amb;
-#ifdef WEATHER
-    if (!(dot(col, vec3(1.0)) < 1e6)) col = vec3(0.0);  // (one bad pixel would bloom into a white disc)
-#endif
+    // the one gate before the blurs and the bloom, which would make a disc of a single bad pixel; the target holds 65504
+    col = dot(col, vec3(1.0)) < 1e6 ? clamp(col, vec3(0.0), vec3(2000.0)) : vec3(0.0);
 
     // aerial perspective: fade to the blurred sky along the view ray, warmer towards the sun
     float dist = length(viewPos - fragPos);
@@ -1171,6 +1195,7 @@ out vec4 finalColor;
 vec3 fetch(vec2 uv) {
     vec3 c = texture(texture0, uv).rgb;
     if (first == 0) return c;
+    if (!(dot(c, vec3(1.0)) < 1e6)) return vec3(0.0);  // (NaN or infinite: smoke, sky and spray do not pass the scene shader's gate)
     c = min(c * exposure, vec3(cap));
     float br = max(c.r, max(c.g, c.b));
     float knee = 0.5 * threshold;

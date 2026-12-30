@@ -73,7 +73,24 @@ cars of the 2013 pack (`D:\RR2 assets\f1_2013_split`).
 
 In the game each team has a colour, picked in the setup menu (click a team on the GRID card: a hue /
 saturation / value picker, with the ten preset colours: red, blue, orange, green, yellow, purple, teal,
-white, navy, black). Viewer v2 paints the car with it: `livery_mask.png` is red where the body takes
-the colour (a flat fill, logos and all) and green where a part is plain black, so the cockpit's inner
-housing, the shoulder covers, the floor and the diffuser stay black. Wheels, tyres and the suspension are other materials and are never touched.
-If the folder has a `livery.png` of its own, it is used as it is and the team colours do nothing.
+white, navy, black). Viewer v2 paints one of ten schemes in it, `livery_design_00.png` .. `09.png` (the team's place
+in the list picks which), all with invented sponsors: most of the car in the team colour, a second colour that goes
+with it (`CarRender::secondColour`), sponsors in white or black ink, bare carbon low down, and the race number on the
+engine cover and the nose. Channels: red the second colour, green ink, blue carbon, 255 - alpha always white; the
+rest is the team colour. `livery_number.png` says where the number goes, `livery_digits.png` has the figures.
+`tools/make_liveries.py` draws all of them (run it again after `tools/unwrap_livery.py`).
+
+Without the schemes the whole body takes the colour: `livery_mask.png` is red where it does (a flat fill, logos and
+all) and green where a part is plain black, so the cockpit's inner housing, the shoulder covers, the floor and the
+diffuser stay black. The suspension is another material and is never touched.
+If the folder has a `livery.png` of its own, it is used as it is and team colours, schemes and numbers do nothing.
+
+## Wheels
+
+`tools/make_liveries.py FONT_DIR --wheels` repainted the pictures inside `wheel_front.glb` and `wheel_rear.glb`: the
+tyres are of an invented make (Veloce) and the rims have no maker's stickers.
+
+## The driver
+
+Not in the model: `CarRender::buildDriver` makes head, body, arms and hands and puts them behind the steering wheel;
+`CarRender::setDriver` paints helmet, overalls and gloves from the team colour and the race number.
