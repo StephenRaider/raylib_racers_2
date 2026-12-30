@@ -1207,7 +1207,7 @@ void TrackScene::buildTerrain(unsigned seed) {
         else if (sc == "forest") mTerrain.landParams = {-0.12f, 0.5f, 0.6f};
         else if (sc == "woodland") mTerrain.landParams = {-0.06f, 0.6f, 0.5f};
         else if (sc == "parkland") mTerrain.landParams = {0.02f, 0.7f, 0.45f};
-        else if (sc == "dunes") mTerrain.landParams = {0.22f, 0.0f, 0.9f}, mTerrain.layerMean[1] = {0.330f, 0.275f, 0.185f};
+        else if (sc == "dunes") mTerrain.landParams = {0.22f, 0.0f, 0.9f}, mTerrain.layerMean[1] = {0.255f, 0.208f, 0.125f};
         else if (sc == "hills") mTerrain.landParams = {0.06f, 0.35f, 0.8f};
         else mTerrain.landParams = {0.0f, 0.6f, 0.6f};
         if (style_.grass.size() == 3) mTerrain.landParams = {style_.grass[0], style_.grass[1], style_.grass[2]};

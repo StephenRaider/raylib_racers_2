@@ -140,90 +140,252 @@ board("ad_meridio_w", W_, [(word("MERIDIO", ARCHIVO, R_, 760, 140), 250, 64), (w
 # --- people
 
 
+YY, XX = np.mgrid[0:416, 0:160].astype(float)
+grain = np.random.default_rng(5)
+LIGHT = np.array([-0.34, -0.80, 0.50])  # from above, a little from the left and the front (x right, y down, z to the reader)
+
+
+def smooth_noise(h, w, cell):
+    n = grain.normal(0, 1, (h // cell + 3, w // cell + 3)).astype(np.float32)
+    return np.asarray(Image.fromarray(n).resize((w, h), Image.BICUBIC))
+
+
+class Figure:
+    """Painted from the back to the front out of rounded parts. Every part is lit by its own roundness and darkens what
+    lies right behind it, which is what tells an arm from the chest at 40 pixels."""
+
+    def __init__(self, h):
+        self.h, self.rgb, self.a = h, np.zeros((h, 160, 3)), np.zeros((h, 160))
+        self.x, self.y = XX[:h], YY[:h]
+
+    def add(self, mask, nx, ny, colour, rough=0.0, contact=0.42):
+        """mask 0..1; nx, ny: how far the surface leans over to the right and downwards, -1..1"""
+        if contact:
+            near = np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6)).transform(
+                (160, self.h), Image.AFFINE, (1, 0, -2, 0, 1, -5))) / 255.0
+            self.rgb *= (1 - contact * np.clip(near * 1.5, 0, 1))[..., None]
+        nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0.03, 1))
+        lit = np.clip(nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2], 0, 1)
+        shade = 0.44 + 0.30 * (0.5 - 0.5 * ny) + 0.62 * lit
+        if rough:
+            shade = shade * (1 + rough * smooth_noise(self.h, 160, 12) + 0.5 * rough * smooth_noise(self.h, 160, 5))
+        c = np.asarray(colour, float) * shade[..., None] if np.ndim(colour) == 1 else colour * shade[..., None]
+        self.rgb += (c - self.rgb) * mask[..., None]
+        self.a = np.maximum(self.a, mask)
+
+    def limb(self, p, q, r0, r1, colour, rough=0.10, contact=0.42):
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        l2 = dx * dx + dy * dy + 1e-6
+        t = np.clip(((self.x - p[0]) * dx + (self.y - p[1]) * dy) / l2, 0, 1)
+        r = r0 + (r1 - r0) * t
+        ex, ey = self.x - p[0] - t * dx, self.y - p[1] - t * dy
+        self.add(np.clip(r - np.hypot(ex, ey) + 0.5, 0, 1), np.clip(ex / r, -1, 1), np.clip(ey / r, -1, 1), colour, rough, contact)
+
+    def oval(self, cx, cy, rx, ry, colour, y0=-1e9, y1=1e9, rough=0.0, contact=0.0, power=2.0, x0=-1e9, x1=1e9):
+        ex, ey = (self.x - cx) / rx, (self.y - cy) / ry
+        d = (np.abs(ex) ** power + np.abs(ey) ** power) ** (1 / power)
+        m = np.clip((1 - d) * min(rx, ry) + 0.5, 0, 1) * (self.y >= y0) * (self.y <= y1) * (self.x >= x0) * (self.x <= x1)
+        self.add(m, np.clip(ex, -1, 1) * 0.95, np.clip(ey, -1, 1) * 0.95, colour, rough, contact)
+
+    def torso(self, cx, top, bottom, hw, waist, colour, folds):
+        """sloping shoulders, arms' roots, a waist; `folds` how loose the cloth hangs"""
+        t = np.clip((self.y - top) / (bottom - top), 0, 1)
+        half = hw * (0.42 + 0.58 * np.clip(t / 0.17, 0, 1) ** 0.5) + (waist - hw) * np.clip((t - 0.25) / 0.75, 0, 1)
+        ex = (self.x - cx) / half
+        m = np.clip((1 - np.abs(ex)) * half + 0.5, 0, 1) * np.clip(self.y - top + 0.5, 0, 1) * np.clip(bottom - self.y + 0.5, 0, 1)
+        nx = np.clip(np.sign(ex) * np.abs(ex) ** 1.7, -1, 1) * 0.92
+        ny = -0.55 * np.clip(1 - t / 0.28, 0, 1) + 0.28 * np.clip((t - 0.35) / 0.65, 0, 1)
+        # creases: slanting down from the armpits, sagging round the middle
+        ph = grain.uniform(0, 6.28)
+        slant = np.sin((self.y + 0.55 * np.abs(self.x - cx) * np.sign(grain.uniform(-1, 1)) + 7 * smooth_noise(self.h, 160, 24)) / 6.6 + ph)
+        ny = np.clip(ny + folds * slant * np.clip(t * 1.6, 0, 1), -0.95, 0.95)
+        self.add(m, nx, ny, colour, 0.07)
+        return m
+
+
 def person(standing, shirt, trousers, skin, hair, cap, arms, gear=None, back=False):
-    w, h = 160, (416 if standing else 320)
-    im = Image.new("RGBA", (w, h), shirt + (0,))
-    d = ImageDraw.Draw(im)
-    cx = w // 2 + rng.randint(-8, 8)
-    hw = rng.randint(37, 47)  # half the shoulders
-    top = 100 + rng.randint(0, 14)
-    sh = lambda c, k: tuple(int(max(0, min(255, v * k))) for v in c)
-    waist = top + 128
+    """arms: 0 down or in the lap, 1 both up, 2 a phone before the face, 3 clapping, 4 leaning forward, 5 one arm up, 6 folded"""
+    h = 416 if standing else 320
+    f = Figure(h)
+    sh = lambda c, k: tuple(float(max(0, min(255, v * k))) for v in c)
+    cx = 80 + rng.randint(-7, 7)
+    hw = rng.randint(35, 44)  # half the shoulders
+    top = 102 + rng.randint(0, 14)
+    lean = 0
+    if arms == 4 and not standing:
+        top += 24
+        lean = rng.randint(-7, 7)
+    waist = top + 122
+    wear = rng.choice(["tee", "tee", "tee", "jacket", "long", "hoops", "sides", "hood"]) if gear is None else "tee"
+    second = rng.choice([(206, 204, 198), (44, 46, 54), sh(shirt, 0.55), (120, 122, 126)])
+    sleeve = second if wear == "sides" else shirt
     if standing:
-        for sx in (-1, 1):
-            d.rounded_rectangle((cx + sx * 20 - 17, waist - 10, cx + sx * 20 + 17, h - 10), 8, fill=sh(trousers, 0.95 if sx < 0 else 0.75))
-            d.ellipse((cx + sx * 20 - 20, h - 26, cx + sx * 20 + 20, h - 2), fill=(40, 38, 38))
+        short = rng.random() < 0.3 and gear is None
+        bend = rng.randint(-5, 5)
+        for sx in (1, -1):
+            kx, foot = cx + sx * 19 + bend, cx + sx * (18 + rng.randint(0, 6))
+            f.limb((cx + sx * 16, waist), (kx, waist + 76), 19, 14, trousers, 0.12, 0.3)
+            f.limb((kx, waist + 76), (foot, h - 22), 14 if not short else 10, 11 if not short else 8, skin if short else trousers, 0.12, 0.1)
+            f.oval(foot + sx * 3, h - 13, 15, 10, rng.choice([(52, 50, 50), (150, 148, 144), (70, 60, 52)]) if sx > 0 else (72, 70, 70))
     else:
-        d.rounded_rectangle((cx - hw + 2, waist - 12, cx + hw - 2, h), 16, fill=trousers)
-        d.rectangle((cx - 3, waist + 16, cx + 3, h), fill=sh(trousers, 0.6))
-    d.rounded_rectangle((cx - hw, top, cx + hw, waist + 6), 20, fill=shirt)
-    d.rectangle((cx + hw * 0.45, top + 22, cx + hw - 1, waist), fill=sh(shirt, 0.78))
-    # arms
-    aw = 11
-    if arms == 0:  # down or in the lap
-        for sx in (-1, 1):
-            x0 = cx + sx * (hw + 3)
-            x1 = cx + sx * (hw + rng.randint(-2, 10))
-            y1 = top + (120 if standing else 100)
-            d.line((x0, top + 18, x1, top + 66), fill=sh(shirt, 0.85), width=aw * 2)
-            d.line((x1, top + 60, cx + sx * rng.randint(14, 40), y1), fill=sh(skin, 0.95), width=aw * 2 - 4)
-    elif arms == 1:  # raised, cheering
-        for sx in (-1, 1):
-            ex, ey = cx + sx * (hw + 16), top - 10
-            d.line((cx + sx * (hw - 4), top + 20, ex, ey), fill=sh(shirt, 0.9), width=aw * 2)
-            d.line((ex, ey, cx + sx * rng.randint(30, 60), 14 + rng.randint(0, 20)), fill=skin, width=aw * 2 - 5)
-    else:  # a hand at the brow or holding a phone up
-        d.line((cx - hw - 2, top + 18, cx - hw - 4, top + 100), fill=sh(shirt, 0.85), width=aw * 2)
-        d.line((cx + hw, top + 20, cx + hw + 14, top + 46), fill=sh(shirt, 0.85), width=aw * 2)
-        d.line((cx + hw + 14, top + 46, cx + 22, top - 32), fill=skin, width=aw * 2 - 5)
-        d.rectangle((cx + 6, top - 50, cx + 34, top - 34), fill=(20, 20, 24))
-    if back and arms != 1:  # the shoulders hide the forearms and the hands
-        d.rounded_rectangle((cx - hw, top, cx + hw, waist + 6), 20, fill=sh(shirt, 0.94))
-        d.line((cx, top + 24, cx, waist - 4), fill=sh(shirt, 0.8), width=4)
-    # neck and head
-    d.rectangle((cx - 11, top - 16, cx + 11, top + 10), fill=sh(skin, 0.8))
-    hy = top - 44
-    d.ellipse((cx - 23, hy - 28, cx + 23, hy + 32), fill=skin)
-    d.chord((cx - 26, hy - 34, cx + 26, hy + 26), 170, 370, fill=hair)
-    if back:
-        d.ellipse((cx - 24, hy - 32, cx + 24, hy + 22), fill=hair)
-    if rng.random() < 0.3:  # long hair
-        for sx in (-1, 1):
-            d.rounded_rectangle((cx + sx * 22 - 7, hy - 12, cx + sx * 22 + 7, hy + 44), 6, fill=hair)
-    if cap:
-        d.chord((cx - 27, hy - 36, cx + 27, hy + 24), 178, 362, fill=cap)
-        if back: d.chord((cx - 27, hy - 36, cx + 27, hy + 22), 170, 370, fill=sh(cap, 0.92))
-        else: d.rounded_rectangle((cx - 28, hy - 10, cx + 28, hy - 2), 4, fill=sh(cap, 0.7))
-    if rng.random() < 0.45 and not back:
-        d.rectangle((cx - 17, hy - 1, cx + 17, hy + 8), fill=(24, 22, 24))
+        # the thighs come towards the reader: knees low and wide, shins below them in the shade
+        for sx in (1, -1):
+            kx = cx + sx * (24 + rng.randint(-3, 7))
+            f.limb((kx, waist + 48), (kx - sx * 3, h + 8), 14, 12, sh(trousers, 0.62), 0.1)
+            f.limb((cx + sx * 15, waist + 4), (kx, waist + 40), 21, 19, trousers, 0.12)
+    # the body
+    if wear in ("hoops",):
+        stripe = (np.sin(f.y / 5.2) > 0.1)[..., None]
+        cloth = np.where(stripe, np.asarray(shirt, float), np.asarray(second, float))
+    elif wear == "jacket" and not back:
+        w = 5 + 9 * np.clip((f.y - top) / 122, 0, 1)
+        cloth = np.where((np.abs(f.x - cx - lean) < w)[..., None], np.asarray(second, float), np.asarray(shirt, float))
+    else:
+        cloth = np.tile(np.asarray(shirt, float), (h, 160, 1))
     if gear == "vest":
-        d.rectangle((cx - hw + 4, top + 62, cx + hw - 4, top + 74), fill=(226, 226, 210))
+        bands = (np.abs(f.y - top - 68) < 7) | ((np.abs(np.abs(f.x - cx) - 21) < 5) & (f.y < top + 62))
+        cloth = np.where(bands[..., None], np.array([214.0, 214, 200]), cloth)
+    elif not back and wear in ("tee", "long", "hood") and (gear == "print" or rng.random() < 0.28):
+        # a small badge on the chest, or a line of print too small to read
+        c = np.array([206.0, 204, 200]) if sum(shirt) < 380 else np.array([84.0, 80, 90])
+        if rng.random() < 0.6:
+            m = np.hypot(f.x - cx - 15, f.y - top - 34) < 6
+        else:
+            m = (np.abs(f.x - cx) < 14) & (np.abs(f.y - top - 42) < 4) & (np.sin(f.x * 1.1) > -0.5)
+        cloth = np.where(m[..., None], c * 0.8 + 0.2 * cloth, cloth)
+    elif back and rng.random() < 0.3:
+        m = (np.abs(f.x - cx) < 15) & (np.abs(f.y - top - 38) < 5)
+        cloth = np.where(m[..., None], np.asarray(second, float), cloth)
+    upper, fore = 13, 9
+    bare = sleeve if wear in ("jacket", "long", "hood") else skin
+    if back:  # the forearms are before the body: seen past it only when they are up
+        pass
+    f.limb((cx + lean, top - 14), (cx, top + 12), 11, 13, sh(skin, 0.74), 0, 0)
+    f.torso(cx + lean * 0.5, top, waist + (8 if standing else 14), hw, hw * (0.86 if standing else 0.94), cloth, 0.26)
+    if wear == "hood":
+        f.oval(cx + lean, top + 6, 24, 11, sh(shirt, 0.86), contact=0.3)
+    elif not back:
+        f.oval(cx + lean, top + 2, 13, 9, sh(skin, 0.86))
+
+    def arm(sx, elbow, hand, first=False):
+        s0 = (cx + lean * 0.7 + sx * (hw - 5), top + 17)
+        f.limb(s0, elbow, upper, upper - 2, sleeve, 0.12)
+        if wear not in ("jacket", "long", "hood"):  # a short sleeve ends above the elbow
+            mid = (s0[0] + (elbow[0] - s0[0]) * 0.72, s0[1] + (elbow[1] - s0[1]) * 0.72)
+            f.limb(mid, elbow, upper - 3, fore, skin, 0.03, 0)
+        f.limb(elbow, hand, fore + (1 if bare is not skin else 0), fore - 2, bare, 0.05)
+        f.oval(hand[0], hand[1], 8.5, 9.5, skin)
+
+    def head():
+        hx, hy = cx + lean * 1.5 + rng.randint(-3, 3), top - 42 + (10 if arms == 4 else 0)
+        turn = rng.randint(-6, 6)
+        long = rng.random() < 0.3
+        if long:
+            if back:
+                f.oval(hx, hy + 12, 25, 40, sh(hair, 0.85), rough=0.15, contact=0.35)
+            else:  # down either side, the neck between
+                for sx in (-1, 1):
+                    f.limb((hx + sx * 18, hy - 8), (hx + sx * 21, hy + 42), 8, 6, sh(hair, 0.9), 0.15, 0.3)
+        f.oval(hx, hy, 21, 29, skin, contact=0.5, power=2.2)
         for sx in (-1, 1):
-            d.rectangle((cx + sx * 22 - 5, top + 4, cx + sx * 22 + 5, top + 64), fill=(226, 226, 210))
-    elif rng.random() < 0.3 or gear == "print":
-        c = (232, 230, 226) if sum(shirt) < 380 else (60, 56, 70)
-        d.rectangle((cx - 20, top + 38, cx + 18, top + 52), fill=c)
-    # a soft shading from above
-    a = np.asarray(im).astype(float)
-    k = np.interp(np.arange(h), [0, 90, h], [1.08, 1.0, 0.62])[:, None, None]
-    a[..., :3] = np.clip(a[..., :3] * k, 0, 255)
-    im = Image.fromarray(a.astype(np.uint8))
+            f.oval(hx + sx * 21 - turn * 0.4, hy + 2, 4, 7, sh(skin, 0.86))
+        shades, beard = rng.random() < 0.28, rng.random() < 0.22 and not long
+        if back:
+            f.oval(hx, hy - 3, 23, 29, hair, rough=0.16)
+        else:
+            u = hx + turn
+            if beard:
+                f.oval(u * 0.5 + hx * 0.5, hy + 17, 16, 13, sh(hair, 1.15), rough=0.1)
+            if shades:
+                f.oval(u, hy + 1, 17, 5.5, (34, 32, 36), power=4)
+            else:
+                for sx in (-1, 1):
+                    f.oval(u + sx * 8, hy - 1, 6, 4.5, sh(skin, 0.56))
+            f.oval(u + 1, hy + 8, 3.5, 7, sh(skin, 1.1))
+            f.oval(u, hy + 13, 5, 2, sh(skin, 0.7))
+            f.oval(u, hy + 19, 7, 2.6, sh(skin, 0.55) if arms not in (1, 5) else (96, 40, 38))
+            if not cap:  # the hair over the brow and down the temples
+                f.oval(hx - turn * 0.5, hy - 14, 24, 19, hair, y1=hy - 11 + rng.randint(-5, 3), rough=0.18)
+                for sx in (-1, 1):
+                    f.oval(hx + sx * 20, hy - 7, 4, 11, sh(hair, 0.9))
+        if cap:
+            if rng.random() < 0.75 or back:
+                f.oval(hx, hy - 10, 24, 22, cap, y1=hy - 6 if not back else hy + 1, rough=0.05)
+            else:  # a sun hat
+                f.oval(hx, hy - 14, 22, 19, cap, y1=hy - 8, rough=0.05)
+                f.oval(hx, hy - 8, 34, 6, sh(cap, 0.9), contact=0.4)
+            if not back:
+                f.oval(hx + turn, hy - 7, 22, 5.5, sh(cap, 0.72), contact=0.55)
+
+    side = rng.choice([-1, 1])
+    reach = lambda sx, a, b: cx + sx * rng.randint(a, b)
+    if back:
+        if arms == 1 or arms == 5:
+            for sx in (1, -1):
+                if arms == 1 or sx == side:
+                    e = (cx + sx * (hw + 12), top - 14)
+                    arm(sx, e, (reach(sx, 34, 54), 18 + rng.randint(0, 20)))
+                else:
+                    arm(sx, (cx + sx * (hw + 3), top + 66), (cx + sx * (hw - 4), top + 104))
+        else:
+            for sx in (1, -1):
+                f.limb((cx + sx * (hw - 5), top + 17), (cx + sx * (hw + 5), top + 74), upper, upper - 2, sleeve, 0.12)
+        head()
+    elif arms == 1:
+        head()
+        for sx in (1, -1):
+            arm(sx, (cx + sx * (hw + 12), top - 10 + rng.randint(-8, 8)), (reach(sx, 28, 56), 16 + rng.randint(0, 26)))
+    elif arms == 2:
+        head()
+        arm(-side, (cx - side * (hw + 4), top + 68), (cx - side * 14, top + 90 if rng.random() < 0.5 else top - 2))
+        arm(side, (cx + side * (hw + 8), top + 48), (cx + side * 15, top - 18))
+        f.oval(cx + side * 9, top - 28, 12, 8, (30, 30, 36), power=5)
+    elif arms == 3:
+        head()
+        y = top + 34 + rng.randint(-12, 12)
+        for sx in (1, -1):
+            arm(sx, (cx + sx * (hw + 8), top + 72), (cx + sx * 7, y))
+    elif arms == 4:
+        for sx in (1, -1):
+            arm(sx, (cx + sx * (hw + 1), waist - 28), (cx + sx * 8, waist + (4 if standing else 22)))
+        head()
+    elif arms == 5:
+        head()
+        arm(-side, (cx - side * (hw + 5), top + 66), (cx - side * 20, top + 104))
+        arm(side, (cx + side * (hw + 13), top - 8), (reach(side, 30, 58), 16 + rng.randint(0, 24)))
+    elif arms == 6:
+        head()
+        for sx in (1, -1):
+            arm(sx, (cx + sx * (hw + 5), top + 62), (cx - sx * 22, top + 56 + sx * 5))
+    else:
+        head()
+        for sx in (1, -1):
+            e = (cx + sx * (hw + rng.randint(2, 9)), top + 64)
+            hand = (cx + sx * (hw + rng.randint(-4, 4)), top + 126) if standing else (cx + sx * rng.randint(10, 26), top + 112 + rng.randint(-6, 8))
+            arm(sx, e, hand)
+    # the lower part stands in the shade of the row in front; and nothing is one flat colour
+    k = np.interp(np.arange(h), [0, 100, 200, h], [1.10, 1.02, 0.90, 0.62])[:, None]
+    k = k * (1 + 0.045 * smooth_noise(h, 160, 5))
+    rgb = f.rgb * k[..., None] * 0.95
+    grey = rgb.mean(-1, keepdims=True)
+    rgb = np.clip(grey + (rgb - grey) * (0.86 if gear is None else 0.95), 0, 255)
+    w = 160
+    im = Image.fromarray(np.dstack([rgb * f.a[..., None], f.a * 255]).astype(np.uint8), "RGBA")
+    s = np.asarray(im.resize((w // 4, h // 4), Image.BOX)).astype(float)
+    m = s[..., 3] > 110
+    s[..., :3] /= np.maximum(s[..., 3:] / 255.0, 0.2)
     # fill transparent texels with the body's mean colour so the edges do not go grey in the mipmaps
-    small = im.resize((w // 4, h // 4), Image.BOX)
-    s = np.asarray(small).astype(float)
-    m = s[..., 3] > 128
-    mean = s[m][:, :3].mean(0)
-    s[~m, :3] = mean * 0.8
-    return Image.fromarray(s.astype(np.uint8), "RGBA")
+    s[s[..., 3] < 40, :3] = s[m][:, :3].mean(0) * 0.8
+    return Image.fromarray(np.clip(s, 0, 255).astype(np.uint8), "RGBA")
 
 
 SKIN = [(214, 168, 138), (196, 146, 114), (226, 184, 156), (150, 102, 76), (104, 70, 52), (206, 156, 128)]
 HAIR = [(40, 30, 26), (70, 48, 34), (26, 22, 22), (120, 88, 54), (150, 140, 130)]
-REDS = [(176, 24, 30), (196, 34, 36), (150, 20, 28), (188, 40, 34), (206, 48, 40)]
-WHITES = [(226, 224, 218), (212, 212, 210), (232, 226, 210), (196, 200, 204)]
-OTHERS = [(30, 44, 88), (26, 26, 30), (110, 114, 120), (216, 120, 36), (92, 146, 190), (222, 190, 60), (56, 110, 70),
-          (60, 60, 66), (160, 130, 100), (190, 150, 170), (24, 88, 140), (120, 34, 50)]
-TROU = [(48, 56, 78), (70, 78, 98), (40, 40, 44), (150, 134, 108), (96, 92, 84), (200, 196, 186)]
+REDS = [(158, 36, 38), (176, 50, 46), (128, 30, 36), (150, 58, 52), (186, 70, 60), (138, 26, 30)]
+WHITES = [(206, 203, 196), (188, 189, 188), (208, 198, 178), (170, 176, 182), (196, 206, 212), (182, 172, 156)]
+OTHERS = [(42, 52, 82), (38, 38, 42), (112, 115, 120), (176, 112, 58), (106, 142, 168), (186, 164, 92), (74, 104, 80),
+          (70, 70, 76), (146, 124, 100), (164, 134, 148), (50, 88, 122), (104, 48, 58), (128, 138, 112), (88, 76, 104)]
+TROU = [(56, 64, 86), (78, 88, 108), (46, 46, 50), (142, 128, 106), (98, 94, 86), (172, 166, 152), (64, 60, 54)]
 
 
 def strip(name, count, standing, pick, gear=None, trousers=None):
@@ -236,7 +398,7 @@ def strip(name, count, standing, pick, gear=None, trousers=None):
         if gear == "vest":
             capc = rng.choice([(210, 90, 24), W_, (200, 40, 36)])
         what = (standing, shirt, trousers or rng.choice(TROU), rng.choice(SKIN), rng.choice(HAIR), capc,
-                rng.choices([0, 1, 2], [0.72, 0.14, 0.14])[0] if gear != "vest" else rng.choice([0, 0, 0, 2]), gear)
+                rng.choices(range(7), [0.27, 0.08, 0.12, 0.17, 0.0 if standing else 0.20, 0.06, 0.18])[0] if gear is None else rng.choice([0, 0, 6, 2]), gear)
         was = rng.getstate()
         im.paste(person(*what), (k * (w + 4), 0))
         rng.setstate(was)
@@ -244,8 +406,8 @@ def strip(name, count, standing, pick, gear=None, trousers=None):
     put(name, im, h)
 
 
-ORANGES = [(232, 104, 20), (240, 120, 28), (218, 92, 18), (246, 134, 44), (226, 110, 40)]
-BLUES = [(26, 40, 92), (34, 66, 142), (88, 146, 196), (22, 30, 58), (40, 96, 164), (24, 118, 126)]
+ORANGES = [(208, 104, 42), (222, 122, 54), (188, 88, 38), (226, 142, 78), (200, 112, 62), (176, 92, 50), (214, 96, 30)]
+BLUES = [(38, 50, 88), (52, 78, 132), (98, 138, 172), (34, 40, 60), (58, 98, 144), (48, 108, 116)]
 # the colours of a crowd: kCrowd in venue.cpp
 for name, shirts in (("red", REDS), ("white", WHITES), ("mix", OTHERS), ("orange", ORANGES), ("blue", BLUES)):
     few = WHITES[:1] if name in ("red", "orange", "blue") else shirts
@@ -347,16 +509,32 @@ for (r, c) in ((186, (46, 46, 48)), (176, (34, 34, 36)), (126, (52, 52, 54)), (1
     d.ellipse((192 - r, 192 - r, 192 + r, 192 + r), fill=c)
 put("tyretop", im.resize((96, 96), Image.LANCZOS))
 
-# flags: plain fields and stripes
-for name, cols, vert in (("flag_iwr", [(24, 120, 66), W_, (190, 34, 40)], True), ("flag_red", [(190, 26, 32)], True),
-                         ("flag_yellow", [Y_], True), ("flag_orange", [(236, 108, 20)], True), ("flag_wb", [W_, (40, 80, 160)], False)):
-    im = Image.new("RGBA", (96, 64))
+# flags: bands and emblems, sewn edges; the waves are in their geometry (Kit::flag), the finer creases here
+for name, cols, vert in (("flag_iwr", [(38, 112, 70), (214, 212, 206), (172, 46, 48)], True), ("flag_red", [(168, 38, 40), (206, 200, 192), (168, 38, 40)], False),
+                         ("flag_yellow", [(214, 176, 48)], True), ("flag_orange", [(214, 106, 34)], True), ("flag_wb", [(212, 212, 208), (54, 86, 146)], False)):
+    im = Image.new("RGBA", (384, 256))
     d = ImageDraw.Draw(im)
     n = len(cols)
     for k, c in enumerate(cols):
-        d.rectangle((k * 96 // n, 0, (k + 1) * 96 // n, 64) if vert else (0, k * 64 // n, 96, (k + 1) * 64 // n), fill=c)
+        d.rectangle((k * 384 // n, 0, (k + 1) * 384 // n, 256) if vert else (0, k * 256 // n, 384, (k + 1) * 256 // n), fill=c)
+    if name == "flag_yellow":  # a black saltire
+        d.line((0, 0, 384, 256), fill=(40, 38, 40), width=46)
+        d.line((0, 256, 384, 0), fill=(40, 38, 40), width=46)
+    if name in ("flag_orange", "flag_wb"):
+        wd = word("RR2", RACING, (238, 232, 222) if name == "flag_orange" else (44, 52, 78), 230, 120)
+        im.alpha_composite(wd, (192 - wd.width // 2, (128 if name == "flag_orange" else 66) - wd.height // 2))
+    if name == "flag_orange":
+        d.rectangle((0, 0, 384, 34), fill=(52, 66, 110))
+        d.rectangle((0, 222, 384, 256), fill=(52, 66, 110))
+    d.rectangle((0, 0, 12, 256), fill=(200, 198, 192))
+    im = im.resize((96, 64), Image.LANCZOS)
+    yy, xx = np.mgrid[0:64, 0:96].astype(float)
     a = np.asarray(im).astype(float)
-    a[..., :3] *= (0.88 + 0.14 * np.sin(np.arange(96) / 96 * 9.0))[None, :, None]
+    a[..., :3] *= (0.93 + 0.08 * np.sin(xx / 5.5 + yy / 13.0) + 0.05 * np.sin(xx / 2.9 - yy / 9.0))[..., None]
+    a[60:, :, :3] *= 0.8
+    # the free end is frayed, the corners rounded by the wind
+    end = 94 - 0.0022 * (yy - 32) ** 2
+    a[..., 3] = np.where(xx < end, 255, 0)
     put(name, Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)))
 put("white", Image.new("RGBA", (32, 32), (255, 255, 255, 255)))
 

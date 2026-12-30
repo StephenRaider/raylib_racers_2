@@ -188,6 +188,9 @@ void main() {
             fragNormal = normalize(fragNormal * 0.9 + o / hw * 0.35 + V * 0.3);
         }
         wp.xyz += o;
+        // the crown's upper side catches the sky, so a wood at a distance is not one dark lump
+        fragNormal = normalize(fragNormal + vec3(0.0, 0.25, 0.0));
+        tint *= mix(1.06, 1.42, smoothstep(0.35, 1.0, vertexPosition.y + 0.15 * t.y));
     }
     fragPos = wp.xyz;
     fragTangent = vec4(anyTangent(fragNormal), 1.0);
@@ -466,14 +469,16 @@ void groundLand(float dist, inout Surface s) {
 
     // grass: green, with drier and clover patches; mown in bands along the track, long and dull behind the barrier
     float wild = smoothstep(-0.4, 2.5, beyond + (b.b - 0.5) * 3.0);
-    float dry = smoothstep(0.5, 0.95, a.r * 0.6 + b.g * 0.4 + landParams.x);
-    vec3 g = mix(layerMean[0], vec3(0.094, 0.098, 0.036) * (0.75 + 0.5 * b.g), wild * landParams.z);
-    g = mix(g, vec3(0.142, 0.118, 0.050), 0.75 * dry);
-    g *= mix(vec3(1.0), vec3(0.76, 0.86, 0.80), smoothstep(0.6, 0.9, b.r) * (1.0 - dry));
+    // (broad and soft: small strong patches look like camouflage from the air)
+    vec4 m = texture(noiseMap, p.yx * 0.0053 + 0.71);
+    float dry = smoothstep(0.35, 1.10, a.r * 0.62 + m.g * 0.28 + b.g * 0.10 + landParams.x);
+    vec3 g = mix(layerMean[0], vec3(0.094, 0.098, 0.036) * (0.90 + 0.12 * m.b + 0.08 * b.g), wild * landParams.z);
+    g = mix(g, vec3(0.122, 0.112, 0.045), 0.62 * dry);
+    g *= mix(vec3(1.0), vec3(0.88, 0.94, 0.90), smoothstep(0.45, 0.95, m.r) * (1.0 - dry));
     // (the mower's stripes lean one way, then the other: one paler and yellower, one darker and bluer)
     float band = smoothstep(0.47, 0.53, abs(fract(edge * 0.19) - 0.5) * 2.0) - 0.5;
     g *= 1.0 + vec3(0.32, 0.26, 0.15) * band * (1.0 - wild) * (1.0 - smoothstep(0.5, 2.0, px));
-    g *= (0.86 + 0.28 * a.g) * (1.0 + (0.07 + 0.07 * wild) * (b.b - 0.5));
+    g *= (0.91 + 0.18 * a.g) * (1.0 + (0.07 + 0.07 * wild) * (b.b - 0.5));
     if (landParams.y > 0.0 && beyond > 45.0) {
         // farmland: fields of their own colour with dark hedges between them
         vec2 q = mat2(0.93, 0.37, -0.37, 0.93) * p / vec2(210.0, 140.0)
