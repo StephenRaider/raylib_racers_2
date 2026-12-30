@@ -101,6 +101,7 @@ private:
     void loadVenue(const std::string& assetsDir);
     void buildVenue(const std::string& assetsDir);
     gfx::TextureSet venueAtlas_, venueFence_;
+    void buildVenueB();  // venue_b.cpp: palms, vines, village, offices, leaf roofs, light towers
     // The one clearance rule for everything placed beside the track: the point is at least `margin` beyond the barrier
     // of the nearest stretch of track (whichever that is), and not in the pit building.
     bool clearOf(rr::Vec2 p, float margin) const;

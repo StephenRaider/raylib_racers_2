@@ -1,0 +1,96 @@
+# Trackside of "Kuala Speedway" (tracks/sepang.trk): a tropical grand prix circuit among oil-palm plantations.
+# Viewer only; see docs/visual_overhaul/VENUES.md. Metres round the lap (5500). Pits on the right, 5200..360.
+
+feature clearing both 0 5500
+feature forest right 1100 1330 0.3 90 1
+feature forest left 2100 2350 0.3 80 1
+feature forest right 3400 3600 0.3 90 1
+
+# --- the twin stands under their leaf roofs: both sides of the two long straights
+feature grandstand left 5135 5465 18 8 0 0.93 0.45 solaria_w
+feature leafroof left 5135 5465 8 18
+feature grandstand left 40 370 18 8 0 0.93 0.5 kestrel_t
+feature leafroof left 40 370 8 18
+feature grandstand left 4625 4885 16 8 0 0.9 0.45 aurelia_n
+feature leafroof left 4625 4885 8 16
+feature gantry both 0 0 rr2_r
+feature timingtower left 5490 5490 36 28
+feature flags right 5200 340 34 8
+feature screen left 395 395 20 25
+feature tents left 4520 4600 16 10
+
+# --- turns 1 and 2, the tightening entry
+feature grandstand left 405 520 14 10 0 0.93 0.5 rr2_r
+feature grandstand right 545 615 10 10 0 0.9 0.45 apex_b
+feature paint left 390 540 1.3 4.0 green
+feature paint left 390 540 4.0 5.6 yellow
+feature paint right 530 610 1.3 4.0 green
+feature tyrewall left 440 510 3 1.05 1
+feature screen right 700 700 20 -12
+
+# --- the fast right and the esses
+feature crowd left 690 790 10 22 0.45 0.45
+feature grandstand left 850 960 12 10 2 0.9 0.5 orbis_o
+feature crowd left 965 1040 9 20 0.45 0.45
+feature grandstand left 1350 1450 14 10 0 0.92 0.45 fontana_g
+feature tyrewall left 1370 1430 2 1.05 1
+feature paint left 1340 1460 1.3 4.0 green
+feature crowd right 1700 1790 9 20 0.45 0.45
+feature grandstand right 1850 1935 10 11 2 0.9 0.5 meridio_w
+feature crowd left 1960 2100 10 24 0.45 0.45
+feature screen left 2050 2050 24 8
+
+# --- the far end
+feature grandstand left 2420 2560 14 11 0 0.92 0.45 voltara_v
+feature paint left 2420 2580 1.3 4.0 green
+feature paint left 2420 2580 4.0 5.6 yellow
+feature tents left 2580 2660 20 11
+feature grandstand right 2965 3060 12 10 0 0.9 0.45 nordwind_g
+feature tyrewall right 2960 3030 2 1.05 1
+feature crowd left 3120 3200 10 22 0.45 0.45
+feature grandstand left 3220 3400 12 10 0 0.9 0.5 solaria_w
+feature paint left 3150 3420 1.3 3.6 green
+feature screen right 3560 3560 22 -10
+feature grandstand right 3625 3720 10 10 2 0.9 0.5 apex_w
+feature grandstand left 3910 4080 16 10 0 0.93 0.45 kestrel_t
+feature tyrewall left 3960 4060 2 1.05 1
+feature paint left 3900 4100 1.3 4.0 green
+feature crowd left 4380 4470 9 20 0.4 0.45
+
+# --- the last hairpin, the overtaking corner
+feature grandstand right 4935 5080 18 10 0 0.94 0.5 rr2_r
+feature tyrewall right 4975 5060 3 1.05 1
+feature paint right 4900 5100 1.3 4.0 green
+feature paint right 4900 5100 4.0 5.6 yellow
+feature screen right 5110 5110 24 -16
+
+# --- drainage channels in the wide verges, service roads, then the palms behind
+feature drain both 420 4600 5
+feature drain right 4600 5190 5
+feature serviceroad right 640 1300 11 4
+feature serviceroad left 1100 1330 11 4
+feature serviceroad right 1900 3000 12 4
+feature serviceroad left 2600 2950 11 4
+feature serviceroad right 3300 3900 11 4
+feature serviceroad left 4100 4600 11 4
+feature palms both 420 1100 18 24 12
+feature palms both 1100 2200 20 24 12
+feature palms both 2200 3300 18 24 12
+feature palms both 3300 4520 20 24 12
+feature palms right 4520 5180 20 30 12
+feature palms left 4900 5120 22 24 12
+
+# --- all round
+feature hoarding both 380 1300 mixed 0 0.95 solaria_w kestrel_t
+feature hoarding both 1300 2400 mixed 0 0.95 aurelia_n orbis_o fontana_g
+feature hoarding both 2400 3600 mixed 0 0.95 voltara_v nordwind_g
+feature hoarding both 3600 4600 mixed 0 0.95 kestrel_t apex_b meridio_w
+feature hoarding both 4600 380 kestrel_t 0 0.95
+feature hoarding right 4960 5060 mixed 1 1.1 rr2_r solaria_w
+feature hoarding left 440 520 mixed 1 1.1 rr2_r kestrel_t
+feature fence both 0 5500 4
+feature brakeboards left 0 5499
+feature marshal both 420 5150 240
+feature tvtower left 650 4500 24 7 700
+feature poles both 420 5150 130 3.4 9 1
+feature parking right 1500 1700 30 4 0.8
