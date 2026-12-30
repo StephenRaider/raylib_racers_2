@@ -5,7 +5,7 @@ event-screen performance). Reference pack is research-only and is NOT stored in 
 This file is the recovery point for future sessions: update the status tables as work lands.
 
 ## Ground rules (from the brief)
-- Render-only. No change to `src/`, `bots/`, `include/rr/`, physics, tracks (`tracks/*.trk`), collision, replay. Headless (`rr_race`) untouched.
+- Render-only. No change to `src/` (but for viewer flags in `src/core/config.*`), `bots/`, `include/rr/`, physics, tracks (`tracks/*.trk`), collision, replay. Headless (`rr_race`) untouched.
 - No new runtime engine, no RT/SSR/volumetrics. Raylib/OpenGL 3.3 + the existing `gfx::Renderer` (`apps/trackview/gfx.cpp`).
 - Only legally reusable assets (CC0 / permissive), each logged in `ASSET_MANIFEST.md`. No broadcast imagery in-game.
 - Every milestone: plan -> implement -> real in-engine screenshots -> independent critique -> technical review -> revise.
@@ -47,40 +47,43 @@ haze, sun glare, instanced trees with LOD, baked terrain AO, tyre smoke. See `/p
 4. Only daylight skies exist: no rain/wet, dusk or night presets. No spray, wet road, floodlights.
 5. Sky set is 3 HDRIs; no per-track weather/time presets.
 
-## Milestones
-| # | Scope | Status |
+## State (2026-12-31)
+| Work | Status | Where |
 |---|---|---|
-| 0 | Audit, baselines, docs | done (this PR) |
-| 1 | Neutral "broadcast" look (`--look 4`, K cycles): exposure, neutral grade, light vignette, reduced blur | done (this PR), needs critic pass on GPU |
-| 2 | Data-driven weather/time presets (`assets/presets/*.json`): clear, partly cloudy, overcast, dusk, night; per-track override; wet road material (render-only, no grip link) | next |
-| 3 | Asset acquisition (Poly Haven / ambientCG CC0): asphalt, concrete, gravel, HDRIs incl. dusk/night; manifest | next (parallel with 2) |
-| 4 | Vertical slice: one track (suggest Monza, flat and open, big gap to refs) with grandstands, pit building, bridge, light poles, fences, crowd billboards, skyline | after 2-3 |
-| 5 | Rain: wet road, spray capped pooled billboards, mist; night: floodlights (baked/vertex + few dynamic) | after 4 |
-| 6 | Roll out to remaining 9 tracks via shared prop kit + deterministic placement tool with exclusion zones | after 4 |
-| 7 | Broadcast camera pass (pit-straight, corner, long lens, fallbacks when occluded) | after 6 |
-| 8 | Perf gates on real GPU (event 1080p60, full grid), regression (ctest, per-track full bot race, headless hash compare) | each milestone |
+| Broadcast look (`--look 4`), the default since 2026-12-31 | done | `gfx.cpp`, `renderer2.cpp` |
+| Weather and time presets | done | `PRESETS.md`, `assets/presets` |
+| Ground, kerbs, rubber, grass, trees, skies | done | `gfx.cpp`, `track_scene.cpp`, `tools/bake_trees.py` |
+| Trackside kit and venue files, all 10 circuits, own kerb colours and landmark each | done | `VENUES.md`, `assets/venues` |
+| Replaceable advertising boards | done | `assets/branding/README.md` |
+| Trackside TV cameras, helicopter, director | done | `tv_cameras.hpp`, `occluders.hpp` |
+| Liveries, driver model | done | `tools/make_liveries.py`, `assets/cars/driver` |
+| Fewer draws and triangles, cached far shadows, threaded loading | done | profiler: `--bench S`, fixed frames with `--at T` |
+| Frame rate on a real GPU after all this | see Benchmarking | |
 
-## Track checklist (visual status; physics untouched)
-| Track | Identity plan | Status |
-|---|---|---|
-| circuit (Circuit Raylib) | modern permanent circuit, big pit complex, grandstands | baseline only |
-| oval | speedway: tall grandstands, infield lakes | baseline only |
-| brands | wooded British park, bowl grandstands | baseline only |
-| silverstone | flat airfield: hangars, wide runoff, wing pit building | baseline only |
-| hungaroring | hot bowl, dry grass, hillside crowds | baseline only |
-| monza | royal park forest, banking remnants, big pit/paddock | baseline only |
-| sepang | tropical: palms, huge roofed grandstand, humid haze | baseline only |
-| zandvoort | dunes, sand, coastal grass, banked turns | baseline only |
-| spa (Ardennes Ring) | alpine forest, existing detail is the best yet | baseline only |
-| highmoor | moorland/alpine, dramatic elevation | baseline only |
+Pictures: `shots/before_after_tv.jpg`, `all_circuits_tv.jpg`, `all_circuits_helicopter.jpg`, `weather_night_onboard.jpg`.
+
+## Critic scores (TV, helicopter and onboard shots against the reference pack, out of 10)
+| | brands | circuit | highmoor | hungaroring | monza | oval | sepang | silverstone | spa | zandvoort |
+|---|---|---|---|---|---|---|---|---|---|---|
+| first critique | 5 | 4 | 4 | 5 | 5.5 | 5 | 5.5 | 5 | 6 | 6 |
+| second critique | 5.5 | 6 | 6 | 6 | 6.5 | 7 | 6.5 | 5.5 | 7 | 6.5 |
+
+The second critique's eight main points were worked on afterwards; no third critique was made.
+
+## Known limits
+- Thin lamp posts of the venues still cross a few TV shots (Brands Lane, Dunes of Zandhoek).
+- Landmarks show mostly from the helicopter. Silverfield is still the plainest circuit.
+- Spray is modest at low speed. Walls and trees are not mirrored in the wet road.
+- Spectators cast no shadows; all helmets share one pattern.
+- The stock car liveries (`--stock`, the cars that came with the project) carry real sponsors; the default ones do not.
 
 ## Benchmarking
-`rr_viewer2 ... --bench 60` runs 60 s (after a 5 s warm-up) with vsync off and no frame cap and prints avg FPS, 1% low and p99 frame time. On hybrid laptops force the exe onto the discrete GPU in Windows Graphics settings first.
+`rr_viewer2 ... --bench 60` runs 60 s (after a 5 s warm-up) with vsync off and no frame cap and prints avg FPS, 1% low and p99 frame time. The table in the audit was measured before the new content and the performance work.
 
 ## Decisions
-- D1: Added as a new look (4) instead of retuning looks 0-3, so existing screenshots/README stay reproducible. Default look unchanged.
+- D1: Added as a new look (4) instead of retuning looks 0-3, so existing screenshots/README stay reproducible. Look 4 is the default since 2026-12-31 (`--look 0` for the old one).
 - D2: `PostParams` gained `vignette` and `neutral` (defaults reproduce the old picture exactly).
-- Open questions for the project owner: event GPU/resolution; whether `--look 4` should become the default; whether weather should ever feed physics (currently: no).
+- Open questions for the project owner: event GPU/resolution; whether weather should ever feed physics (currently: no).
 
 ## Review log
 - M1 self-review only (software GL, no GPU). Remaining visual criticisms: terrain stripes in the heli view, empty horizons, flat asphalt in the TV view,
