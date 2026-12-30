@@ -73,12 +73,12 @@ feature serviceroad right 1900 3000 12 4
 feature serviceroad left 2600 2950 11 4
 feature serviceroad right 3300 3900 11 4
 feature serviceroad left 4100 4600 11 4
-feature palms both 420 1100 18 24 11
-feature palms both 1100 2200 20 24 11
-feature palms both 2200 3300 18 24 11
-feature palms both 3300 4520 20 24 11
-feature palms right 4520 5180 20 30 11
-feature palms left 4900 5120 22 24 11
+feature palms both 420 1100 18 24 12
+feature palms both 1100 2200 20 24 12
+feature palms both 2200 3300 18 24 12
+feature palms both 3300 4520 20 24 12
+feature palms right 4520 5180 20 30 12
+feature palms left 4900 5120 22 24 12
 
 # --- all round
 feature hoarding both 380 1300 mixed 0 0.95 solaria_w kestrel_t

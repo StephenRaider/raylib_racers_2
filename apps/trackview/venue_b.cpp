@@ -150,7 +150,7 @@ void TrackScene::buildVenueB() {
                                   Vector3Add(p, n), bark, 0.7f);
                         }
                         const bool nearRow = z < back + sp * 0.8f;
-                        const int fronds = nearRow ? 9 : 6, segs = nearRow ? 4 : 3;
+                        const int fronds = nearRow ? 9 : 5, segs = nearRow ? 4 : 3;
                         const Vector3 top = b.at(0, h, 0);
                         for (int q = 0; q < fronds; ++q) {
                             const float a = turn + q * 6.28f / fronds + 0.4f * rndB(q, i, seed + k);
