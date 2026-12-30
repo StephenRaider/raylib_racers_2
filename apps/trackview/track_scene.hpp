@@ -41,12 +41,13 @@ private:
     gfx::TextureSet foliage_, rubber_;
     Texture2D colorNear_{}, colorFar_{};  // baked terrain colour for the distance
 
-    // Trees are instanced: one mesh per kind of tree in two levels of detail (the whole
-    // tree up close, only its big cards further out), placed per 96 m tile so whole
+    // Trees are instanced: per species one mesh for the whole tree up close, one of two
+    // crossed pictures for further out and a plain one for the shadow maps, placed per 96 m tile so whole
     // tiles cull together. Instance matrices are gathered and uploaded each pass.
     struct TreeType {
-        Mesh lod[2]{};
+        Mesh lod[3]{};  // near, far, shadow
         bool bush = false;
+        float radius = 0.3f;  // of the crown, for a tree 1 m tall
         int total = 0;
         unsigned vbo[3][2] = {};  // per pass (colour, near shadows, far shadows) and level of detail
     };
@@ -91,6 +92,7 @@ private:
     // Built from the "feature" lines of the track file and of assets/venues/<slug of the track's name>.venue
     // (docs/visual_overhaul/VENUES.md), plus a few defaults every track gets.
     std::vector<rr::Track::Feature> features_;  // the track file's lines, then the venue file's, then the defaults
+    std::vector<std::string> treeLines_;  // the venue file's "trees" lines (without that word), for buildTrees()
     void loadVenue(const std::string& assetsDir);
     void buildVenue(const std::string& assetsDir);
     gfx::TextureSet venueAtlas_, venueFence_;
