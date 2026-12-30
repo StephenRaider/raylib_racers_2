@@ -132,6 +132,7 @@ if(RR_BUILD_VIEWER)
     apps/trackview/track_scene.cpp
     apps/trackview/track_features.cpp
     apps/trackview/venue.cpp
+    apps/trackview/venue_a.cpp
     apps/trackview/venue_b.cpp)
   target_include_directories(rr_gfx PUBLIC apps/trackview)
   target_link_libraries(rr_gfx PUBLIC rr_core raylib)
