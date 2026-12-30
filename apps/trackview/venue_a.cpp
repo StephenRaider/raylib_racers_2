@@ -107,7 +107,19 @@ struct Builder {
     float wrapS(float s) const { s = std::fmod(s, L); return s < 0 ? s + L : s; }
     float barrier(float s) const { return ctx.track.barrierOffset(s, side, ctx.track.at(ctx.track.indexAt(s)).halfWidth); }
     float ground(Vector3 p) const { return ctx.ground({p.x, -p.z}); }
-    bool clear(Vector3 p, float margin) const { return ctx.clear({p.x, -p.z}, margin); }
+    bool clear(Vector3 p, float margin) const { return ctx.clear({p.x, -p.z}, margin) && !inPaddock({p.x, -p.z}); }
+    // the slab behind the garages, with its lorries and motorhomes (another stretch of a folded lap can reach it)
+    bool inPaddock(Vec2 q) const {
+        const rr::Track& tr = ctx.track;
+        if (!tr.hasPit()) return false;
+        const float s0 = tr.pit().lane_start_s, span = std::fmod(tr.pit().lane_end_s - s0 + L, L);
+        for (float d = 0; d <= span; d += 8.0f) {
+            const float s = s0 + d;
+            const Vec2 c = tr.pointAt(s, tr.pit().side * (tr.at(tr.indexAt(s)).halfWidth + rr::Track::kPitBarrier + 24.0f));
+            if ((q.x - c.x) * (q.x - c.x) + (q.y - c.y) * (q.y - c.y) < 22.0f * 22.0f) return true;
+        }
+        return false;
+    }
     bool pit(float s) const { return ctx.track.hasPit() && side == ctx.track.pit().side && ctx.track.inPitArea(wrapS(s)); }
     // the frame on the ground at s, `beyond` metres past the barrier
     Frame frame(float s, float beyond) const {
