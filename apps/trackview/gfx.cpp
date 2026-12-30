@@ -87,7 +87,21 @@ bool load() {
 
 // ---------------------------------------------------------------- shaders
 
-const char* kPbrVS = R"(#version 330
+// Cards that turn to the camera: people (kPbrVS) and foliage (kPbrInstVS). Told by the tangent's w, which is 1 or -1 on
+// anything else; nothing on them needs a tangent.
+const char* kCardVS = R"(#version 330
+uniform vec3 viewPos;
+// the way "up" on an upright card at p: it leans back a little when seen from above
+vec3 cardUp(vec3 p, vec3 across, float lean) {
+    vec3 d = normalize(viewPos - p), h = d - across * dot(d, across);
+    h.y = 0.0;
+    float l = length(h);
+    return l < 1e-3 ? vec3(0.0, 1.0, 0.0) : normalize(vec3(0.0, 1.0, 0.0) - h / l * lean * max(d.y, 0.0));
+}
+vec3 anyTangent(vec3 n) { return normalize(cross(n, vec3(0.31, 0.17, 0.93))); }
+)";
+
+const char* kPbrVS = R"(
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
 in vec3 vertexNormal;
@@ -103,6 +117,24 @@ out vec4 fragTangent;
 out vec2 fragUV;
 out vec4 fragColor;
 void main() {
+    if (vertexTangent.w > 1.5) {
+        // a spectator (2) or a stretch of a row of them (3), see Kit::person: p is where the corner stands when the card is
+        // upright, the tangent (across, up, how much further down in the picture the same people are seen from behind)
+        vec3 look = vec3(vertexNormal.x, 0.0, vertexNormal.z), side = normalize(cross(vec3(0.0, 1.0, 0.0), look));
+        vec3 foot = vertexPosition - side * vertexTangent.x - vec3(0.0, vertexTangent.y, 0.0);
+        vec3 d = viewPos - foot;
+        bool behind = dot(d, look) < 0.0, row = vertexTangent.w > 2.5;
+        vec3 across = row ? side : normalize(cross(vec3(0.0, 1.0, 0.0), normalize(vec3(d.x, 1e-4, d.z) + look * 0.35 * length(d.xz))));
+        fragPos = foot + across * vertexTangent.x + cardUp(foot, across, 0.75) * vertexTangent.y;
+        vec3 flat_ = cross(across, vec3(0.0, 1.0, 0.0));
+        fragNormal = normalize((row && behind ? -flat_ : flat_) * 0.6 + vec3(0.0, 0.75, 0.0));
+        if (row && behind) fragNormal = -fragNormal;  // (its other face: turned over again in the pixel shader)
+        fragTangent = vec4(anyTangent(fragNormal), 1.0);
+        fragUV = vertexTexCoord + vec2(0.0, behind ? vertexTangent.z : 0.0);
+        fragColor = vertexColor;
+        gl_Position = mvp * vec4(fragPos, 1.0);
+        return;
+    }
     fragPos = vec3(matModel * vec4(vertexPosition, 1.0));
     fragNormal = normalize(mat3(matNormal) * vertexNormal);
     fragTangent = vec4(normalize(mat3(matModel) * vertexTangent.xyz), vertexTangent.w);
@@ -113,7 +145,7 @@ void main() {
 }
 )";
 
-const char* kPbrInstVS = R"(#version 330
+const char* kPbrInstVS = R"(
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
 in vec3 vertexNormal;
@@ -132,9 +164,31 @@ void main() {
     vec3 tint = vec3(M[0][3], M[1][3], M[2][3]);
     M[0][3] = 0.0; M[1][3] = 0.0; M[2][3] = 0.0;
     vec4 wp = M * vec4(vertexPosition, 1.0);
-    fragPos = wp.xyz;
     fragNormal = normalize(mat3(M) * vertexNormal);
-    fragTangent = vec4(normalize(mat3(M) * vertexTangent.xyz), vertexTangent.w);
+    if (vertexTangent.w > 1.5) {
+        // foliage (tools/bake_trees.py, facing_meshes)
+        vec3 t = vertexTangent.xyz, d = viewPos - wp.xyz, o;
+        float wide = length(M[0].xyz), tall = length(M[1].xyz);
+        vec3 V = normalize(d), across = normalize(cross(vec3(0.0, 1.0, 0.0), vec3(d.x, 1e-4, d.z)));
+        if (vertexTangent.w < 2.5) {  // a lump
+            t *= smoothstep(1.5, 5.0, length(d));  // (none right before the lens)
+            o = across * t.x * wide + cross(V, across) * t.y * mix(wide, tall, 0.5);
+            fragNormal = normalize(fragNormal * 0.85 + normalize(o + V * 1e-3) * 0.40 + V * 0.25);
+        } else if (vertexTangent.w < 3.5) {  // the upright picture
+            wp.xyz -= vec3(0.0, vertexPosition.y * tall, 0.0);
+            o = across * t.x * wide + cardUp(wp.xyz, across, 0.55) * vertexPosition.y * tall;
+            fragNormal = normalize(across * t.x * 1.6 + vec3(0.0, 0.25 + 0.5 * vertexPosition.y, 0.0) + V * 0.45);
+        } else {  // a branch, turned about its own axis
+            vec3 a = mat3(M) * t;
+            float hw = length(a);
+            o = cross(V, a / hw);
+            o = normalize(o + vec3(0.0, 1e-3, 0.0)) * (o.y < 0.0 ? -hw : hw) * (vertexTangent.w < 4.5 ? 1.0 : -1.0);
+            fragNormal = normalize(fragNormal * 0.9 + o / hw * 0.35 + V * 0.3);
+        }
+        wp.xyz += o;
+    }
+    fragPos = wp.xyz;
+    fragTangent = vec4(anyTangent(fragNormal), 1.0);
     fragUV = vertexTexCoord;
     fragColor = vertexColor * vec4(tint, 1.0);
     gl_Position = mvp * wp;
@@ -537,7 +591,8 @@ void main() {
         float a = texture(albedo0, uv0).a * (1.0 + 0.12 * max(lod, 0.0));
         if (alphaToCoverage != 0) {
             // a sharp edge one pixel wide, which the multisampling turns into coverage
-            outAlpha = clamp((a - alphaCut) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
+            // (leaves keep a soft one: their edges are not cut with scissors)
+            outAlpha = clamp((a - alphaCut) / max(fwidth(a), translucency > 0.0 ? 0.22 : 1e-4) + 0.5, 0.0, 1.0);
             if (outAlpha <= 0.0) discard;
         } else if (a < alphaCut) discard;
     }
@@ -603,7 +658,7 @@ void main() {
 #endif
 
     vec3 N = normalize(fragNormal);
-    if (!gl_FrontFacing) N = -N;
+    if (!gl_FrontFacing && translucency <= 0.0) N = -N;  // (leaves carry the crown's normal on both faces)
     vec2 carOcc = blobCount > 0 ? carOcclusion(N) : vec2(1.0);
     ao *= carOcc.x;
     vec3 T =normalize(fragTangent.xyz - N * dot(N, fragTangent.xyz));
@@ -625,6 +680,7 @@ void main() {
     float NoH = max(dot(n, H), 0.0), VoH = max(dot(V, H), 0.0);
     vec3 col = vec3(0.0);
     float shRaw = (NoL > 0.0 || translucency > 0.0) ? shadow(normalize(fragNormal)) : 0.0;
+    if (translucency > 0.0) shRaw = 0.22 + 0.78 * shRaw;  // light finds its way through a crown
     float sh = (NoL > 0.0 ? shRaw : 0.0) * carOcc.y;
     // the shading normal can face the sun when the surface does not: no light there
     sh *= smoothstep(-0.05, 0.05, dot(normalize(fragNormal), L));
@@ -1613,9 +1669,9 @@ void Renderer::lookUp(Shader& s, Locs& l) {
 bool Renderer::init(int width, int height, std::string* err, int msaa) {
     msaa_ = gl::load() ? std::max(1, msaa) : 1;
     locCache.clear();
-    pbr_ = LoadShaderFromMemory(kPbrVS, sceneShader(false, false).c_str());
-    pbrCut_ = LoadShaderFromMemory(kPbrVS, sceneShader(false, true).c_str());
-    pbrInst_ = LoadShaderFromMemory(kPbrInstVS, sceneShader(false, true).c_str());
+    pbr_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(false, false).c_str());
+    pbrCut_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(false, true).c_str());
+    pbrInst_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrInstVS).c_str(), sceneShader(false, true).c_str());
     depthInst_ = LoadShaderFromMemory(kDepthInstVS, kDepthCutFS);
     depth_s_ = LoadShaderFromMemory(kDepthVS, kDepthFS);
     depthCut_ = LoadShaderFromMemory(kDepthCutVS, kDepthCutFS);
@@ -2109,9 +2165,9 @@ void Renderer::beginScene(const Camera3D& cam) {
     viewPlanes_.from(vp);
     sweep_ = false;
     if (weather.on && !pbrW_.id) {
-        pbrW_ = LoadShaderFromMemory(kPbrVS, sceneShader(true, false).c_str());
-        pbrCutW_ = LoadShaderFromMemory(kPbrVS, sceneShader(true, true).c_str());
-        pbrInstW_ = LoadShaderFromMemory(kPbrInstVS, sceneShader(true, true).c_str());
+        pbrW_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(true, false).c_str());
+        pbrCutW_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(true, true).c_str());
+        pbrInstW_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrInstVS).c_str(), sceneShader(true, true).c_str());
         lookUp(pbrW_, Lw_[kSolid]);
         lookUp(pbrCutW_, Lw_[kCut]);
         lookUp(pbrInstW_, Lw_[kInstanced]);

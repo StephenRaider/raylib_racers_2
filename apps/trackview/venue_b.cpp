@@ -126,52 +126,10 @@ void TrackScene::buildVenueB() {
             if (f.side != 0 && f.side != side) continue;
             const int seed = (int)f.s0 * 13 + side;
 
-            // palms SIDE s0 s1 setback depth spacing: an oil-palm plantation in rows
-            if (f.kind == "palms") {
-                const float back = arg(0, 14), depth = arg(1, 30), sp = std::max(5.0f, arg(2, 9));
-                int k = 0;
-                for (float z = back; z <= back + depth; z += sp * 0.87f, ++k)
-                    for (float d = (k & 1) * sp * 0.5f; d < len; d += sp) {
-                        const int i = (int)(d / sp);
-                        const float s = f.s0 + d + (rndB(i, k, seed) - 0.5f) * 2.0f;
-                        const float lat = barrier(s, side) + z + (rndB(i, k, seed + 1) - 0.5f) * 2.0f;
-                        if (rndB(i, k, seed + 2) < 0.07f || !clearAt(s, side, lat, 7.0f) || standsAt(s, side, lat - barrier(s, side))) continue;
-                        // on the inside of a bend the rows of a long span fold over each other
-                        if (std::fabs(tr.at(tr.indexAt(s)).curvature) * lat > 0.9f && tr.at(tr.indexAt(s)).curvature * side > 0) continue;
-                        gfx::MeshBuilder& mb = cell(s).solid;
-                        const Box b = spot(s, side, lat, 0);
-                        const float h = 5.0f + 4.0f * rndB(i, k, seed + 3), turn = 6.28f * rndB(i, k, seed + 4);
-                        const Rgb bark = shade({0.13f, 0.09f, 0.055f}, 0.8f + 0.4f * rndB(i, k, seed + 5));
-                        const float r = 0.22f;
-                        for (int q = 0; q < 4; ++q) {
-                            const float t0 = q * PI / 2, t1 = (q + 1) * PI / 2;
-                            const Vector3 p = {std::cos(t0) * r, 0, std::sin(t0) * r}, n = {std::cos(t1) * r, 0, std::sin(t1) * r};
-                            quadB(mb, b.at(p.x * 1.4f, -0.4f, p.z * 1.4f), b.at(n.x * 1.4f, -0.4f, n.z * 1.4f), b.at(n.x, h, n.z), b.at(p.x, h, p.z),
-                                  Vector3Add(p, n), bark, 0.7f);
-                        }
-                        const bool nearRow = z < back + sp * 0.8f;
-                        const int fronds = nearRow ? 9 : 5, segs = nearRow ? 4 : 3;
-                        const Vector3 top = b.at(0, h, 0);
-                        for (int q = 0; q < fronds; ++q) {
-                            const float a = turn + q * 6.28f / fronds + 0.4f * rndB(q, i, seed + k);
-                            const Vector3 dir = {std::cos(a), 0, std::sin(a)}, across = {-dir.z, 0, dir.x};
-                            const float fl = 4.0f + 1.8f * rndB(q, k, seed + i), rise = 1.0f + 1.8f * ((q % 3) / 2.0f);
-                            const Rgb leaf = shade({0.032f, 0.088f, 0.018f}, 0.75f + 0.6f * rndB(q, i + k, seed + 9));
-                            Vector3 spine = top, el = top, er = top;
-                            for (int m = 1; m <= segs; ++m) {
-                                const float t = (float)m / segs, w = (1.0f - t * t) * 0.72f * (m & 1 ? 1.35f : 0.6f) + 0.04f;
-                                const Vector3 p = Vector3Add(top, {dir.x * fl * t, rise * 2.6f * t - (rise + 1.6f) * 1.6f * t * t, dir.z * fl * t});
-                                const Vector3 l = lift(Vector3Add(p, Vector3Scale(across, w)), -0.35f * w), rr = lift(Vector3Add(p, Vector3Scale(across, -w)), -0.35f * w);
-                                quadB(mb, spine, p, l, el, {0, 1, 0}, leaf, 0.65f + 0.35f * t);
-                                quadB(mb, spine, p, rr, er, {0, 1, 0}, shade(leaf, 0.85f), 0.65f + 0.35f * t);
-                                spine = p, el = l, er = rr;
-                            }
-                        }
-                    }
-            }
+            // (palms are planted with the other trees: TrackScene::buildTrees)
 
             // drain SIDE s0 s1 setback: an open concrete drainage channel along the road
-            else if (f.kind == "drain") {
+            if (f.kind == "drain") {
                 const float back = arg(0, 5), step = 4.0f;
                 for (float d = 0; d + 0.5f < len; d += step) {
                     const float s = f.s0 + d, e = std::min(s + step, f.s0 + len);

@@ -13,22 +13,28 @@ S = 2048
 rng = random.Random(7)
 atlas = Image.new("RGBA", (S, S), (128, 128, 128, 0))
 layout = []
-cur = [0, 0, 0]  # x, y, row height
 PAD = 8
+pictures = []
 
 
-def put(name, im):
-    """Shelf-packs im with an 8 px gutter that repeats its edge pixels (so mipmaps do not bleed)."""
-    w, h = im.size
-    if cur[0] + w + 2 * PAD > S:
-        cur[0], cur[1], cur[2] = 0, cur[1] + cur[2], 0
-    x, y = cur[0] + PAD, cur[1] + PAD
-    assert y + h + PAD <= S, f"atlas full at {name}"
-    a = np.pad(np.asarray(im.convert("RGBA")), ((PAD, PAD), (PAD, PAD), (0, 0)), mode="edge")
-    atlas.paste(Image.fromarray(a), (x - PAD, y - PAD))
-    layout.append(f"{name} {x} {y} {w} {h}")
-    cur[0] += w + 2 * PAD
-    cur[2] = max(cur[2], h + 2 * PAD)
+def put(name, im, h=None):
+    """h: the height to write down, if only the upper part of im is what the name stands for."""
+    pictures.append((name, im.convert("RGBA"), h or im.height))
+
+
+def pack():
+    """Skyline packing, the tallest first, with an 8 px gutter that repeats the edge pixels (so mipmaps do not bleed)."""
+    sky = np.zeros(S, int)
+    for name, im, tall in sorted(pictures, key=lambda p: (-p[1].height, -p[1].width)):
+        w, h = im.width + 2 * PAD, im.height + 2 * PAD
+        best = min((int(sky[x:x + w].max()), x) for x in range(0, S - w + 1, 4))
+        y, x = best
+        assert y + h <= S, f"atlas full at {name}"
+        sky[x:x + w] = y + h
+        a = np.pad(np.asarray(im), ((PAD, PAD), (PAD, PAD), (0, 0)), mode="edge")
+        atlas.paste(Image.fromarray(a), (x, y))
+        layout.append(f"{name} {x + PAD} {y + PAD} {im.width} {tall}")
+    return int(sky.max())
 
 
 def font(name, size, wght=None):
@@ -134,7 +140,7 @@ board("ad_meridio_w", W_, [(word("MERIDIO", ARCHIVO, R_, 760, 140), 250, 64), (w
 # --- people
 
 
-def person(standing, shirt, trousers, skin, hair, cap, arms, gear=None):
+def person(standing, shirt, trousers, skin, hair, cap, arms, gear=None, back=False):
     w, h = 160, (416 if standing else 320)
     im = Image.new("RGBA", (w, h), shirt + (0,))
     d = ImageDraw.Draw(im)
@@ -171,24 +177,30 @@ def person(standing, shirt, trousers, skin, hair, cap, arms, gear=None):
         d.line((cx + hw, top + 20, cx + hw + 14, top + 46), fill=sh(shirt, 0.85), width=aw * 2)
         d.line((cx + hw + 14, top + 46, cx + 22, top - 32), fill=skin, width=aw * 2 - 5)
         d.rectangle((cx + 6, top - 50, cx + 34, top - 34), fill=(20, 20, 24))
+    if back and arms != 1:  # the shoulders hide the forearms and the hands
+        d.rounded_rectangle((cx - hw, top, cx + hw, waist + 6), 20, fill=sh(shirt, 0.94))
+        d.line((cx, top + 24, cx, waist - 4), fill=sh(shirt, 0.8), width=4)
     # neck and head
     d.rectangle((cx - 11, top - 16, cx + 11, top + 10), fill=sh(skin, 0.8))
     hy = top - 44
     d.ellipse((cx - 23, hy - 28, cx + 23, hy + 32), fill=skin)
     d.chord((cx - 26, hy - 34, cx + 26, hy + 26), 170, 370, fill=hair)
+    if back:
+        d.ellipse((cx - 24, hy - 32, cx + 24, hy + 22), fill=hair)
     if rng.random() < 0.3:  # long hair
         for sx in (-1, 1):
             d.rounded_rectangle((cx + sx * 22 - 7, hy - 12, cx + sx * 22 + 7, hy + 44), 6, fill=hair)
     if cap:
         d.chord((cx - 27, hy - 36, cx + 27, hy + 24), 178, 362, fill=cap)
-        d.rounded_rectangle((cx - 28, hy - 10, cx + 28, hy - 2), 4, fill=sh(cap, 0.7))
-    if rng.random() < 0.45:
+        if back: d.chord((cx - 27, hy - 36, cx + 27, hy + 22), 170, 370, fill=sh(cap, 0.92))
+        else: d.rounded_rectangle((cx - 28, hy - 10, cx + 28, hy - 2), 4, fill=sh(cap, 0.7))
+    if rng.random() < 0.45 and not back:
         d.rectangle((cx - 17, hy - 1, cx + 17, hy + 8), fill=(24, 22, 24))
     if gear == "vest":
         d.rectangle((cx - hw + 4, top + 62, cx + hw - 4, top + 74), fill=(226, 226, 210))
         for sx in (-1, 1):
             d.rectangle((cx + sx * 22 - 5, top + 4, cx + sx * 22 + 5, top + 64), fill=(226, 226, 210))
-    elif gear == "print" or rng.random() < 0.3:
+    elif rng.random() < 0.3 or gear == "print":
         c = (232, 230, 226) if sum(shirt) < 380 else (60, 56, 70)
         d.rectangle((cx - 20, top + 38, cx + 18, top + 52), fill=c)
     # a soft shading from above
@@ -215,25 +227,30 @@ TROU = [(48, 56, 78), (70, 78, 98), (40, 40, 44), (150, 134, 108), (96, 92, 84),
 
 
 def strip(name, count, standing, pick, gear=None, trousers=None):
+    """People side by side, and 16 px below them the same people from behind (the viewer shows whichever side is seen)."""
     w, h = 40, (104 if standing else 80)
-    im = Image.new("RGBA", (w * count + 4 * (count - 1), h), (120, 90, 80, 0))
+    im = Image.new("RGBA", (w * count + 4 * (count - 1), 2 * h + 16), (120, 90, 80, 0))
     for k in range(count):
         shirt = pick(k)
         capc = rng.choice(REDS + WHITES + OTHERS) if rng.random() < 0.45 else None
         if gear == "vest":
             capc = rng.choice([(210, 90, 24), W_, (200, 40, 36)])
-        p = person(standing, shirt, trousers or rng.choice(TROU), rng.choice(SKIN), rng.choice(HAIR), capc,
-                   rng.choices([0, 1, 2], [0.72, 0.14, 0.14])[0] if gear != "vest" else rng.choice([0, 0, 0, 2]), gear)
-        im.paste(p, (k * (w + 4), 0))
-    put(name, im)
+        what = (standing, shirt, trousers or rng.choice(TROU), rng.choice(SKIN), rng.choice(HAIR), capc,
+                rng.choices([0, 1, 2], [0.72, 0.14, 0.14])[0] if gear != "vest" else rng.choice([0, 0, 0, 2]), gear)
+        was = rng.getstate()
+        im.paste(person(*what), (k * (w + 4), 0))
+        rng.setstate(was)
+        im.paste(person(*what, back=True), (k * (w + 4), h + 16))
+    put(name, im, h)
 
 
-N = 46
-strip("sit_red", N, False, lambda k: rng.choice(REDS))
-strip("sit_white", N, False, lambda k: rng.choice(WHITES))
-strip("sit_mix", N, False, lambda k: OTHERS[k % len(OTHERS)])
-strip("stand_red", 23, True, lambda k: rng.choice(REDS + WHITES[:1]))
-strip("stand_mix", 22, True, lambda k: rng.choice(OTHERS + WHITES))
+ORANGES = [(232, 104, 20), (240, 120, 28), (218, 92, 18), (246, 134, 44), (226, 110, 40)]
+BLUES = [(26, 40, 92), (34, 66, 142), (88, 146, 196), (22, 30, 58), (40, 96, 164), (24, 118, 126)]
+# the colours of a crowd: kCrowd in venue.cpp
+for name, shirts in (("red", REDS), ("white", WHITES), ("mix", OTHERS), ("orange", ORANGES), ("blue", BLUES)):
+    few = WHITES[:1] if name in ("red", "orange", "blue") else shirts
+    strip("sit_" + name, 14, False, lambda k: shirts[k % len(shirts)] if k % 7 else rng.choice(few))
+    strip("stand_" + name, 11 if name == "mix" else 7, True, lambda k: shirts[(k * 5 + 2) % len(shirts)] if k % 5 else rng.choice(few))
 strip("marshal", 12, True, lambda k: (218, 84, 22), "vest", (206, 80, 24))
 strip("staff", 12, True, lambda k: [(28, 34, 60), (180, 30, 34), (30, 110, 104), (226, 224, 218)][k % 4], "print", (40, 40, 46))
 
@@ -332,7 +349,7 @@ put("tyretop", im.resize((96, 96), Image.LANCZOS))
 
 # flags: plain fields and stripes
 for name, cols, vert in (("flag_iwr", [(24, 120, 66), W_, (190, 34, 40)], True), ("flag_red", [(190, 26, 32)], True),
-                         ("flag_yellow", [Y_], True), ("flag_wb", [W_, (40, 80, 160)], False)):
+                         ("flag_yellow", [Y_], True), ("flag_orange", [(236, 108, 20)], True), ("flag_wb", [W_, (40, 80, 160)], False)):
     im = Image.new("RGBA", (96, 64))
     d = ImageDraw.Draw(im)
     n = len(cols)
@@ -343,8 +360,7 @@ for name, cols, vert in (("flag_iwr", [(24, 120, 66), W_, (190, 34, 40)], True),
     put(name, Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)))
 put("white", Image.new("RGBA", (32, 32), (255, 255, 255, 255)))
 
-used = cur[1] + cur[2]
-print("used height", used)
+print("used height", pack())
 os.makedirs(OUT, exist_ok=True)
 atlas.save(os.path.join(OUT, "atlas.png"), optimize=True)
 open(os.path.join(OUT, "atlas.txt"), "w").write("# written by tools/make_venue_atlas.py: name x y w h (pixels)\n" + "\n".join(layout) + "\n")

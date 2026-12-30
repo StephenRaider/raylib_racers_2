@@ -1123,8 +1123,8 @@ float TrackScene::plantation(Vec2 p) const {
 
 namespace {
 
-// One tree of assets/scenery/species (tools/bake_trees.py): the whole crown up close, two crossed pictures and a
-// lid further off, and a few plain polygons for the shadow passes. 1 m tall, foot at the origin.
+// One tree of assets/scenery/species (tools/bake_trees.py): sprays of leaves up close, a few lumps of foliage further off,
+// both turned to the camera by the vertex shader, and plain polygons for the shadow passes. 1 m tall, foot at the origin.
 struct TreeMesh {
     struct Part { std::vector<Vertex> v; std::vector<int> f; } part[3];  // near, far, shadow
 };
@@ -1142,7 +1142,8 @@ bool loadTreeMesh(const std::string& path, TreeMesh* out) {
         else if (part && line[0] == 'v') {
             Vertex v{};
             float shade = 1, ao = 1;
-            if (std::sscanf(line + 1, "%f %f %f %f %f %f %f %f %f %f", &v.p.x, &v.p.y, &v.p.z, &v.n.x, &v.n.y, &v.n.z, &v.uv.x, &v.uv.y, &shade, &ao) == 10) {
+            if (std::sscanf(line + 1, "%f %f %f %f %f %f %f %f %f %f %f %f %f %f", &v.p.x, &v.p.y, &v.p.z, &v.n.x, &v.n.y, &v.n.z, &v.uv.x, &v.uv.y, &shade, &ao,
+                            &v.t.x, &v.t.y, &v.t.z, &v.t.w) >= 10) {
                 v.c[0] = v.c[1] = v.c[2] = (unsigned char)(std::clamp(shade, 0.0f, 1.0f) * 255);
                 v.c[3] = (unsigned char)(std::clamp(ao, 0.0f, 1.0f) * 255);
                 part->v.push_back(v);
@@ -1322,7 +1323,7 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
     const Grid& G = nearGrid_;
     const int sd = (int)seed + 77;
     const float cellSize = 5.5f, tile = 48.0f;
-    struct Inst { int m; Vector3 base; float yaw, scale; Vector3 tint; };
+    struct Inst { int m; Vector3 base; float yaw, scale; Vector3 tint; float wide = 1; };  // wide: how much stouter than its kind
     std::map<std::pair<int, int>, std::vector<Inst>> tiles;
     int count = 0;
     auto put = [&](const Inst& in) {
@@ -1383,7 +1384,7 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             const int m = pickKind(group, i >= 0, spotS, spotSide, u);
             if (m < 0) continue;
             const Species& sp = kinds[m];
-            const float height = sp.lo + (sp.hi - sp.lo) * hashf(cx, cy, sd + 4), crown = sp.radius * height;
+            const float height = (sp.lo + (sp.hi - sp.lo) * hashf(cx, cy, sd + 4)) * (0.88f + 0.24f * hashf(cx, cy, sd + 12)), crown = sp.radius * height;
             // wide crowns: fewer of them
             if (group <= TG_PARK && crown > cellSize && hashf(cx, cy, sd + 10) > cellSize * cellSize / (crown * crown) * 1.15f) continue;
             // and none reaching over the fence
@@ -1392,10 +1393,12 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             float h0 = groundHeight(wx - 2, wz), h1 = groundHeight(wx + 2, wz);
             float h2 = groundHeight(wx, wz - 2), h3 = groundHeight(wx, wz + 2);
             if (std::max(std::fabs(h1 - h0), std::fabs(h3 - h2)) > 2.4f) continue;
-            // no two trees the same green: lighter and darker, yellower and bluer
-            const float hue = hashf(cx, cy, sd + 6) - 0.5f, light = 0.78f + 0.36f * hashf(cx, cy, sd + 7);
-            const Vector3 tint = {light * (1.0f + 0.22f * hue), light, light * (1.0f - 0.20f * hue)};
-            put({m, {wx, std::min({h0, h1, h2, h3}) - 0.1f, wz}, hashf(cx, cy, sd + 8) * 2 * PI, height, tint});
+            // no two trees the same green: lighter and darker, yellower and bluer; neighbours resemble each other
+            const float stand = fbm(wx / 60.0f + 9.0f, wz / 60.0f, 3, sd + 11) - 0.5f;
+            const float hue = 0.8f * (hashf(cx, cy, sd + 6) - 0.5f) + 0.9f * stand + (hashf(cx, cy, sd + 13) < 0.07f ? 0.6f : 0.0f);
+            const float light = 0.72f + 0.42f * hashf(cx, cy, sd + 7) + 0.25f * stand;
+            const Vector3 tint = {light * (1.0f + 0.42f * hue), light * (1.0f + 0.06f * hue), light * (1.0f - 0.34f * hue)};
+            put({m, {wx, std::min({h0, h1, h2, h3}) - 0.1f, wz}, hashf(cx, cy, sd + 8) * 2 * PI, height, tint, 0.86f + 0.30f * hashf(cx, cy, sd + 14)});
         }
     if (const int hk = kindOf("hedge"); hk >= 0)
         for (const Hedge& h : hedges) {
@@ -1408,6 +1411,40 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
                 if (!clearOf(p, std::min(h.setback, 3.0f) - 0.5f) || builtUpon(s, h.side, h.setback)) continue;
                 const float light = 0.88f + 0.2f * hashf((int)d, h.side, sd + 71);
                 put({hk, {p.x, groundHeight(p.x, -p.y) - 0.12f, -p.y}, std::atan2(q.t.y, q.t.x), 1.9f, {light, light, light}});
+            }
+        }
+
+    // palms SIDE s0 s1 setback depth spacing: an oil-palm plantation in rows
+    if (const int pk = kindOf("palm"); pk >= 0)
+        for (const rr::Track::Feature& f : features_) {
+            if (f.kind != "palms") continue;
+            const auto arg = [&](size_t i, float d) { return i < f.args.size() ? f.args[i] : d; };
+            const float L = tr.length(), back = arg(0, 14), depth = arg(1, 30), sp = std::max(5.0f, arg(2, 9));
+            const float len = f.s1 - f.s0 >= L - 1 ? L : std::fmod(f.s1 - f.s0 + L, L);
+            for (int side : {1, -1}) {
+                if (f.side != 0 && f.side != side) continue;
+                const int ps = (int)f.s0 * 13 + side;
+                int row = 0;
+                for (float z = back; z <= back + depth; z += sp * 0.87f, ++row)
+                    for (float d = (row & 1) * sp * 0.5f; d < len; d += sp) {
+                        const int i = (int)(d / sp);
+                        const float s = f.s0 + d + (hashf(i, row, ps) - 0.5f) * 2.0f;
+                        const rr::TrackSample& q = tr.at(tr.indexAt(s));
+                        const float beyond = z + (hashf(i, row, ps + 1) - 0.5f) * 2.0f, lat = tr.barrierOffset(s, side, q.halfWidth) + beyond;
+                        const Vec2 p = tr.pointAt(s, side * lat);
+                        if (hashf(i, row, ps + 2) < 0.07f || !clearOf(p, 7.0f)) continue;
+                        bool stands = false;
+                        for (const rr::Track::Feature& g : features_) {
+                            float from = 0, to = 0;
+                            if (g.kind == "grandstand" && (g.side == 0 || g.side == side) && tr.inSpan(s, g.s0 - 5, g.s1 + 5) && featureFootprint(g, &from, &to))
+                                stands |= beyond > from - 3 && beyond < to + 3;
+                        }
+                        // on the inside of a bend the rows of a long span fold over each other
+                        if (stands || (std::fabs(q.curvature) * lat > 0.9f && q.curvature * side > 0)) continue;
+                        const float light = 0.72f + 0.4f * hashf(i, row, ps + 5), hue = hashf(i, row, ps + 6) - 0.5f;
+                        put({pk, {p.x, groundHeight(p.x, -p.y) - 0.15f, -p.y}, 6.28f * hashf(i, row, ps + 4), 8.0f + 5.5f * hashf(i, row, ps + 3),
+                             {light * (1 + 0.25f * hue), light, light * (1 - 0.2f * hue)}, 1.05f + 0.3f * hashf(i, row, ps + 7)});
+                    }
             }
         }
 
@@ -1430,7 +1467,7 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
         t.inst.assign(kinds.size(), {});
         t.box = {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
         for (const Inst& in : insts) {
-            float c = std::cos(in.yaw) * in.scale, s = std::sin(in.yaw) * in.scale;
+            float c = std::cos(in.yaw) * in.scale * in.wide, s = std::sin(in.yaw) * in.scale * in.wide;
             Matrix M{};
             M.m0 = c; M.m1 = 0; M.m2 = -s; M.m3 = in.tint.x;
             M.m4 = 0; M.m5 = in.scale; M.m6 = 0; M.m7 = in.tint.y;
@@ -1439,7 +1476,7 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             // raylib's Matrix is stored row by row; the shader reads columns
             t.inst[in.m].push_back(MatrixTranspose(M));
             treeTypes_[in.m].total++;
-            float h = in.scale, r = std::max(0.2f, kinds[in.m].radius) * in.scale;
+            float h = in.scale, r = std::max(0.2f, kinds[in.m].radius) * in.scale * in.wide;
             t.box.min = Vector3Min(t.box.min, {in.base.x - r, in.base.y, in.base.z - r});
             t.box.max = Vector3Max(t.box.max, {in.base.x + r, in.base.y + h, in.base.z + r});
         }
@@ -1470,7 +1507,7 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             for (unsigned& v : pass) v = tt.total ? rlLoadVertexBuffer(nullptr, tt.total * (int)sizeof(Matrix), true) : 0;
     treeMat_.layer[0] = &foliage_;
     treeMat_.alphaCut = 0.45f;
-    treeMat_.doubleSided = false;  // (every card has both faces, each with normals that point out of the crown)
+    treeMat_.doubleSided = true;
     treeMat_.translucency = 0.85f;
     treeMat_.vertexTint = true;
     treeMat_.roughness = 1.0f;

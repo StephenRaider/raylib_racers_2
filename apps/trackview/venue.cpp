@@ -76,6 +76,10 @@ const char* const kKinds[] = {"grandstand", "hoarding", "billboard", "fence", "t
                               "brakeboards", "paint", "banking", "paddock", "building", "skyline", "forest", "clearing", "bank", "concrete", "nodefaults",
                               "palms", "vines", "village", "offices", "leafroof", "floodlight", "flagstand", "drain"};  // (venue_b.cpp)
 
+// The shirts a crowd wears: strips of the atlas, sit_NAME and stand_NAME, and how much of the crowd each makes up.
+enum CrowdColour { CC_RED, CC_WHITE, CC_MIX, CC_ORANGE, CC_BLUE, CC_COUNT };
+const char* const kCrowd[CC_COUNT] = {"red", "white", "mix", "orange", "blue"};
+
 struct Region { float x = 0, y = 0, w = 1, h = 1; };  // of the atlas, 0..1
 using Atlas = std::map<std::string, Region>;
 
@@ -255,19 +259,55 @@ private:
         if (dir < 0) std::swap(x0, x1);
         picture(f.at(x0, y0, z), f.at(x1, y0, z), f.at(x1, y1, z), f.at(x0, y1, z), r, tint);
     }
-    // One person of a strip of them (46 seated, fewer standing), feet or seat at p, looking towards `look`.
-    void person(Vector3 p, Vector3 look, const Region& r, float h, int seed, float lean = 0.0f, Col tint = {1, 1, 1}) {
+    // People turn to the camera in the vertex shader (kPbrVS), and show their backs to one behind them. Their corners are
+    // given as an upright card's, with the way from the foot (across, up) and the way to their backs in the picture in the
+    // tangent; how: 2 one person, 3 part of a row, which only leans.
+    void peopleCard(Vector3 foot, Vector3 look, float x0, float x1, float h, const Region& r, Col tint, float u0, float u1, float how, bool single) {
+        gfx::MeshBuilder& mb = single ? c_->crowd : c_->sign;
+        look = Vector3Normalize({look.x, 0, look.z});
+        const Vector3 side = Vector3Normalize(Vector3CrossProduct({0, 1, 0}, look));
+        mb.reserve(4);
+        int at = 0;
+        for (int k = 0; k < 4; ++k) {
+            const float x = k == 1 || k == 2 ? x1 : x0, y = k > 1 ? h : 0.0f;
+            Vertex v = vtx(foot + side * x + up(y), look, {r.x + r.w * (k == 1 || k == 2 ? u1 : u0), k > 1 ? r.y : r.y + r.h}, tint, k > 1 ? 1.0f : 0.6f);
+            v.t = {x, y, r.h + 16.0f / 2048.0f, how};
+            const int i = mb.add(v);
+            if (!k) at = i;
+        }
+        mb.tri(at, at + 1, at + 2);
+        mb.tri(at, at + 2, at + 3);
+    }
+    // One person of a strip of them, feet or seat at p, looking towards `look`.
+    void person(Vector3 p, Vector3 look, const Region& r, float h, int seed, float = 0.0f, Col tint = {1, 1, 1}) {
         const float aspect = r.h > 0 ? 40.0f / (r.h * 2048.0f) : 0.5f;
         const int n = std::max(1, (int)std::lround((r.w * 2048.0f + 4.0f) / 44.0f));
         const int k = (int)(hash3(seed, 11, 3) % (unsigned)n);
         float u0 = k * 44.0f / (n * 44.0f - 4.0f), u1 = u0 + 40.0f / (n * 44.0f - 4.0f);
         if (hash3(seed, 12, 3) & 1) std::swap(u0, u1);
         h *= 0.93f + 0.14f * rnd(seed, 13, 3);
-        const Vector3 right = Vector3Normalize(Vector3CrossProduct({0, 1, 0}, look)) * (h * aspect * 0.5f);
-        const Vector3 top = up(h * std::cos(lean)) - look * (h * std::sin(lean));
-        const float t = 0.55f + 0.33f * rnd(seed, 14, 3);
-        const Vector3 nrm = Vector3Normalize(look * 0.75f + up(0.65f));
-        pictureN(p - right, p + right, p + right + top, p - right + top, nrm, r, {t * tint.r, t * 0.985f * tint.g, t * 0.96f * tint.b}, u0, u1, 0.7f, true);
+        const float t = 0.55f + 0.33f * rnd(seed, 14, 3), w = h * aspect * 0.5f;
+        peopleCard(p, look, -w, w, h, r, {t * tint.r, t * 0.985f * tint.g, t * 0.96f * tint.b}, u0, u1, 2.0f, true);
+    }
+    // Who comes to this circuit, in one stand or on one bank (seed): the shares of the shirt colours, the rest is mixed.
+    struct Following { float share[CC_COUNT]; int team; };
+    Following following(int seed) const {
+        const std::string& n = tr.name();
+        if (n == "Dunes of Zandhoek") return {{0.02f, 0.07f, 0.13f, 0.72f, 0.06f}, CC_ORANGE};
+        if (n == "Autodromo Monzetta") return {{0.62f, 0.14f, 0.15f, 0.01f, 0.08f}, CC_RED};
+        // elsewhere every stand has the followers of one team in blocks, among everybody else
+        const int teams[] = {CC_BLUE, CC_ORANGE, CC_WHITE, CC_RED, CC_BLUE, CC_MIX, CC_ORANGE};
+        Following f{{0.09f, 0.20f, 0.42f, 0.09f, 0.20f}, teams[hash3(seed, 31, 9) % 7]};
+        return f;
+    }
+    // The shirt of somebody: u 0..1, `block` 0..1 how deep in a block of the team's followers.
+    static int shirt(const Following& f, float u, float block) {
+        const float own = 0.75f * std::clamp((block - 0.56f) / 0.08f, 0.0f, 1.0f);
+        if (u < own) return f.team;
+        u = (u - own) / (1 - own);
+        for (int k = 0; k < CC_COUNT; ++k)
+            if ((u -= f.share[k]) < 0) return k;
+        return CC_MIX;
     }
     void flag(Vector3 pole, Vector3 along, const char* name, float w) {
         const Region r = region(name);
@@ -325,20 +365,23 @@ private:
 
 // ---------------------------------------------------------------- stands and people
 
-// grandstand SIDE s0 s1 rows setback style fill red brand
+// grandstand SIDE s0 s1 rows setback style fill (unused) brand
 void Kit::grandstand(const Feature& f, int side) {
     const int rows = std::clamp((int)arg(f, 0, 8), 3, 40);
     const float setback = arg(f, 1, 6.0f);
     const int style = (int)arg(f, 2, rows >= 6 ? 1.0f : 0.0f);  // 0 open, 1 roofed, 2 scaffold
-    const float fill = std::clamp(arg(f, 3, 0.93f), 0.0f, 1.0f), red = std::clamp(arg(f, 4, 0.35f), 0.0f, 1.0f);
+    const float fill = std::clamp(arg(f, 3, 0.93f), 0.0f, 1.0f);  // (argument 4, once the share of red, is not used)
     const float len = span(f), D = 0.82f, R = 0.43f, base = 1.9f, walk = 1.3f;
     const int seed = (int)f.s0 * 7 + side;
-    const Col seatCols[] = {{0.05f, 0.08f, 0.16f}, {0.18f, 0.035f, 0.03f}, {0.20f, 0.21f, 0.22f}, {0.045f, 0.10f, 0.06f}};
-    const Col seat = seatCols[hash3(seed, 1, 9) % 4];
+    const Following who = following(seed);
+    const Col seatCols[] = {{0.05f, 0.08f, 0.16f}, {0.20f, 0.21f, 0.22f}, {0.045f, 0.10f, 0.06f}, {0.07f, 0.13f, 0.22f}, {0.18f, 0.035f, 0.03f}};
+    const Col seat = seatCols[hash3(seed, 1, 9) % (who.team == CC_RED && who.share[CC_RED] > 0.5f ? 5 : 4)];
     const int n = std::max(1, (int)std::lround(len / 5.0f));
     const float sec = len / n, depth = walk + rows * D;
-    const Region sit[3] = {region("sit_red"), region("sit_white"), region("sit_mix")};
-    const Region stand[2] = {region("stand_red"), region("stand_mix")};
+    Region sit[CC_COUNT], stand[CC_COUNT];
+    for (int k = 0; k < CC_COUNT; ++k) sit[k] = region(std::string("sit_") + kCrowd[k]), stand[k] = region(std::string("stand_") + kCrowd[k]);
+    // the blocks where the followers of one team sit together: x along the stand, y rows
+    auto block = [&](float x, float y) { return 0.6f * wave(x / 13.0f + 0.12f * y, seed + 1) + 0.4f * wave(y / 6.0f + 0.03f * x, seed + 2); };
     auto lat0 = [&](float s) { return barrier(s, side) + setback; };
     auto gnd = [&](float s) { return std::min(G(s, side * lat0(s)), G(s, side * (lat0(s) + depth))); };
     auto fits = [&](float a, float e) {
@@ -379,41 +422,44 @@ void Kit::grandstand(const Feature& f, int side) {
             face(mb, P(0, z, h), P(1, z, h), P(1, z + D, h), P(0, z + D, h), upv, mul(step, 0.4f), 0.7f, 0.4f);
             // the row of seat backs, seen where nobody sits
             face(mb, P(0, z + 0.62f, h), P(1, z + 0.62f, h), P(1, z + 0.70f, h + 0.36f), P(0, z + 0.70f, h + 0.36f), look, seat, 0.7f, 1);
-            // the people
-            const int seats = (int)(sec / 0.52f);
-            // a second, flatter layer of people behind them: what fills the rows when seen from above
-            for (int half = 0; half < 2; ++half) {
-                const int id = (int)hash3(i * 8 + half, r, seed + 5);
-                const float w = aisle ? 0.5f - 0.62f / sec : 0.5f, t0 = half ? 1 - w : 0, t1 = t0 + w;
-                const Region& g = sit[rnd(id, 1, 5) < red ? 0 : 1 + (int)(hash3(id, 2, 5) % 2)];
-                const float span10 = w * sec / 0.5f / 46.0f, off = (float)(hash3(id, 3, 5) % (unsigned)(46 * (1 - span10))) / 46.0f;
-                auto Q = [&](float t, float zz, float y) { return Vector3Lerp(P(0, zz, y), P(1, zz, y), t); };
-                const float tint = 0.45f + 0.25f * rnd(id, 4, 5);
-                const bool l = side < 0;
-                pictureN(Q(l ? t1 : t0, z + 0.12f, h + 0.05f), Q(l ? t0 : t1, z + 0.12f, h + 0.05f), Q(l ? t0 : t1, z + 0.92f, h + 0.86f), Q(l ? t1 : t0, z + 0.92f, h + 0.86f),
-                         Vector3Normalize(look * 0.5f + up(0.85f)), g, {tint, tint, tint}, off, off + span10, 0.5f);
+            // the people: as many as the row has room for, which round a hairpin is far more than the road's length says
+            const float room = Vector3Distance(P(0, z + 0.5f, h), P(1, z + 0.5f, h));
+            const int seats = std::max(1, (int)(room / 0.52f)), parts = 2 * std::max(1, (int)std::lround(room / 5.0f));
+            // a second layer behind them: stretches of a row of people, which is all there is far off
+            for (int part = 0; part < parts; ++part) {
+                const int id = (int)hash3(i * 16 + part, r, seed + 5);
+                if (rnd(id, 6, 5) > fill * 1.1f) continue;
+                const bool second = part >= parts / 2;  // half of the section
+                const float gap = aisle ? 0.62f / room : 0.0f, w = (0.5f - gap) / (parts / 2);
+                const float t0 = second ? 0.5f + gap + (part - parts / 2) * w : part * w, x = (i + t0 + 0.5f * w) * sec;
+                const Region& g = sit[shirt(who, rnd(id, 1, 5), block(x, (float)r))];
+                const int n0 = (int)std::lround(g.w * 2048.0f / 44.0f);  // people in the strip
+                const float share = std::min(1.0f, w * room / 0.5f / n0), off = (float)(hash3(id, 3, 5) % (unsigned)n0) / n0 * (1 - share);
+                const Vector3 foot = Vector3Lerp(P(0, z + 0.42f, h), P(1, z + 0.42f, h), t0 + 0.5f * w);
+                const float tint = 0.42f + 0.30f * rnd(id, 4, 5), wide = 0.5f * w * room;
+                const bool turn = rnd(id, 5, 5) < 0.5f;  // (mirrored)
+                peopleCard(foot, look, -wide, wide, 0.98f, g, {tint, tint, tint}, turn ? off + share : off, turn ? off : off + share, 3.0f, false);
             }
             const Vector3 p0 = P(0, z + 0.50f, h + 0.02f), p1 = P(1, z + 0.50f, h + 0.02f);
             for (int q = 0; q < seats; ++q) {
-                const int id = (int)hash3(i * 64 + q, r, seed);
+                const int id = (int)hash3(i * 256 + q, r, seed);
                 const float t = (q + 0.5f + 0.35f * (rnd(id, 1, 5) - 0.5f)) / seats;
-                if (aisle && std::fabs(t - 0.5f) * sec < 0.62f) continue;
+                if (aisle && std::fabs(t - 0.5f) * room < 0.62f) continue;
                 const float x = (i + t) * sec;
                 const float full = fill + 0.25f * (wave(x / 7.0f + r * 0.35f, seed) - 0.55f) * (r < 2 || r >= rows - 2 ? 1.6f : 1.0f);
                 if (rnd(id, 2, 5) > full) continue;
-                const float patch = 0.55f * wave(x / 11.0f + 0.2f * r, seed + 1) + 0.45f * wave(r / 3.0f + 0.05f * x, seed + 2);
-                const float c = rnd(id, 3, 5) * 0.75f + patch * 0.5f - 0.125f;
-                const Region& g = c < red ? sit[0] : c < red + (1 - red) * 0.42f ? sit[1] : sit[2];
+                const int cc = shirt(who, rnd(id, 3, 5), block(x, (float)r));
                 Vector3 p = Vector3Lerp(p0, p1, t);
                 const bool onFeet = rnd(id, 4, 5) < 0.05f;
-                if (onFeet) person(p, look, c < red ? stand[0] : stand[1], 1.74f, id, 0.05f);
+                if (onFeet) person(p, look, stand[cc], 1.74f, id);
                 else {
-                    // (heads turned up and down the track, so that the crowd does not vanish when seen from the end)
-                    const Vector3 lk = Vector3Normalize(look + (p1 - p0) * ((rnd(id, 5, 5) - 0.5f) * 1.7f / sec));
-                    person(p - up(0.10f) + look * 0.22f, lk, g, 1.16f, id, 0.46f);
+                    // (heads turned up and down the track)
+                    const Vector3 lk = Vector3Normalize(look + (p1 - p0) * ((rnd(id, 5, 5) - 0.5f) * 1.7f / room));
+                    person(p - up(0.06f) + look * 0.10f, lk, sit[cc], 1.12f, id);
                 }
-                if (rnd(id, 6, 5) < 0.006f) {  // somebody with a flag
-                    const char* fl[] = {"flag_red", "flag_red", "flag_iwr", "flag_yellow", "flag_wb"};
+                if (rnd(id, 6, 5) < 0.004f) {  // somebody with a flag
+                    const char* own = who.team == CC_ORANGE ? "flag_orange" : who.team == CC_RED ? "flag_red" : "flag_wb";
+                    const char* fl[] = {own, own, "flag_iwr", "flag_yellow", "flag_wb"};
                     const Vector3 tip = p + up(2.3f) - look * 0.2f;
                     flag(tip, Vector3Normalize(p1 - p0), fl[hash3(id, 7, 5) % 5], 1.5f);
                 }
@@ -422,7 +468,7 @@ void Kit::grandstand(const Feature& f, int side) {
         // the aisle: lighter treads up the middle of the section
         if (aisle)
             for (int r = 0; r < rows; ++r) {
-                const float z = walk + r * D, h = base + (r + 1) * R + 0.02f, w = 0.55f / sec;
+                const float z = walk + r * D, h = base + (r + 1) * R + 0.02f, w = 0.55f / Vector3Distance(P(0, z, h), P(1, z, h));
                 auto Q = [&](float t, float zz) { return Vector3Lerp(P(0, zz, h), P(1, zz, h), t); };
                 face(mb, Q(0.5f - w, z), Q(0.5f + w, z), Q(0.5f + w, z + D * 0.98f), Q(0.5f - w, z + D * 0.98f), upv, mul(kConcrete, 1.15f));
             }
@@ -489,12 +535,12 @@ void Kit::grandstand(const Feature& f, int side) {
     if (skipped == n) std::fprintf(stderr, "venue: the grandstand at %.0f..%.0f has no room there\n", f.s0, f.s1);
 }
 
-// crowd SIDE s0 s1 from to density red: people standing on the grass, `from`..`to` metres beyond the barrier (60 m deep at most)
+// crowd SIDE s0 s1 from to density: people standing on the grass, `from`..`to` metres beyond the barrier (60 m deep at most)
 void Kit::crowd(const Feature& f, int side) {
-    const float from = arg(f, 0, 6), to = std::clamp(arg(f, 1, 16), from + 1.0f, from + 60.0f), dens = std::clamp(arg(f, 2, 0.5f), 0.01f, 2.0f), red = arg(f, 3, 0.35f);
+    const float from = arg(f, 0, 6), to = std::clamp(arg(f, 1, 16), from + 1.0f, from + 60.0f), dens = std::clamp(arg(f, 2, 0.5f), 0.01f, 2.0f);
     const float len = span(f), step = 0.95f;
-    const Region stand[2] = {region("stand_red"), region("stand_mix")}, sit = region("sit_mix");
     const int seed = (int)f.s0 * 5 + side;
+    const Following who = following(seed);
     for (float z = from; z < to; z += step)
         for (float d = 0; d < len; d += step) {
             const int i = (int)(d / step), k = (int)(z / step), id = (int)hash3(i, k, seed);
@@ -507,9 +553,11 @@ void Kit::crowd(const Feature& f, int side) {
             const Frame fr = frame(s, side, lat);
             const Vector3 look = Vector3Normalize(fr.z * -1.0f + fr.x * (0.9f * (rnd(id, 4, 7) - 0.5f)));
             const float u = rnd(id, 5, 7);
-            if (u < 0.12f) person(fr.o - up(0.1f), look, sit, 0.98f, id, 0.12f);  // sitting on the grass
-            else person(fr.o - up(0.03f), look, rnd(id, 6, 7) < red * 1.5f ? stand[0] : stand[1], 1.74f, id);
-            if (u > 0.985f) {  // an umbrella
+            const std::string cc = kCrowd[shirt(who, rnd(id, 6, 7), wave(d / 8.0f + k * 0.1f, seed + 2))];
+            // (groups sit on the grass together, more of them at the front)
+            if (u < (wave(d / 5.0f + k * 0.4f, seed + 3) > 0.52f ? 0.75f : 0.12f)) person(fr.o - up(0.32f), look, region("sit_" + cc), 1.12f, id);
+            else person(fr.o - up(0.03f), look, region("stand_" + cc), 1.74f, id);
+            if (u > 0.994f) {  // an umbrella
                 const Col cs[] = {kRed, kWhite, kBlue, kYellow, kGreen};
                 const Col c = cs[hash3(id, 8, 7) % 5];
                 const Vector3 top = fr.o + up(2.55f);
@@ -1311,8 +1359,10 @@ void Kit::extras(const Feature& f, int side) {
                            [this](float s) { at(s); return venue_a::Sink{&c_->solid, &c_->thin, &c_->glass, &c_->turf}; },
                            ground_, clear_,
                            [this](Vector3 p, Vector3 look, bool sitting, float r, float g, float b, int seed) {
-                               if (sitting) person(p - up(0.12f), look, region("sit_mix"), 1.16f, seed, 0.3f, {r, g, b});
-                               else person(p, look, region("stand_mix"), 1.74f, seed, 0.0f, {r, g, b});
+                               const bool orange = g < 0.6f * r;  // (asked for by a tint, which would dye the faces too)
+                               const Col c = orange ? Col{1, 1, 1} : Col{r, g, b};
+                               if (sitting) person(p - up(0.12f), look, region(orange ? "sit_orange" : "sit_mix"), 1.16f, seed, 0.3f, c);
+                               else person(p, look, region(orange ? "stand_orange" : "stand_mix"), 1.74f, seed, 0.0f, c);
                            }};
     venue_a::build(ctx, f, side);
 }
