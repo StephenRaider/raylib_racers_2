@@ -630,45 +630,34 @@ struct Builder {
             }
         return true;
     }
-    // A low bush or tussock: a lumpy six-sided dome.
-    void tussock(Vector3 o, float r, float h, Col c, float s, int seed) {
-        gfx::MeshBuilder& mb = *ctx.at(s).turf;
-        const Vector3 top = onGround(o, h);
-        Vector3 q[6];
-        for (int j = 0; j < 6; ++j) {
-            const float t = j * PI / 3 + seed, k = r * (0.75f + 0.5f * rnd(j, seed, 107));
-            q[j] = onGround({o.x + std::cos(t) * k, 0, o.z + std::sin(t) * k}, -0.12f);
-        }
-        for (int j = 0; j < 6; ++j) {
-            const Vector3 m = Vector3Lerp(q[j], q[(j + 1) % 6], 0.5f) - o;
-            tri(mb, q[j], q[(j + 1) % 6], top, {m.x, 0.8f * r, m.z}, mul(c, 0.8f + 0.4f * rnd(j, seed, 108)), 0.55f, 1.0f);
-        }
-    }
+    // A low bush or tussock: a lumpy, six-sided cushion, shaded round.
+    void tussock(Vector3 o, float r, float h, Col c, float s, int seed) { mound(o, r, h, c, s, seed, 6, 2, 0.6f); }
     // A heap of soil or stone, rounded, its foot spilling out.
-    void heap(Vector3 o, float r, float h, Col c, float s, int seed) {
+    void heap(Vector3 o, float r, float h, Col c, float s, int seed) { mound(o, r, h, c, s, seed, 9, 3, 0.95f); }
+    void mound(Vector3 o, float r, float h, Col c, float s, int seed, int N, int rings, float footAo) {
         gfx::MeshBuilder& mb = *ctx.at(s).turf;
-        constexpr int N = 9;
-        static const float rr[3] = {1.0f, 0.62f, 0.24f}, hh[3] = {-0.05f, 0.5f, 0.92f};
-        mb.reserve(3 * N + 1);
+        const bool low = rings == 2;
+        const float rr[3] = {1.0f, low ? 0.68f : 0.62f, 0.24f}, hh[3] = {low ? -0.25f : -0.05f, low ? 0.78f : 0.5f, 0.92f};
+        mb.reserve(rings * N + 1);
         int first = -1;
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < rings; ++i)
             for (int j = 0; j < N; ++j) {
-                const float t = 2 * PI * j / N, k = r * rr[i] * (0.82f + 0.36f * rnd(j, seed + i / 2, 109));
+                const float t = 2 * PI * j / N + (low ? seed * 0.7f : 0.0f), k = r * rr[i] * (0.80f + 0.40f * rnd(j, seed + i / 2, 109));
                 Vector3 p = {o.x + std::cos(t) * k, 0, o.z + std::sin(t) * k};
-                p.y = ground(p) + h * hh[i] * (0.9f + 0.2f * rnd(j, seed + i, 110));
-                const int id = mb.add(vtx(p, Vector3Normalize({std::cos(t) * h, 0.75f * r * (i + 0.6f), std::sin(t) * h}), {p.x * 0.3f, p.z * 0.3f}, mul(c, 0.8f + 0.35f * rnd(j, seed + i, 111)), i ? 1.0f : 0.6f));
+                p.y = ground(p) + h * hh[i] * (0.85f + 0.3f * rnd(j, seed + i, 110));
+                const int id = mb.add(vtx(p, Vector3Normalize({std::cos(t) * h, 0.75f * r * (i + 0.6f), std::sin(t) * h}), {p.x * 0.3f, p.z * 0.3f}, mul(c, 0.78f + 0.4f * rnd(j, seed + i, 111)), i ? 1.0f : footAo));
                 if (first < 0) first = id;
             }
-        const Vector3 top = onGround(o, h);
-        const int peak = mb.add(vtx(top, {0, 1, 0}, {0, 0}, c, 1));
+        const int peak = mb.add(vtx(onGround(o, h), {0, 1, 0}, {0, 0}, c, 1));
+        const int last = first + (rings - 1) * N;
         for (int j = 0; j < N; ++j) {
             const int n = (j + 1) % N;
-            for (int i = 0; i < 2; ++i) {
+            for (int i = 0; i + 1 < rings; ++i) {
                 const int a = first + i * N + j, b = first + i * N + n;
                 mb.tri(a, b + N, b);
                 mb.tri(a, a + N, b + N);
             }
-            mb.tri(first + 2 * N + j, peak, first + 2 * N + n);
+            mb.tri(last + j, peak, last + n);
         }
     }
     // ---------------- patches SIDE s0 s1 setback depth spacing size what
@@ -676,7 +665,7 @@ struct Builder {
     void patches() {
         const float z0 = arg(f, 0, 12), depth = arg(f, 1, 40), sp = std::max(4.0f, arg(f, 2, 22)), size = arg(f, 3, 7);
         const int what = std::clamp((int)arg(f, 4, 0), 0, 6);
-        static const Col a[] = {{0.170f, 0.133f, 0.080f}, {0.108f, 0.052f, 0.080f}, {0.150f, 0.082f, 0.030f}, {0.200f, 0.165f, 0.075f}, {0.050f, 0.088f, 0.022f}, {0.29f, 0.26f, 0.21f}, {0.050f, 0.070f, 0.022f}};
+        static const Col a[] = {{0.170f, 0.133f, 0.080f}, {0.092f, 0.052f, 0.066f}, {0.150f, 0.082f, 0.030f}, {0.200f, 0.165f, 0.075f}, {0.050f, 0.088f, 0.022f}, {0.29f, 0.26f, 0.21f}, {0.050f, 0.070f, 0.022f}};
         static const Col b[] = {{0.120f, 0.100f, 0.056f}, {0.072f, 0.058f, 0.040f}, {0.095f, 0.080f, 0.030f}, {0.150f, 0.135f, 0.060f}, {0.070f, 0.104f, 0.030f}, {0.21f, 0.19f, 0.15f}, {0.085f, 0.090f, 0.030f}};
         for (float z = z0 + size * 0.5f; z < z0 + depth; z += sp * 0.8f)
             for (float d = 0; d < len; d += sp) {
@@ -689,14 +678,14 @@ struct Builder {
                 const float r = size * (0.45f + 0.95f * rnd(seed, 4, 111) * rnd(seed, 5, 111) + 0.2f);
                 if (ctx.built(fr.o) || !blot(fr.o, r * 1.5f, r, 2.4f * (rnd(seed, 6, 111) - 0.5f) + std::atan2(-fr.x.z, fr.x.x), a[what], b[what], what == 0 || what == 5 ? 0.78f : 0.85f, 0.8f, s, seed)) continue;
                 if (what != 1 && what != 2 && what != 6) continue;
-                const int n = (int)(r * (z < z0 + 28 ? 2.6f : 0.8f));
+                const int n = (int)(r * (z < z0 + 28 ? 2.0f : 0.5f));
                 for (int k = 0; k < n; ++k) {
                     const float t = 2 * PI * rnd(k, seed, 112), q = r * std::sqrt(rnd(k, seed, 113));
                     const Vector3 at = fr.o + fr.x * (std::cos(t) * q * 1.4f) + fr.z * (std::sin(t) * q);
                     if (!clear(at, 1.2f)) continue;
                     Col c = mix(a[what], b[what], rnd(k, seed, 114));
                     if (what == 6 && rnd(k, seed, 115) < 0.5f) c = {0.30f, 0.21f, 0.015f};  // in flower
-                    if (what == 1 && rnd(k, seed, 115) < 0.45f) c = {0.145f, 0.062f, 0.112f};
+                    if (what == 1 && rnd(k, seed, 115) < 0.45f) c = {0.112f, 0.060f, 0.082f};
                     const float big = what == 6 ? 1.0f : 0.62f;
                     tussock(at, big * (1.1f + 1.3f * rnd(k, seed, 116)), big * (0.35f + 0.5f * rnd(k, seed, 117)), c, s, seed + k);
                 }
@@ -923,7 +912,7 @@ struct Builder {
                 for (float z : {-0.35f, 0.35f}) drum(mb, fr, i * 1.7f - 0.8f, 0.75f, z, 0.75f, 0.05f, {0.22f, 0.15f, 0.08f}, {0.27f, 0.19f, 0.10f}, 10);
         } else if (what == 5) {
             const Col c = seed & 1 ? soil() : Col{0.25f, 0.22f, 0.175f};
-            for (int i = 0; i < 2; ++i) heap(fr.at((i - 0.5f) * 3.2f, 0, R(i + 3) * 2), 2.2f + 1.3f * R(i + 5), 1.0f + 0.9f * R(i + 8), c, s, seed + i);
+            for (int i = 0; i < 2; ++i) heap(fr.at((i - 0.5f) * 3.2f, 0, R(i + 3) * 2), 2.2f + 1.3f * R(i + 5), 1.5f + 1.0f * R(i + 8), c, s, seed + i);
         } else if (what == 6) {
             const int n = 1 + seed % 3;
             for (int i = 0; i < n; ++i) {

@@ -221,3 +221,8 @@ feature scatter right 5000 5320 14 80 34
 feature patches both 230 2450 8 60 36 8 0
 feature patches both 2450 5650 8 80 40 8 0
 feature patches both 230 5650 24 120 74 15 3
+feature lane right 1995 2240 12 16 4 3 1
+feature lane left 1900 2130 38 34 4 1 2
+feature depot right 2070 2110 20
+feature scatter right 1990 2260 18 34 24
+feature patches both 1880 2280 7 40 20 6 0

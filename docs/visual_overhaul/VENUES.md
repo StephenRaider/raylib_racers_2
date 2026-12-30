@@ -183,4 +183,4 @@ sections that do not fit are left out, with a message when nothing is left. The 
 
 Merged per 300 m of track into at most seven meshes. Single people are not drawn beyond 260 m (their rows still are),
 posts beyond 420 m, fence mesh beyond 600 m, and posts are left out of the far shadows. The whole of Monza is about 390 k
-triangles, and no circuit is over 510 k (budget: 550 k); a TV view pays about 0.2 M, a helicopter view 0.5 M over all passes, for 40 to 80 more draw calls.
+triangles, and the heaviest, Kuala Speedway with its palms, about 545 k (budget: 550 k); a TV view pays about 0.2 M, a helicopter view 0.5 M over all passes, for 40 to 80 more draw calls.

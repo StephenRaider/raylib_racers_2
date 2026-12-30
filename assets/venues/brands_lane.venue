@@ -97,7 +97,7 @@ style kerbs green white
 style grass -0.02 0.7 0.7
 
 # --- the landmark: the white weatherboarded mill on the rise inside the last bend
-feature windmill right 3610 3610 46 15
+feature windmill right 3600 3600 26 15
 feature lane right 3600 3700 14 40 3 1 3
 feature lane right 660 1010 11 12 3.6 1 2
 feature lane right 1860 2540 12 10 3.6 1 2

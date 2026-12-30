@@ -257,3 +257,7 @@ feature patches right 680 3450 14 130 42 14 3
 feature patches left 670 4180 34 90 50 14 3
 feature earthbank right 1610 1700 14 3 14
 feature earthbank right 2480 2590 16 3 14
+feature scatter right 760 1080 11 26 24
+feature scatter left 780 1080 12 24 28
+feature patches both 720 1090 7 34 18 6 0
+feature vines right 960 1060 26 30
