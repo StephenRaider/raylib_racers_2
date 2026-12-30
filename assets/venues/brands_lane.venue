@@ -91,3 +91,46 @@ feature poles both 300 3650 60 3.5 8 1
 feature marshal both 300 3680 180
 feature tvtower left 800 3400 5 5 520
 feature brakeboards left 0 3899
+
+# ================ round 3: the farm inside the lap, the yards, and the mill
+style kerbs green white
+style grass -0.02 0.7 0.7
+
+# --- the landmark: the white weatherboarded mill on the rise inside the last bend
+feature windmill right 3610 3610 46 15
+feature lane right 3600 3700 14 40 3 1 3
+feature lane right 660 1010 11 12 3.6 1 2
+feature lane right 1860 2540 12 10 3.6 1 2
+feature lane right 2440 2450 14 120 3 2 5
+feature lane right 3420 3560 16 12 3.6 1 2
+feature lane right 3430 3440 16 120 3 2 5
+feature lane left 640 1040 18 22 3.4 1 2
+feature lane right 2860 3400 14 14 3.4 1 2
+feature lane left 1050 1400 16 20 3.4 1 2
+feature lane left 2080 2180 14 12 3.4 1 2
+feature lane left 3130 3430 16 14 3.4 1 2
+feature depot right 540 580 10
+feature depot right 640 680 14
+feature depot right 1000 1050 14
+feature depot left 1180 1240 9
+feature depot right 1950 2010 16
+feature depot right 2040 2080 14
+feature depot right 2500 2550 14
+feature depot left 2880 2910 9
+feature depot right 3060 3120 16
+feature depot right 3480 3540 16
+feature depot left 3650 3700 12
+feature depot left 1420 1460 7
+feature depot left 1700 1750 7
+feature depot right 2700 2740 7
+feature scatter right 1880 2540 14 60 28
+feature scatter right 3420 3720 14 70 26
+feature scatter right 3440 3640 40 80 40 1
+feature scatter both 640 1040 13 12 26
+feature scatter left 1050 1240 12 26 26
+feature pond right 3500 3500 70 26 14
+feature pond right 1960 1960 50 26 14
+feature patches both 400 3760 6 30 27 6 0
+feature patches right 1880 2540 20 100 36 9 0
+feature patches right 3420 3760 14 100 32 9 0
+feature patches right 1880 3760 20 110 52 13 3

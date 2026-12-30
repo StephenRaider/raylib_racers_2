@@ -503,7 +503,9 @@ void TrackScene::buildRoad(unsigned seed) {
     std::vector<char> kerb(n, 0);
     for (int i = 0; i < n; ++i) kerb[i] = tr.kerbAt(i);
 
-    gfx::MeshBuilder road, paint, kerbRed, kerbWhite, walls, armco, apron, skirt, startLine;
+    const std::vector<Vector3> kerbCols = style_.kerbs.size() > 1 ? style_.kerbs : std::vector<Vector3>{{0.95f, 0.08f, 0.06f}, {1.1f, 1.1f, 1.1f}};
+    std::vector<gfx::MeshBuilder> kerbs(kerbCols.size());  // one a colour (the venue file's "style kerbs")
+    gfx::MeshBuilder road, paint, walls, armco, apron, skirt, startLine;
 
     // tarmac: five stations across, so the surface can carry camber later
     {
@@ -543,11 +545,10 @@ void TrackScene::buildRoad(unsigned seed) {
             sk.ring(k2);
         }
     }
-    // kerbs: red and white blocks, a low ramp off the tarmac edge
+    // kerbs: blocks of their colours in turn, a low ramp off the tarmac edge
     for (int i = 0; i < n; ++i) {
         if (!kerb[i]) continue;
-        bool red = ((int)std::floor(tr.at(i).s / 2.5f)) % 2 == 0;
-        gfx::MeshBuilder& mb = red ? kerbRed : kerbWhite;
+        gfx::MeshBuilder& mb = kerbs[(size_t)std::floor(tr.at(i).s / 2.5f) % kerbs.size()];
         float sa = sAt(i), sb = sAt(i + 1);
         for (float side : {1.0f, -1.0f}) {
             const float st[4] = {0.0f, 0.25f, 1.0f, 1.25f};
@@ -749,12 +750,12 @@ void TrackScene::buildRoad(unsigned seed) {
     mKerb.scale[0] = 2.0f;
     mKerb.normalStrength = 0.3f;
     mKerb.depthBias = 2.0f;
-    mKerb.tint = {0.95f, 0.08f, 0.06f};
     mKerb.roughness = 0.6f;
     mKerb.grime = 1.0f;  // worn: dust, rubber and grit
-    part(kerbRed, mKerb, true);
-    mKerb.tint = {1.1f, 1.1f, 1.1f};
-    part(kerbWhite, mKerb, true);
+    for (size_t k = 0; k < kerbs.size(); ++k) {
+        mKerb.tint = kerbCols[k];
+        part(kerbs[k], mKerb, true);
+    }
 
     gfx::Material mWall;
     mWall.layer[0] = &concrete_;
@@ -1061,6 +1062,8 @@ void TrackScene::buildTerrain(unsigned seed) {
         else if (sc == "dunes") mTerrain.landParams = {0.22f, 0.0f, 0.9f}, mTerrain.layerMean[1] = {0.330f, 0.275f, 0.185f};
         else if (sc == "hills") mTerrain.landParams = {0.06f, 0.35f, 0.8f};
         else mTerrain.landParams = {0.0f, 0.6f, 0.6f};
+        if (style_.grass.size() == 3) mTerrain.landParams = {style_.grass[0], style_.grass[1], style_.grass[2]};
+        if (style_.turf.size() == 3) mTerrain.layerMean[0] = {style_.turf[0], style_.turf[1], style_.turf[2]};
     }
     landMat_ = mTerrain;
     gfx::Material nearMat, farMat;

@@ -23,6 +23,31 @@ added after the track file's own. A bad line is reported on stderr with its numb
 brand (`veloce_y veloce_k nordwind_g nordwind_w apex_b apex_w rr2_r rr2_k solaria_w aurelia_n kestrel_t orbis_o fontana_g
 voltara_v meridio_w`), `mixed`, or a colour (`white red blue green yellow grey black orange lightblue`).
 
+## A circuit's own look: `style`
+
+Lines of a venue file that do not place anything (all optional; the last of a kind wins):
+
+    style kerbs COLOUR COLOUR [COLOUR ...]   # the 2.5 m blocks in turn; red white when not given
+    style runoff COLOUR [COLOUR ...]         # painted bands, 1.7 m each, behind the kerb from every corner's apex to 45 m past its end,
+                                             # on the outside, where no `paint` line has seen to it and not in the pits
+    style grass DRY FARMLAND LONG            # -0.2 lush .. 0.25 parched; hedged fields beyond 45 m 0..1; uncut 0..1
+    style turf R G B                         # the grass colour (linear)
+
+It is paint only: kerb shape, grip and surfaces stay the track file's.
+
+| Circuit | Kerbs | Landmark |
+|---|---|---|
+| Highmoor Ridge | blue white | stone viaduct over the road at 2560; heather, dry-stone walls, sheep |
+| Circuit Raylib | blue yellow | arched footbridge at 560, observation tower inside turn 1 |
+| Silverfield | red white blue | runway remains, hangars and tower, parked transports, blade-roofed pits |
+| Magyar Park | green white red | castle over the bowl at 2052, a second at 860, vineyards |
+| Brands Lane | green white | white windmill inside the last bend |
+| Oval | black yellow | curved light masts over the banking, tower in the infield, tunnel portal at 1355 |
+| Kuala Speedway | green yellow | leaf roofs, at the pits and the last sweep; lakes |
+| Autodromo Monzetta | red white, green run-off | the old concrete banking, 3160 to 3560 |
+| Ardennes Ring | red yellow | ruined keep behind the stand at 1850 |
+| Dunes of Zandhoek | orange white | lighthouses at 3560 and 1840 |
+
 Every track also gets, unless it asks for the kind itself: a roofed stand and fence opposite the pits, a gantry at the line,
 a paddock, marshals at the corners and tyre walls at the slow ones. The line `feature nodefaults both 0 0` turns these off.
 The pit building always follows the pit lane.
@@ -66,6 +91,30 @@ Arguments in order, defaults in brackets. *Setback* is metres beyond the barrier
 | `flagstand` | | the starter's stand at S0 |
 | `drain` | setback (5) | open concrete drainage channel |
 | `bank`, `concrete` | height (8) / - | raised land; concrete wall instead of armco |
+
+### Ground beyond the fences, and landmarks (`venue_a.cpp`)
+
+Placed by hashed noise: fixed for a file, irregular to the eye, denser near the fence. Each checks `clearOf()` and keeps off
+stands, roads and woods; single objects also keep off each other. Blended ground strokes cast no shadows. S1 must not be
+smaller than S0 (that is a span over the start line).
+
+| Kind | Arguments | What |
+|---|---|---|
+| `lane` | setback (12), setback at the end, width (3.4), surface (1), winding (1.4) | 0 tarmac, 1 gravel, 2 farm track with ruts, 3 concrete. A span under 40 m with two setbacks runs away from the road |
+| `patches` | setback (12), depth (40), spacing (22), size (7), what (0) | 0 worn earth, 1 heather, 2 bracken, 3 dry grass, 4 lush grass, 5 gravel, 6 gorse; 1, 2 and 6 with low bushes |
+| `depot` | setback (9), spacing (150; one in a shorter span) | a yard on gravel: two to four circuit vehicles, a cabin or container, a pile of something |
+| `scatter` | setback (8), depth (45), spacing (26), what (0) | single things: 0 vehicles, cabins, containers, toilets, tyres, blocks, heaps; 1 sheep, bales, tractors |
+| `earthbank` | setback (10), height (3), width (14) | grassed bank with a path on its crest |
+| `pond` | setback (25), length (22), width (12) (radii) | level water in an earth rim, reeds; left out where the ground falls over 3.5 m |
+| `stonewall` | setback (9), height (1.1), setback at the end | as before; with the third number it runs across the fields |
+| `viaduct` | height (17), length each way (150), turn (12) | `both`, at S0: arches over the road, piers beyond the barriers |
+| `archbridge` | height (7.2), rise (17), r, g, b | `both`, at S0: footbridge hung from one arch, stairs 3 m behind the barriers |
+| `spire` | setback (30), height (48), r, g, b | tower with three saucers |
+| `windmill` `lighthouse` `castle` | setback (35, 45, 90), height (15, 30, 13) | at S0 |
+| `banklights` | setback (2.5), height (26), spacing (42) | curved masts leaning over the road |
+| `tunnel` | setback (15) | portal and lane; lower the land with stepped `bank` lines of -2 -4 -6 |
+| `runway` | setback (50), turn (20), length (300), width (36) | cracked concrete bays, faded paint; bays near the track are left out |
+| `aircraft` | setback (30), turn (25), scale (1) | parked four-engined transport, 30 m across |
 
 ## Trees
 
@@ -126,11 +175,12 @@ sections that do not fit are left out, with a message when nothing is left. The 
 3. Fence and hoardings all round: long runs, two to four brands a sector. `mixed 0 0.95 a a b` makes `a` the main one.
 4. Stands on the outside of slow corners and along the main straight; crowd banks and tents in the gaps.
 5. Tyre walls or blocks where cars would hit; marshals, brake boards, screens, poles.
-6. TV cameras sit 2.4 m inside the barrier every 220 m from 60 m, on the outside of the bend. `renderer2.cpp` only
+6. Fill what is still bare: `lane` along and across the infield, `depot` at the corners, `scatter` and `patches` between; one landmark; `style`.
+7. TV cameras sit 2.4 m inside the barrier every 220 m from 60 m, on the outside of the bend. `renderer2.cpp` only
    knows the track file's bridges, so keep a venue file's bridge 25 m from those spots.
 
 ## Cost
 
 Merged per 300 m of track into at most seven meshes. Single people are not drawn beyond 260 m (their rows still are),
 posts beyond 420 m, fence mesh beyond 600 m, and posts are left out of the far shadows. The whole of Monza is about 390 k
-triangles; a TV view pays about 0.2 M, a helicopter view 0.5 M over all passes, for 40 to 80 more draw calls.
+triangles, and no circuit is over 510 k (budget: 550 k); a TV view pays about 0.2 M, a helicopter view 0.5 M over all passes, for 40 to 80 more draw calls.

@@ -102,6 +102,7 @@ public:
     const Atlas& atlas;
     std::map<int, Cell> cells;
     std::vector<Vector3> lampHeads;  // of the lamp posts, for the night presets
+    std::function<bool(Vector3)> built;  // whether something else has taken this spot
 
     void build(const Feature& f, const std::vector<Feature>& all);
     void extras(const Feature& f, int side);  // the kinds of venue_a.cpp
@@ -112,6 +113,7 @@ private:
     std::function<bool(Vec2, float)> clear_;
     float L;
     Cell* c_ = nullptr;
+    std::vector<Vector4> taken_;  // (venue_a::Ctx::taken)
     const std::vector<Feature>* all_ = nullptr;
 
     float wrapS(float s) const { s = std::fmod(s, L); return s < 0 ? s + L : s; }
@@ -1308,8 +1310,8 @@ void Kit::pitBuilding(float s0, float s1) {
 
 void Kit::extras(const Feature& f, int side) {
     const venue_a::Ctx ctx{tr,
-                           [this](float s) { at(s); return venue_a::Sink{&c_->solid, &c_->thin, &c_->glass, &c_->turf}; },
-                           ground_, clear_,
+                           [this](float s) { at(s); return venue_a::Sink{&c_->solid, &c_->thin, &c_->glass, &c_->turf, &c_->paint}; },
+                           ground_, clear_, built, &taken_,
                            [this](Vector3 p, Vector3 look, bool sitting, float r, float g, float b, int seed) {
                                if (sitting) person(p - up(0.12f), look, region("sit_mix"), 1.16f, seed, 0.3f, {r, g, b});
                                else person(p, look, region("stand_mix"), 1.74f, seed, 0.0f, {r, g, b});
@@ -1367,10 +1369,44 @@ std::string slugOf(const std::string& name) {
 
 // ---------------------------------------------------------------- the feature lines
 
+// kerbs COLOUR COLOUR [COLOUR...] | runoff COLOUR [COLOUR] | grass DRY FARMLAND LONG | turf R G B
+bool TrackScene::parseStyle(const std::string& line) {
+    std::istringstream ss(line);
+    std::string key, tok;
+    ss >> key;
+    if (key == "kerbs" || key == "runoff") {
+        std::vector<Vector3> tints;
+        std::vector<int> cols;
+        while (ss >> tok) {
+            int k = 0;
+            while (k < kNumColours && tok != kColours[k].name) ++k;
+            if (k == kNumColours) return false;
+            // (kerb paint is fresher and brighter than the paint on the ground)
+            const Col c = kColours[k].c;
+            tints.push_back(tok == "red" ? Vector3{0.95f, 0.08f, 0.06f} : tok == "white" ? Vector3{1.1f, 1.1f, 1.1f} : tok == "blue" ? Vector3{0.05f, 0.17f, 0.66f}
+                            : tok == "green" ? Vector3{0.05f, 0.38f, 0.13f} : Vector3{c.r * 1.55f, c.g * 1.55f, c.b * 1.55f});
+            cols.push_back(k);
+        }
+        if (key == "kerbs" ? cols.size() < 2 : cols.empty()) return false;
+        if (key == "kerbs") style_.kerbs = tints;
+        else style_.runoff = cols;
+        return true;
+    }
+    std::vector<float> v;
+    float x;
+    while (ss >> x) v.push_back(x);
+    if (v.size() != 3 || !std::all_of(v.begin(), v.end(), [](float q) { return std::isfinite(q); })) return false;
+    if (key == "grass") style_.grass = v;
+    else if (key == "turf") style_.turf = v;
+    else return false;
+    return true;
+}
+
 void TrackScene::loadVenue(const std::string& assetsDir) {
     const rr::Track& tr = *tr_;
     features_ = tr.features();
     treeLines_.clear();
+    style_ = {};
     const std::string path = assetsDir + "/venues/" + slugOf(tr.name()) + ".venue";
     bool defaults = true;
     if (FileExists(path.c_str())) {
@@ -1388,6 +1424,11 @@ void TrackScene::loadVenue(const std::string& assetsDir) {
             if (key == "trees") {  // which species stand where: read by buildTrees()
                 std::getline(ss, tok);
                 treeLines_.push_back(tok);
+                continue;
+            }
+            if (key == "style") {
+                std::getline(ss, tok);
+                if (!parseStyle(tok)) warn("expected 'style kerbs|runoff COLOURS' or 'style grass|turf N N N'");
                 continue;
             }
             Feature f{};
@@ -1418,6 +1459,25 @@ void TrackScene::loadVenue(const std::string& assetsDir) {
             if (!ok) { warn("'" + tok + "' is neither a number, a brand nor a colour"); continue; }
             if (f.kind == "nodefaults") defaults = false;
             else features_.push_back(f);
+        }
+    }
+    // "style runoff": painted bands behind the kerbs on the outside of the corners, from the apex to where cars stop
+    // running wide, unless a "paint" line has seen to the spot
+    if (!style_.runoff.empty()) {
+        const std::vector<Feature> own = features_;
+        const float lap = tr.length();
+        for (const RRTurn& t : tr.turns()) {
+            const int out = -t.direction;
+            const float a = t.apex_s, b = t.end_s + 45.0f;
+            if (t.angle < 0.42f || (tr.hasPit() && out == tr.pit().side && (tr.inPitArea(a) || tr.inPitArea(b)))) continue;
+            if (std::any_of(own.begin(), own.end(), [&](const Feature& f) {
+                    return f.kind == "paint" && (f.side == 0 || f.side == out) && (tr.inSpan(a, f.s0, f.s1) || tr.inSpan(b, f.s0, f.s1) || tr.inSpan(f.s0, a, b));
+                })) continue;
+            float at = 1.3f;
+            for (int c : style_.runoff) {
+                features_.push_back({"paint", out, std::fmod(a, lap), std::fmod(b, lap), {at, at + 1.7f, (float)c}});
+                at += 1.7f;
+            }
         }
     }
     if (!defaults) return;
@@ -1558,6 +1618,18 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     venueFence_ = gfx::flatTextureSet(ft, 0.55f);
 
     Kit kit(tr, atlas, [this](Vec2 p) { return groundHeight(p.x, -p.y); }, [this](Vec2 p, float m) { return clearOf(p, m); });
+    kit.built = [this](Vector3 p) {
+        const Vec2 q{p.x, -p.z};
+        const int i = nearest(q, 160.0f, nullptr);
+        if (i < 0) return false;
+        const rr::TrackLoc loc = tr_->locate(q, i, 4);
+        const int side = loc.lateral > 0 ? 1 : -1;
+        const float beyond = std::fabs(loc.lateral) - tr_->barrierOffset(loc.s, side, loc.halfWidth);
+        if (builtUpon(loc.s, side, beyond)) return true;
+        float back = -1, park = 0;
+        forestStyle(loc.s, side, &back, &park);
+        return forestBias(loc.s, side) > 0.3f && beyond > std::max(back, 3.0f) + 1.0f;
+    };
     if (tr.hasPit()) kit.pitBuilding(tr.pit().lane_start_s + 10.0f, tr.pit().lane_end_s - 10.0f);
     for (const Feature& f : features_) kit.build(f, features_);
     lampHeads_ = kit.lampHeads;
