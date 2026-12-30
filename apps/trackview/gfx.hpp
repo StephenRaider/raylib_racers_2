@@ -141,6 +141,7 @@ public:
     // msaa: samples per pixel for the scene (1 = off); 4 smooths edges, leaves and fences.
     bool init(int width, int height, std::string* err, int msaa = 4);
     void shutdown();
+    static int checkShaders();  // compiles every program, those for rain and floodlights too; how many failed (tests/shaders)
     void resize(int width, int height);
 
     // assets/sky/<name>.png + _spec.png + .json
@@ -264,6 +265,7 @@ public:
         float grade = 0;        // 0..1: filmic colour grade (a little contrast, cool shade, warm light)
         float vignette = 0.35f; // edge darkening strength
         float neutral = 0;      // 0..1: broadcast grade: no extra contrast or colour split, natural saturation
+        float tv = 0;           // 0..1: the contrast, colour and slightly warm light of a TV broadcast
         // bloom
         float bloom = 0;        // strength; 0 = off
         float bloomThreshold = 1.0f;

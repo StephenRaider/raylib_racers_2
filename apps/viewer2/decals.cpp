@@ -82,30 +82,105 @@ void Decals::init() {
     matDust_.depthBias = 0.0f;
 }
 
+// The marks are single steps of a wheel. Here they are strung together again into the bands they were, each
+// step sharing its ends with its neighbours', so that a band is one smooth ribbon: soft at its edges, faint
+// where it starts and where it ends.
+void Decals::linkMarks(const std::vector<Effects::Mark>& marks) {
+    const int n = (int)marks.size();
+    next_.assign(n, -1);
+    prev_.assign(n, -1);
+    steps_.assign(n, Step{});
+    auto flat = [](Vector3 a, Vector3 b) { return Vector2{b.x - a.x, b.z - a.z}; };
+    // a wheel's next step comes soon after it in the list (which is a ring); one that starts exactly where this
+    // one ends is its own, and failing that one a little further on in line, for slides that let go for a moment
+    for (int i = 0; i < n; ++i) {
+        const Effects::Mark& m = marks[i];
+        const Vector2 d = flat(m.a, m.b);
+        const float len = Vector2Length(d);
+        if (len < 1e-3f) continue;
+        const int near = std::min(n - 1, kLinkSteps);
+        for (int k = 1; k <= near; ++k) {
+            const int j = (i + k) % n;
+            if (prev_[j] < 0 && marks[j].a.x == m.b.x && marks[j].a.z == m.b.z) { next_[i] = j, prev_[j] = i; break; }
+        }
+        if (next_[i] >= 0) continue;
+        const Vector2 t = {d.x / len, d.y / len};
+        for (int k = 1; k <= std::min(n - 1, kLinkSteps * 6); ++k) {
+            const int j = (i + k) % n;
+            if (prev_[j] >= 0) continue;
+            const Vector2 g = flat(m.b, marks[j].a), e = flat(marks[j].a, marks[j].b);
+            const float ahead = Vector2DotProduct(g, t);
+            if (ahead < 0.05f || ahead > 7.0f || std::fabs(g.x * t.y - g.y * t.x) > 0.06f + 0.03f * ahead) continue;
+            if (Vector2DotProduct(e, t) < 0.95f * Vector2Length(e)) continue;
+            next_[i] = j, prev_[j] = i;
+            break;
+        }
+    }
+    std::vector<int>& run = run_;
+    auto chain = [&](int start) {
+        run.clear();
+        for (int i = start; i >= 0 && !steps_[i].seen; i = next_[i]) steps_[i].seen = true, run.push_back(i);
+        // the stations: the start of every step, and the end of the last
+        const int m = (int)run.size();
+        auto at = [&](int k) { return k < m ? marks[run[k]].a : marks[run[m - 1]].b; };
+        float total = 0;
+        for (int k = 0; k < m; ++k) total += Vector2Length(flat(at(k), at(k + 1)));
+        if (total < 2.0f) return;  // a dab, not a mark: nothing is drawn (`w` stays 0)
+        const float in = std::min(4.0f, 0.4f * total), out = std::min(2.5f, 0.3f * total);
+        float s = 0;
+        for (int k = 0; k <= m; ++k) {
+            const Vector2 d = Vector2Normalize(flat(at(std::max(k - 1, 0)), at(std::min(k + 1, m))));
+            const float f = std::min({1.0f, s / in, (total - s) / out});
+            End e{at(k), {-d.y, 0, d.x}, std::max(0.0f, f * f * (3 - 2 * f))};
+            if (k < m) steps_[run[k]].a = e;
+            if (k > 0) steps_[run[k - 1]].b = e;
+            if (k < m) s += Vector2Length(flat(at(k), at(k + 1)));
+        }
+        for (int i : run) steps_[i].w = marks[i].width, steps_[i].c = marks[i].col, steps_[i].c.a = marks[i].alpha;
+    };
+    for (int i = 0; i < n; ++i)
+        if (prev_[i] < 0) chain(i);
+    for (int i = 0; i < n; ++i)
+        if (!steps_[i].seen) chain(i);  // (a closed loop)
+}
+
 void Decals::buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Block>& out) {
-    const size_t n = (marks.size() + kBlock - 1) / kBlock;
+    linkMarks(marks);
+    const size_t n = (steps_.size() + kBlock - 1) / kBlock;
     for (size_t i = n; i < out.size(); ++i) unload(out[i].meshes);
     out.resize(n);
-    auto same = [](const Effects::Mark& a, const Effects::Mark& b) {
-        return Vector3Equals(a.a, b.a) && Vector3Equals(a.b, b.b) && a.width == b.width && a.alpha == b.alpha && a.col.r == b.col.r && a.col.g == b.col.g && a.col.b == b.col.b;
+    auto sameEnd = [](const End& a, const End& b) { return Vector3Equals(a.p, b.p) && Vector3Equals(a.n, b.n) && std::fabs(a.k - b.k) < 0.004f; };
+    auto same = [&](const Step& a, const Step& b) {
+        return a.w == b.w && a.c.r == b.c.r && a.c.g == b.c.g && a.c.b == b.c.b && a.c.a == b.c.a && sameEnd(a.a, b.a) && sameEnd(a.b, b.b);
     };
     for (size_t k = 0; k < n; ++k) {
         Block& bl = out[k];
-        const auto first = marks.begin() + k * kBlock, last = marks.begin() + std::min(marks.size(), (k + 1) * kBlock);
+        const auto first = steps_.begin() + k * kBlock, last = steps_.begin() + std::min(steps_.size(), (k + 1) * kBlock);
         if (bl.of.size() == (size_t)(last - first) && std::equal(first, last, bl.of.begin(), same)) continue;
         bl.of.assign(first, last);
         unload(bl.meshes);
         gfx::MeshBuilder mb;
         Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
-        for (const Effects::Mark& m : bl.of) {
-            const Vector3 d = Vector3Subtract(m.b, m.a);
-            const float len = std::sqrt(d.x * d.x + d.z * d.z);
-            if (len < 1e-3f) continue;
-            const Vector3 n = {-d.z / len * m.width * 0.5f, 0, d.x / len * m.width * 0.5f};
-            const Color c = {m.col.r, m.col.g, m.col.b, m.alpha};
-            quad(mb, Vector3Add(m.a, n), Vector3Add(m.b, n), Vector3Subtract(m.b, n), Vector3Subtract(m.a, n), c);
-            lo = Vector3Min(lo, Vector3Min(m.a, m.b));
-            hi = Vector3Max(hi, Vector3Max(m.a, m.b));
+        for (const Step& m : bl.of) {
+            if (m.w <= 0) continue;
+            mb.reserve(8);
+            int v[2][4];
+            for (int e = 0; e < 2; ++e) {
+                const End& q = e ? m.b : m.a;
+                const float half = m.w * (0.34f + 0.16f * q.k);
+                const float across[4] = {-half - 0.05f, -half + 0.06f, half - 0.06f, half + 0.05f};
+                for (int i = 0; i < 4; ++i) {
+                    Color c = m.c;
+                    c.a = i == 0 || i == 3 ? 0 : (unsigned char)(m.c.a * 0.72f * q.k);
+                    v[e][i] = mb.add(vert(Vector3Add(q.p, Vector3Scale(q.n, across[i])), {0.5f, 0.5f}, c));
+                }
+            }
+            for (int i = 0; i < 3; ++i) {  // (the material is double sided)
+                mb.tri(v[0][i], v[1][i], v[1][i + 1]);
+                mb.tri(v[0][i], v[1][i + 1], v[0][i + 1]);
+            }
+            lo = Vector3Min(lo, Vector3Min(m.a.p, m.b.p));
+            hi = Vector3Max(hi, Vector3Max(m.a.p, m.b.p));
         }
         bl.box = {Vector3Subtract(lo, {1, 1, 1}), Vector3Add(hi, {1, 1, 1})};
         bl.meshes = mb.build();
@@ -127,12 +202,13 @@ void Decals::buildRubber(Chunk& ch, int c0, const rr::Race& race, const rr::Trac
     const int cols = std::min(rub.cols() - c0, kRubberCols);
     auto alphaOf = [&](int col, int lane) {
         if (lane < 0 || lane >= kL) return 0.0f;
-        const float r = rub.cell((c0 + col + rub.cols()) % rub.cols(), lane);
+        const float r = rub.cell((c0 + col + 2 * rub.cols()) % rub.cols(), lane);
         return r < 0.03f ? 0.0f : 140.0f * std::pow(r, 0.6f);
     };
     std::vector<float> cell((size_t)(cols + 2) * kL);  // with a column either side
-    for (int c = -1; c <= cols; ++c)
-        for (int l = 0; l < kL; ++l) cell[(size_t)(c + 1) * kL + l] = alphaOf(c, l);
+    for (int c = -1; c <= cols; ++c)  // (evened out along the road: the cells are 4 m long and must not show)
+        for (int l = 0; l < kL; ++l)
+            cell[(size_t)(c + 1) * kL + l] = 0.4f * alphaOf(c, l) + 0.2f * (alphaOf(c - 1, l) + alphaOf(c + 1, l)) + 0.1f * (alphaOf(c - 2, l) + alphaOf(c + 2, l));
     // unchanged to the eye since it was built: keep the mesh
     if (ch.cell.size() == cell.size()) {
         float most = 0;

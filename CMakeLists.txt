@@ -188,6 +188,22 @@ add_executable(test_tyres tests/tyres/main.cpp)
 target_link_libraries(test_tyres PRIVATE rr_core)
 target_compile_options(test_tyres PRIVATE ${RR_WARNINGS})
 add_test(NAME tyres COMMAND test_tyres)
+if(TARGET rr_gfx)
+  # every program of the 3D viewer compiles, the rain and floodlight ones too; skipped where there is no display
+  add_executable(test_shaders tests/shaders/main.cpp)
+  target_link_libraries(test_shaders PRIVATE rr_gfx)
+  target_compile_options(test_shaders PRIVATE ${RR_WARNINGS} $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-missing-field-initializers>)
+  if(APPLE)
+    target_link_libraries(test_shaders PRIVATE "-framework IOKit" "-framework Cocoa" "-framework OpenGL")
+  endif()
+  find_program(RR_XVFB_RUN xvfb-run)  # a display of its own, on machines without one
+  if(RR_XVFB_RUN AND NOT APPLE AND NOT WIN32)
+    add_test(NAME shaders COMMAND ${RR_XVFB_RUN} -a -s "-screen 0 640x480x24" $<TARGET_FILE:test_shaders>)
+  else()
+    add_test(NAME shaders COMMAND test_shaders)
+  endif()
+  set_tests_properties(shaders PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endif()
 if(RR_BUILD_BOTS)
   add_test(NAME race_smoke
     COMMAND rr_race --laps 1 --quiet --car simple --car gapfollow --car racingline

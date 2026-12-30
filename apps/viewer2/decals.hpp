@@ -17,12 +17,19 @@ public:
 
 private:
     void init();
+    // One step of a wheel's mark: both ends with the direction across the band there and how strong it is (0..1).
+    struct End { Vector3 p{}, n{}; float k = 0; };
+    struct Step { End a, b; float w = 0; Color c{}; bool seen = false; };
+    static constexpr int kLinkSteps = 48;  // how much further on in the list a wheel's next step is looked for
+    std::vector<Step> steps_;              // (of the list last built, with the links between its steps)
+    std::vector<int> next_, prev_, run_;
+    void linkMarks(const std::vector<Effects::Mark>& marks);
     // Marks in blocks of kBlock, in the order they lie in the list (a ring): only the blocks that changed are built again.
     static constexpr size_t kBlock = 200;
     struct Block {
         std::vector<Mesh> meshes;
         BoundingBox box{};
-        std::vector<Effects::Mark> of;  // what it was built from
+        std::vector<Step> of;  // what it was built from
     };
     void buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Block>& out);
     void drawMarks(gfx::Renderer& gr, const std::vector<Block>& blocks, const gfx::Material& mat);

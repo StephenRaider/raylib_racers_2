@@ -78,6 +78,7 @@ std::vector<Preset> loadPresets(const std::string& assetsDir) {
         const auto& g = j["grade"];
         num(g["amount"], p.grade);
         num(g["neutral"], p.neutral);
+        num(g["tv"], p.tv);
         num(g["vignette"], p.vignette);
         num(g["bloom"], p.bloom);
         num(g["bloom_threshold"], p.bloomThreshold);

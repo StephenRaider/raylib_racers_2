@@ -535,7 +535,7 @@ void Hud::drawCarPanel(const rr::Race& race, const HudState& st, float atX, floa
     if (atX < 0) {
         const float sx0 = x - 60, sy0 = y - 40;
         DrawRectangleGradientEx({sx0, sy0, GetScreenWidth() - sx0, GetScreenHeight() - sy0}, Fade(BLACK, 0.0f), Fade(BLACK, 0.0f),
-                                Fade(BLACK, 0.0f), Fade(BLACK, 0.5f));
+                                Fade(BLACK, 0.5f), Fade(BLACK, 0.0f));  // (raylib's third colour is the bottom right corner)
     }
     DrawRectangleRec({x, y + 4, 4, 32}, teamColor(st.focus));
     textS(c.name.c_str(), x + 12 + (1 - carIn) * 12, y + 2, 20, anim::alpha(kText, carIn), true);

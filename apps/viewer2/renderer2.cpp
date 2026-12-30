@@ -176,6 +176,13 @@ struct Renderer::Impl {
         cars[i]->setFinish(f);
     }
 
+    // TV pictures: the distance goes a pale blue, not the white of the sky at the horizon.
+    void paleHaze(float amount) {
+        const Vector3 c = gr.ambientColor();
+        gr.over.fog = true;
+        gr.over.fogColor = Vector3Multiply(c, Vector3Lerp({1, 1, 1}, {0.80f, 0.93f, 1.12f}, amount));
+    }
+
     CarRender* car(int i) { return i >= 0 && i < (int)cars.size() ? cars[i].get() : nullptr; }
 
     void ensureCars(const rr::Race& race) {
@@ -321,6 +328,13 @@ void Renderer::setLook(int look) {
         p.gr.haze = look == 3 ? 1.0f : 0.0f;
         p.broadcast = look == 4;
         p.gr.exposure = look == 4 ? 1.05f : 0.8f;
+        const gfx::Renderer fresh;
+        p.gr.over = fresh.over;
+        p.gr.fogDensity = fresh.fogDensity;
+        if (look == 4) {
+            p.gr.fogDensity = 0.00042f;
+            p.paleHaze(1.0f);
+        }
     }
 }
 
@@ -365,6 +379,7 @@ void Renderer::Impl::applyPreset(int i) {
     o.fogColor = q.fogColor;
     o.mist = q.mist;
     gr.over = o;
+    if (q.tv > 0 && !q.hasFogColor) paleHaze(q.tv);
     gfx::Renderer::Weather w;
     w.on = q.weather();
     if (w.on) {
@@ -795,6 +810,7 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
     P.glare = gr.haze;
     if (broadcast) {  // neutral, crisp TV picture: little blur, no heavy vignette, natural colour
         P.neutral = 1.0f;
+        P.tv = 1.0f;
         P.vignette = 0.12f;
         P.bloom = 0.15f;
         P.bloomThreshold = 1.0f;
@@ -802,7 +818,7 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
     }
     const Preset* q = pre();
     if (q) {
-        P.grade = q->grade, P.neutral = q->neutral, P.vignette = q->vignette;
+        P.grade = q->grade, P.neutral = q->neutral, P.tv = q->tv, P.vignette = q->vignette;
         P.bloom = q->bloom, P.bloomThreshold = q->bloomThreshold;
         if (q->rain > 0 && ground) {
             P.rain = q->rain;

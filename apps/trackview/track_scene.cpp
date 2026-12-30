@@ -516,7 +516,9 @@ void TrackScene::buildRoad(unsigned seed) {
                 float lat = f * a.halfWidth;
                 Vertex v = vert(P(i, lat, 0), nn, {-lat, sAt(i)});
                 const Groove& g = groove_[tr.wrap(i)];  // for the shader (groundTarmac)
-                v.c[0] = (unsigned char)(std::clamp(0.5f - g.lat / 20.0f, 0.0f, 1.0f) * 255 + 0.5f);
+                const float at = std::clamp(0.5f - g.lat / 20.0f, 0.0f, 1.0f) * 255;
+                v.c[0] = (unsigned char)at;
+                v.c[3] = (unsigned char)((at - std::floor(at)) * 255 + 0.5f);  // (8 bits alone make it wobble by 8 cm)
                 v.c[1] = (unsigned char)(g.rubber * 255);
                 v.c[2] = (unsigned char)(g.brake * 255);
                 ring.push_back(v);
@@ -558,8 +560,21 @@ void TrackScene::buildRoad(unsigned seed) {
                 // P() applies the drainage fall beyond the edge: add it back so the kerb follows the bank plane
                 Vector3 a0 = P(i, la0, dz[j] + st[j] * 0.025f), a1 = P(i, la1, dz[j + 1] + st[j + 1] * 0.025f);
                 Vector3 b0 = P(i + 1, lb0, dz[j] + st[j] * 0.025f), b1 = P(i + 1, lb1, dz[j + 1] + st[j + 1] * 0.025f);
-                if (side > 0) quad(mb, a0, b0, b1, a1, {la0, sa}, {lb0, sb}, {lb1, sb}, {la1, sa});
-                else quad(mb, a0, a1, b1, b0, {la0, sa}, {la1, sa}, {lb1, sb}, {lb0, sb});
+                // for the shader: how far out (g), and how much the cars run over it here (b)
+                const int sd = side > 0 ? 0 : 1;
+                const unsigned char o0 = (unsigned char)(st[j] / 1.25f * 255), o1 = (unsigned char)(st[j + 1] / 1.25f * 255);
+                auto driven = [&](int at) {  // the line hugs this edge, or runs over it
+                    const Groove& g = groove_[tr.wrap(at)];
+                    const float gap = tr.at(at).halfWidth - side * g.lat;
+                    return (unsigned char)(255 * std::clamp(std::max(g.wide[sd], 0.85f * (1 - smoothstepf(1.4f, 2.6f, gap))), 0.0f, 1.0f));
+                };
+                const unsigned char ra = driven(i), rb = driven(i + 1);
+                mb.reserve(4);
+                const Vector3 kn = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(side > 0 ? b0 : a1, a0), Vector3Subtract(b1, a0)));
+                const int va0 = mb.add(vert(a0, kn, {la0, sa}, 255, o0, ra)), va1 = mb.add(vert(a1, kn, {la1, sa}, 255, o1, ra));
+                const int vb0 = mb.add(vert(b0, kn, {lb0, sb}, 255, o0, rb)), vb1 = mb.add(vert(b1, kn, {lb1, sb}, 255, o1, rb));
+                if (side > 0) mb.tri(va0, vb0, vb1), mb.tri(va0, vb1, va1);
+                else mb.tri(va0, va1, vb1), mb.tri(va0, vb1, vb0);
             }
         }
     }
