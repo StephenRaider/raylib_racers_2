@@ -32,11 +32,13 @@ private:
         gfx::Material mat;
         bool shadows = true;
         unsigned alphaTex = 0;           // cut-out shadows (leaves)
+        float maxDist = 0;               // > 0: not drawn further off than this, nor in the far shadows
+        bool late = false;               // drawn after the trees (blended: fence mesh)
     };
     std::vector<Part> parts_;
     gfx::TextureSet asphalt_, asphaltWorn_, concrete_, grass_, gravel_, dirt_, metal_;
     Texture2D treeAtlas_{};
-    gfx::TextureSet foliage_, rubber_, chain_;
+    gfx::TextureSet foliage_, rubber_;
     Texture2D colorNear_{}, colorFar_{};  // baked terrain colour for the distance
 
     // Trees are instanced: one mesh per kind of tree in two levels of detail (the whole
@@ -85,15 +87,31 @@ private:
     // What the track file's "feature" lines ask for beside the track (track_features.cpp): tyre walls, catch
     // fences, marshal posts, grandstands, buildings, footbridges, hoardings, distant skylines.
     void buildFeatures(const std::string& assetsDir);
+    // The trackside kit (venue.cpp): stands with their crowds, hoardings, fences, gantries, the pit building...
+    // Built from the "feature" lines of the track file and of assets/venues/<slug of the track's name>.venue
+    // (docs/visual_overhaul/VENUES.md), plus a few defaults every track gets.
+    std::vector<rr::Track::Feature> features_;  // the track file's lines, then the venue file's, then the defaults
+    void loadVenue(const std::string& assetsDir);
+    void buildVenue(const std::string& assetsDir);
+    gfx::TextureSet venueAtlas_, venueFence_;
+    // The one clearance rule for everything placed beside the track: the point is at least `margin` beyond the barrier
+    // of the nearest stretch of track (whichever that is), and not in the pit building.
+    bool clearOf(rr::Vec2 p, float margin) const;
+    // How far beyond the barrier a feature's footprint reaches (false: it takes no ground trees could stand on).
+    static bool featureFootprint(const rr::Track::Feature& f, float* from, float* to);
+    // Whether a stand, a building, a road... of the feature lines covers this spot (no trees there).
+    bool builtUpon(float s, int side, float beyondBarrier) const;
+    // The last "forest" line covering this spot: how far behind the barrier its trees start (m; -1 when the line does
+    // not say) and how many of them are broadleaved park trees (0..1).
+    void forestStyle(float s, int side, float* setback, float* park) const;
     // The first feature of this kind that covers track distance s on that side (+1 left, -1 right).
     const rr::Track::Feature* featureAt(const char* kind, float s, int side) const;
     // 0..1: how much the "forest" and "clearing" lines push the woodland here (-1: they say nothing).
     float forestBias(float s, int side) const;
     Texture2D skylineTex_{};
     gfx::TextureSet skyline_;
-    // The paddock: pit garages along the pit lane, a grandstand across from them.
+    // The paddock: pit garages along the pit lane.
     bool garagesAt(float s) const;     // pit side, along the pit lane
-    bool grandstandAt(float s) const;  // the other side of the pit straight
     // How far out (lateral, from the centreline) the ground stays level with the track
     // before blending into the land: the barrier, or the paddock and grandstand behind it.
     float flatUntil(float s, int side, float halfWidth) const;

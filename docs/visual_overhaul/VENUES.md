@@ -1,0 +1,85 @@
+# Venues: what stands beside the road
+
+Everything round a circuit that is not the road (stands and crowds, hoardings, fences, the pit building, trees set back
+behind them) is built by the viewer from `feature` lines. They are drawing only: the simulation never sees them.
+
+Code: `apps/trackview/venue.cpp` (the kit), `track_features.cpp` (buildings, skylines), `track_scene.cpp` (trees).
+Pictures: `assets/venues/kit/`, drawn by `tools/make_venue_atlas.py FONT_DIR OUT_DIR` (brands are invented; the fonts are
+OFL families from Google Fonts, rendered only, not shipped).
+
+## Venue files
+
+`tracks/*.trk` must stay byte-identical (competition fairness), so a circuit is dressed in
+
+    assets/venues/<slug>.venue
+
+`<slug>` is the track's `name` line in lower case, with every run of anything but a-z and 0-9 turned into one `_`:
+"Autodromo Monzetta" -> `autodromo_monzetta.venue`. No file is fine. Lines are the track file's syntax, `#` starts a comment:
+
+    feature KIND left|right|both S0 S1 [arguments]
+
+S0 and S1 are metres round the lap; a span may wrap the line (`5480 330`), and `0 LENGTH` is the whole lap. The lines are
+added after the track file's own. A bad line is reported on stderr with its number and skipped. Arguments are numbers, or a
+brand (`veloce_y veloce_k nordwind_g nordwind_w apex_b apex_w rr2_r rr2_k solaria_w aurelia_n kestrel_t orbis_o fontana_g
+voltara_v meridio_w`), `mixed`, or a colour (`white red blue green yellow grey black orange lightblue`).
+
+Every track also gets, unless it asks for the kind itself: a roofed stand and fence opposite the pits, a gantry at the line,
+a paddock, marshals at the corners and tyre walls at the slow ones. The line `feature nodefaults both 0 0` turns these off.
+The pit building always follows the pit lane.
+
+## Kinds
+
+Arguments in order, defaults in brackets. *Setback* is metres beyond the barrier.
+
+| Kind | Arguments | What |
+|---|---|---|
+| `grandstand` | rows (8), setback (6), style (1 from 6 rows, else 0), fill (0.93), share of red (0.35), brand (mixed) | style 0 open, 1 roofed, 2 scaffold; 0.82 m a row plus 1.3 m |
+| `crowd` | from (6), to (16), people a m2 (0.5), share of red (0.35) | standing on the ground between two setbacks |
+| `hoarding` | brand (mixed), mount (0), height (1), pool of brands... | mount 0 on the barrier's face, 1 standing behind and above it; `mixed` changes brand every 8 to 16 boards |
+| `fence` | height (4) | posts every 4 m, leaning top, blended wire mesh |
+| `tyrewall` | rows (2), height (1.05), belt (0 white/red, 1 white/blue, 2 black) | takes the barrier's place, outwards from its face |
+| `tecpro` | scheme (0, 1) | plastic blocks, likewise |
+| `marshal` | spacing (250) | awning, marshals, light panel, extinguishers |
+| `gantry`, `bridge` | brand (rr2_r), height | at S0, use `both`; the gantry carries the start lights |
+| `poles` | spacing (45), setback (3), height (9), kind (0 lamps, 1 loudspeakers) | |
+| `screen` | setback (14), degrees turned towards the cars (0) | at S0 |
+| `tvtower` | setback (3.5), height (6), spacing (one only) | scaffold, camera, operator |
+| `timingtower` | setback (6), height (22) | at S0 |
+| `serviceroad` | setback (7), width (4.2) | |
+| `parking` | setback (30), rows (2), fill (0.85) | |
+| `trucks` `tents` `containers` `cones` `flags` | setback (12), spacing | one row |
+| `crane` | setback (6) | telehandler and two marshals, at S0 |
+| `brakeboards` | | 150, 100, 50 before corners under 110 m radius |
+| `paint` | from (1.3), to (2.8), colour (green) | painted ground, metres beyond the tarmac edge |
+| `banking` | setback (60), height (8) | an old banked concrete track on pillars |
+| `paddock` | | lorries and motorhomes behind the garages (pit side) |
+| `building` | height (12), setback (14), depth (16) | |
+| `skyline` | distance (900), height (60), style | |
+| `forest` | density (1), setback, share of park trees (0) | with a setback: mown grass up to it, thinner 50 m behind it |
+| `clearing` | | no trees; later `forest`/`clearing` lines win |
+| `bank`, `concrete` | height (8) / - | raised land; concrete wall instead of armco |
+
+## Keeping clear of the road
+
+All placement goes through one rule, `TrackScene::clearOf(point, margin)`: the nearest stretch of track, whichever it is,
+must have its barrier at least `margin` nearer than the point. So a deep stand cannot land on a neighbouring straight: the
+sections that do not fit are left out, with a message when nothing is left. The only things on the road side are the
+4 to 7 cm of a hoarding or tyre-wall face, painted ground, the beams of gantries and bridges (over 6 m up) and the pit wall's own stands.
+
+`RR_VENUE_STATS=1 rr_viewer2 --track X ...` prints each part's cost and lists anything low found inside a barrier.
+
+## Dressing a new circuit
+
+1. Print the corners (`Track::turns()`) and look at a few frames of the TV and helicopter cameras.
+2. `clearing both 0 LENGTH`, then `forest` lines with a 22 to 45 m setback where the real place has trees.
+3. Fence and hoardings all round: long runs, two to four brands a sector. `mixed 0 0.95 a a b` makes `a` the main one.
+4. Stands on the outside of slow corners and along the main straight; crowd banks and tents in the gaps.
+5. Tyre walls or blocks where cars would hit; marshals, brake boards, screens, poles.
+6. TV cameras sit 2.4 m inside the barrier every 220 m from 60 m, on the outside of the bend. `renderer2.cpp` only
+   knows the track file's bridges, so keep a venue file's bridge 25 m from those spots.
+
+## Cost
+
+Merged per 300 m of track into at most seven meshes. Single people are not drawn beyond 260 m (their rows still are),
+posts beyond 420 m, fence mesh beyond 600 m, and posts are left out of the far shadows. The whole of Monza is about 390 k
+triangles; a TV view pays about 0.2 M, a helicopter view 0.5 M over all passes, for 40 to 80 more draw calls.
