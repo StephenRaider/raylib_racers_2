@@ -31,13 +31,17 @@ public:
     // only for a viewer without a race.
     void setDrsOpen(float open) { drsOpen_ = open < 0 ? 0 : open > 1 ? 1 : open; }
     bool hasDrs() const { return !drs_parts_.empty(); }
-    // The team colour: the body's paint in this colour, parts that are dark in the model's own paint
-    // (floor, diffuser, cockpit housing, shoulder covers) plain black (livery_default.png and livery_mask.png in the model's
-    // folder). Does nothing without them, or when the folder has a livery.png of its own.
+    // The team colour. With paint schemes in the model's folder (livery_design_NN.png and livery_number.png, from
+    // tools/make_liveries.py): scheme number `scheme` in this colour, with a second colour, sponsors, bare carbon low down
+    // and the race number. Without them the whole body in this colour and the parts that are dark in the model's own
+    // paint plain black (livery_default.png and livery_mask.png). Does nothing when the folder has a livery.png of its own.
     // The finish of the bodywork's paint (this car only, even when it shares meshes with another).
     void setFinish(const Finish& f);
-    void setPaint(Color c);
+    void setPaint(Color c, int scheme = 0, int number = 0);
     void clearPaint();   // back to the model's own livery
+    static Color secondColour(Color team);   // what goes with a team colour: white, black, navy or gold
+    // The driver's helmet, overalls and gloves in the team's colours; the number picks the helmet's pattern.
+    void setDriver(Color team, int number);
     // The tyre compound fitted (RR_TIRE_*, update() follows the car's): the lettering on the sidewall is
     // red on the softs, yellow on the mediums, white on the hards, green on intermediates (4) and blue
     // on wets (5), which also have a grooved tread.
@@ -55,6 +59,7 @@ public:
     Vector3 up() const { return Vector3Normalize({body_.m4, body_.m5, body_.m6}); }
     Vector3 left() const { return Vector3Normalize({body_.m0, body_.m1, body_.m2}); }
     float wheelbase() const { return wheelbase_; }
+    Vector3 head() const { return head_; }   // the middle of the driver's helmet, body frame
 
 private:
     struct Part {
@@ -76,7 +81,7 @@ private:
     Matrix drsM_ = MatrixIdentity();
     std::vector<Part> wheel_parts_[2];  // front, rear (left-side wheel)
     // the same for the shadow maps: positions only, everything that moves together in one mesh
-    enum { kBody, kSteer, kDrs, kWheelF, kWheelR, kSolids };
+    enum { kBody, kSteer, kDrs, kWheelF, kWheelR, kSolids };  // (the driver goes with the body)
     std::vector<Mesh> solid_[kSolids], solidCoarse_[kSolids];
     static std::vector<Mesh> solidOf(const std::vector<Part>& parts, bool coarse);
     static void makeCoarse(std::vector<Part>& parts);
@@ -87,8 +92,23 @@ private:
     // team paints: the model's paint and mask, and a texture set per colour made from them
     CarRender* origin_ = this;          // the car that owns the meshes (and these)
     Image paintBase_{}, paintMask_{};
-    std::map<uint32_t, gfx::TextureSet*> paintSets_;
-    gfx::TextureSet* paintSet(Color c);
+    struct Paint { gfx::TextureSet* set = nullptr; int users = 0; };
+    std::map<uint64_t, Paint> paintSets_;   // freed when the last car changes out of them
+    uint64_t paintKey_ = 0;                 // the one this car wears (0: none)
+    std::string dir_;
+    Image design_{}, numberMap_{}, digits_{};  // the scheme used last, where the race numbers go, and their figures
+    int designOf_ = -1;
+    gfx::TextureSet* paintSet(uint64_t key, Color c, int scheme, int number);
+    bool bakeScheme(Image& onto, Color c, int scheme, int number);
+    void dropPaint();
+    // the driver: head and body in one mesh with a small picture of its own per car, the hands on the wheel,
+    // a forearm that follows each hand
+    std::vector<Part> driver_parts_, hand_parts_, arm_parts_[2];
+    Vector3 elbow_[2]{}, wrist_[2]{};
+    Matrix armM_[2]{};
+    Vector3 head_{-0.028f, 0.715f, 0.21f};
+    gfx::TextureSet driverSet_{};
+    void buildDriver(Vector3 lo, Vector3 hi);
     // tyre looks: 0 as modelled (yellow lettering), 1 soft, 2 hard, 3 inter, 4 wet
     int look_ = -1;
     std::string wheelFile_[2];          // the lettered sidewalls are shared by every model with the same wheels
@@ -108,7 +128,8 @@ private:
     float pitch_ = 0, roll_ = 0, heave_ = 0, vp_ = 0, vr_ = 0, vh_ = 0;
     bool first_ = true;
     bool owner_ = true;  // false: the meshes belong to the car this one shares them with
-    int hint_ = 0;
+    int hint_ = -1;          // the track sample nearest the car; -1: not known yet
+    rr::Vec2 lastPos_{};
 
     bool loadPart(const std::string& file, const Finish& paint, int liveryMaterial, std::vector<Part>* out, bool wheel,
                   float wheelRadius, std::string* err, std::vector<Part>* steerOut = nullptr, int steerMaterial = -1);
