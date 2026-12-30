@@ -43,7 +43,12 @@ struct Material {
     float normalStrength = 1.0f;
     float clearcoat = 0.0f;       // a glossy varnish layer on top (car paint)
     float clearcoatRoughness = 0.05f;
-    bool macroVariation = false;  // break up texture tiling over large areas (terrain)
+    // The ground has its own shading (see groundLand, groundTarmac, groundPaint in gfx.cpp and buildRoad, buildTerrain):
+    // 1 land, 2 the track's tarmac, 3 other tarmac, 4 painted lines. Its colours are layerMean (linear);
+    // layerTint is then 1 / the texture's mean, so that the texture only gives the grain.
+    int ground = 0;
+    Vector3 layerMean[3] = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
+    Vector3 landParams = {0, 0, 0.6f};  // land: drier by this much, how much farmland, how long the grass (0..1)
     bool doubleSided = false;
     // A decal (skid marks, rubber, dust): lit like the rest, but alpha blended over what is behind it, with
     // the vertex colour's alpha times the albedo texture's alpha as its opacity, and no depth writes.
@@ -54,11 +59,11 @@ struct Material {
     bool detile = false;          // hide the texture's repetition (large flat surfaces: tarmac)
     float grime = 0.0f;           // 0..1: rubber marks, dust and grit on the surface (kerbs)
     bool vertexTint = false;      // one-layer materials: the vertex colour's rgb multiplies the albedo
-    // Far-off ground: a baked colour map (sRGB, over world x/z) replaces the texture layers
-    // between colorMapRange.x and .y metres from the camera (terrain).
+    // Far-off land: a baked map (over world x/z) of what the vertices say (g bare earth, b gravel as a plain
+    // amount) replaces them between colorMapRange.x and .y metres from the camera.
     unsigned colorMap = 0;
     Vector4 colorMapRect = {0, 0, 1, 1};  // x0, z0 of the map, then 1 / width, 1 / depth (m)
-    Vector2 colorMapRange = {110, 200};
+    Vector2 colorMapRange = {190, 280};
 };
 
 struct Sun {
@@ -169,6 +174,7 @@ private:
     int bloomLevels_ = 0;
     Shader dof_{}, mblur_{}, bloomDownS_{}, bloomUpS_{}, puff_{}, ssao_{}, aoApply_{};
     Texture2D puffTex_{};
+    Texture2D noiseTex_{};  // tiling noise for the ground
     Matrix prevViewProj_{};
     bool havePrev_ = false;
     void makeTarget(Target& t, int w, int h);
@@ -188,7 +194,7 @@ private:
     Matrix view_{}, proj_{};
     struct Locs {
         int mvp, model, normalMat, viewPos, lightVP, sunDir, sunColor, sh, skyYaw, fog, exposure, specMax;
-        int layerScale, tint, layerTint, depthBias, alphaCut, translucency, vertexTint, roughMul, metalMul, normalStrength, clearcoat, ccRough, macro, layers, decal, shadowDeepen;
+        int layerScale, tint, layerTint, depthBias, alphaCut, translucency, vertexTint, roughMul, metalMul, normalStrength, clearcoat, ccRough, ground, layerMean, landParams, noise, layers, decal, shadowDeepen;
         int tex[9], shadow[kCascades], spec, skyMap, blob, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap;
         int carShadow;
     } L_{}, Li_{};  // plain and instanced

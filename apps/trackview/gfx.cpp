@@ -170,13 +170,16 @@ uniform vec3 layerScale;
 uniform vec3 tint;
 uniform vec3 layerTint[3];
 uniform float roughMul, metalMul, normalStrength, clearcoat, ccRough;
-uniform int macroVariation;
 uniform float alphaCut;
 uniform float translucency;
 uniform int vertexTint;
 uniform int alphaToCoverage;
 uniform int decal;
 uniform int detile;
+uniform int ground;           // 1 land, 2 track tarmac, 3 other tarmac, 4 painted lines (0: anything else)
+uniform vec3 layerMean[3];    // the ground's own colours
+uniform vec3 landParams;      // how dry it is, how much farmland, how long the grass
+uniform sampler2D noiseMap;
 uniform float grime;
 uniform float shadowDeepen;
 uniform vec3 viewPos;
@@ -319,62 +322,192 @@ float hash(vec2 p) {
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
 }
-float vnoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
+// Tiling noise (512 x 512, made in init): R and G broad fractal noise, evenly spread over 0..1; B plain value
+// noise, 64 cells a tile; A the distance to a net of cracks. One fetch replaces a dozen arithmetic hashes.
+float vnoise(vec2 p) { return texture(noiseMap, p * (1.0 / 64.0)).b; }
 
 struct Surface { vec3 albedo; vec3 n; vec3 orm; };
-bool farAway = false;
 
-// near: albedo, normal and ORM (twice with macro variation); far (detail false) the
-// normal map is too small to see and is skipped, and only the albedo gets the second sample.
+// one texture layer; the normal map only where it is large enough to see
 void sampleLayer(sampler2D a, sampler2D nm, sampler2D o, float scale, vec3 lt, float w, bool detail, inout Surface s) {
     if (w <= 0.001) return;
     vec2 uv = fragUV / scale;
-    if (farAway) {
-        // hundreds of metres off: one blurred albedo fetch, roughness from its mip average
-        s.albedo += pow(textureLod(a, uv * 0.31 + 0.37, 6.0).rgb, vec3(2.2)) * lt * w;
-        s.n += vec3(0.0, 0.0, 1.0) * w;
-        s.orm += textureLod(o, uv, 8.0).rgb * w;
-        return;
+    vec3 al = texture(a, uv).rgb;
+    if (detile != 0) al *= 0.84 + 0.26 * texture(noiseMap, fragPos.xz * 0.0045).r;
+    s.albedo += pow(al, vec3(2.2)) * lt * w;
+    s.n += (detail ? texture(nm, uv).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0)) * w;
+    s.orm += texture(o, uv).rgb * w;
+}
+
+// ---- the ground. Its textures only give the grain, divided by their mean colour (layerTint); the colour itself
+// is layerMean, varied here. Far off the grain is not fetched at all.
+vec3 grain(sampler2D t, vec2 uv, vec3 norm, float amount) {
+    vec3 c = texture(t, uv).rgb;
+    return mix(vec3(1.0), c * c * norm, amount);
+}
+// a stripe of half-width w metres at distance d, faded out as it gets thinner than a pixel (px metres)
+float stripe(float d, float w, float px) {
+    return clamp((w - abs(d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / px);
+}
+
+// The land. fragUV: metres beyond the tarmac's edge, metres beyond the barrier. fragColor: r wear where cars run
+// wide, g bare earth, b gravel as a distance to its border (0.5 on it, 8 m the full range).
+void groundLand(float dist, inout Surface s) {
+    vec2 p = fragPos.xz;
+    float edge = fragUV.x, beyond = fragUV.y;
+    float px = clamp(fwidth(edge), 1e-3, 50.0);
+    vec4 a = texture(noiseMap, p * 0.00239), b = texture(noiseMap, p.yx * 0.0189 + 0.3);
+    vec2 pw = fwidth(p);
+    b = mix(b, vec4(0.5), 0.8 * smoothstep(0.2, 1.0, max(pw.x, pw.y)));  // (from high up its 53 m tile would show)
+    float wear = fragColor.r, earth = fragColor.g;
+    float sd = (fragColor.b - 0.5) * 8.0 + (b.g - 0.5) * 0.4 + (b.b - 0.5) * 0.25;
+    float e = max(0.05, 0.7 * px);
+    float gravel = smoothstep(-e, e, sd);
+    float cmix = useColorMap != 0 ? smoothstep(colorMapRange.x, colorMapRange.y, dist) : 0.0;
+    if (cmix > 0.0) {
+        // the distant mesh is too coarse for these: a baked map of them takes over
+        vec3 c = texture(colorMap, (p - colorMapRect.xy) * colorMapRect.zw).rgb;
+        wear *= 1.0 - cmix;
+        earth = mix(earth, c.g, cmix);
+        gravel = mix(gravel, c.b, cmix);
     }
-    vec3 al, or, nn;
-    if (detile != 0) {
-        // No visible tiling (after Inigo Quilez's "texture repetition"): a noise picks one
-        // of eight random offsets per patch, blended across the patch borders.
-        float k = vnoise(uv * 0.45) * 8.0;
-        float ia = floor(k), f = fract(k);
-        vec2 oa = sin(vec2(3.0, 7.0) * ia), ob = sin(vec2(3.0, 7.0) * (ia + 1.0));
-        vec2 dx = dFdx(uv), dy = dFdy(uv);
-        vec3 a0 = textureGrad(a, uv + oa, dx, dy).rgb, a1 = textureGrad(a, uv + ob, dx, dy).rgb;
-        float b = smoothstep(0.2, 0.8, f - 0.1 * dot(a0 - a1, vec3(1.0)));
-        al = mix(a0, a1, b);
-        or = mix(textureGrad(o, uv + oa, dx, dy).rgb, textureGrad(o, uv + ob, dx, dy).rgb, b);
-        nn = detail ? mix(textureGrad(nm, uv + oa, dx, dy).rgb, textureGrad(nm, uv + ob, dx, dy).rgb, b) : vec3(0.5, 0.5, 1.0);
-        // and broad patches of older, paler and fresher, darker tarmac
-        al *= 0.86 + 0.24 * vnoise(fragPos.xz * 0.035) + 0.08 * vnoise(fragPos.xz * 0.3);
-        // and a roughness that drifts too: glossier where rubber and age have polished it, duller
-        // where it is fresh or dusty (kept to a few percent either way: this is a hint, not a texture)
-        or.g = clamp(or.g * (1.05 + 0.20 * (vnoise(fragPos.xz * 0.06) - 0.5) + 0.12 * (vnoise(fragPos.xz * 0.9) - 0.5)), 0.0, 1.0);
-    } else {
-        al = texture(a, uv).rgb;
-        or = texture(o, uv).rgb;
-        nn = detail ? texture(nm, uv).rgb : vec3(0.5, 0.5, 1.0);
+
+    // grass: green, with drier and clover patches; mown in bands along the track, long and dull behind the barrier
+    float wild = smoothstep(-0.4, 2.5, beyond + (b.b - 0.5) * 3.0);
+    float dry = smoothstep(0.5, 0.95, a.r * 0.6 + b.g * 0.4 + landParams.x);
+    vec3 g = mix(layerMean[0], vec3(0.142, 0.118, 0.050), 0.75 * dry);
+    g *= mix(vec3(1.0), vec3(0.76, 0.86, 0.80), smoothstep(0.6, 0.9, b.r) * (1.0 - dry));
+    g = mix(g, vec3(0.094, 0.098, 0.036) * (0.75 + 0.5 * b.g), wild * landParams.z);
+    float band = smoothstep(0.4, 0.6, abs(fract(edge * 0.19) - 0.5) * 2.0) - 0.5;
+    g *= 1.0 + 0.30 * band * (1.0 - wild) * (1.0 - smoothstep(0.5, 2.0, px));
+    g *= (0.86 + 0.28 * a.g) * (1.0 + (0.14 + 0.18 * wild) * (b.b - 0.5));
+    if (landParams.y > 0.0 && beyond > 45.0) {
+        // farmland: fields of their own colour with dark hedges between them
+        vec2 q = mat2(0.93, 0.37, -0.37, 0.93) * p / vec2(210.0, 140.0)
+               + (textureLod(noiseMap, p * 0.0011, 5.0).rg - 0.5) * 0.9;
+        vec2 cell = floor(q), f = 0.5 - abs(fract(q) - 0.5);
+        float h = hash(cell), k = landParams.y * smoothstep(45.0, 80.0, beyond);
+        vec3 crop = h < 0.35 ? g : h < 0.55 ? vec3(0.185, 0.150, 0.070) : h < 0.78 ? vec3(0.050, 0.082, 0.028) : vec3(0.125, 0.125, 0.052);
+        g = mix(g, crop * (0.85 + 0.3 * b.r), k * 0.8);
+        g = mix(g, vec3(0.030, 0.042, 0.018), k * (1.0 - smoothstep(1.5, 3.5, min(f.x * 210.0, f.y * 140.0) + b.b)));
     }
-    if (macroVariation != 0) {
-        // a second, rotated sample at a larger scale hides the tiling
-        vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * uv * 0.31 + 0.37;
-        al = mix(al, texture(a, uv2).rgb, 0.45);
-        if (detail) {
-            nn = mix(nn, texture(nm, uv2).rgb, 0.45);
-            or = mix(or, texture(o, uv2).rgb, 0.45);
+
+    // earth: worn along the tarmac, in ruts where cars run wide, and the dark floor of the woods
+    float bare = smoothstep(0.3, 0.7, earth + ((b.b - 0.5) * 0.5 + (b.g - 0.5) * 0.5) * smoothstep(0.0, 0.3, earth));
+    if (edge < 6.0) {
+        float wob = edge + (b.r - 0.5) * 0.7;
+        float rut = max(stripe(wob - 1.9, 0.2, max(px, 0.12)), stripe(wob - 3.6, 0.2, max(px, 0.12)));
+        bare = max(bare, wear * max(0.75 * rut, 0.8 * (1.0 - smoothstep(1.4, 4.2, edge + (b.g - 0.5) * 2.4))));
+        bare = max(bare, 0.6 * (1.0 - smoothstep(0.2, 1.5, edge + (b.g - 0.5) * 1.3)));
+    }
+    vec3 d = mix(layerMean[1], vec3(0.066, 0.052, 0.034), smoothstep(3.0, 14.0, beyond) * smoothstep(0.45, 0.85, earth)) * (0.8 + 0.4 * b.r);
+
+    // gravel: raked along the track, dirtier at its border
+    float along = edge + (b.r - 0.5) * 1.2;
+    float rake = sin(along * 12.6) * (1.0 - smoothstep(0.06, 0.2, px)) * 0.10
+               + (abs(fract(along * 0.4) - 0.5) - 0.25) * 0.22 * (1.0 - smoothstep(0.6, 2.0, px));
+    vec3 v = layerMean[2] * (0.88 + 0.24 * b.g) * (1.0 + rake) * mix(0.72, 1.0, smoothstep(0.0, 1.2, sd + 4.0 * cmix));
+
+    float wg = (1.0 - bare) * (1.0 - gravel), wd = bare * (1.0 - gravel);
+    s.n = vec3(0.0, 0.0, 1.0);
+    if (dist < 130.0) {
+        float k = 1.0 - smoothstep(70.0, 130.0, dist);
+        bool near = dist < 40.0;
+        float kn = 1.0 - smoothstep(20.0, 40.0, dist);
+        vec2 u0 = p / (layerScale.x * (beyond > 0.7 ? 1.7 : 1.0)), u1 = p / layerScale.y, u2 = p / layerScale.z;
+        if (wg > 0.01) {
+            g *= grain(albedo0, u0, layerTint[0], k * (1.0 - 0.6 * smoothstep(8.0, 60.0, dist)));
+            if (near) s.n.xy += (texture(normal0, u0).xy * 2.0 - 1.0) * wg * kn;
+        }
+        if (wd > 0.01) {
+            d *= grain(albedo1, u1, layerTint[1], k);
+            if (near) s.n.xy += (texture(normal1, u1).xy * 2.0 - 1.0) * wd * kn;
+        }
+        if (gravel > 0.01) {
+            v *= grain(albedo2, u2, layerTint[2], k);
+            if (near) s.n.xy += (texture(normal2, u2).xy * 2.0 - 1.0) * gravel * kn;
         }
     }
-    s.albedo += pow(al, vec3(2.2)) * lt * w;
-    s.n += (nn * 2.0 - 1.0) * w;
-    s.orm += or * w;
+    s.albedo = g * wg + d * wd + v * gravel;
+    s.orm = vec3(1.0, 0.95, 0.0);
+}
+)"
+R"(
+// Tarmac. fragUV: metres across, metres along the lap. On the track (ground 2) fragColor.rgb: where the racing
+// line runs (0.5 in the middle, 20 m the full range), how much rubber lies on it, and how hard cars brake there.
+void groundTarmac(float dist, inout Surface s) {
+    vec2 uv = fragUV, p = fragPos.xz;
+    float px = max(fwidth(uv.x), 1e-3), py = max(fwidth(uv.y), 1e-3);
+    vec4 b = texture(noiseMap, p * 0.0151);
+    vec3 c = layerMean[0] * (0.89 + 0.22 * b.r);
+    float rough = 0.92;
+    bool track = ground == 2;
+
+    // laid in lanes, resurfaced in lengths: each its own grey, with a seam between
+    float laneW = track ? 3.9 : 4.6;
+    vec2 q = vec2(uv.x / laneW + 0.5, uv.y / 173.0);
+    q.y += 0.31 * hash(vec2(floor(q.x), 7.0)) * float(!track);
+    vec2 cell = floor(q);
+    c *= 0.94 + 0.08 * hash(cell) + 0.09 * hash(vec2(cell.y, 3.0));
+    float seamX = (fract(q.x + 0.5) - 0.5) * laneW, seamY = (fract(q.y + 0.5) - 0.5) * 173.0;
+    float seams = max(stripe(seamX + 0.06 * (b.b - 0.5), 0.014, px), stripe(seamY, 0.035, py));
+    c *= 1.0 - 0.34 * seams;
+
+    if (track) {
+        // the racing line: a dark band where the cars run, two wheel tracks in it, streaked along the road
+        float x = uv.x - (fragColor.r - 0.5) * 20.0;
+        vec4 r = texture(noiseMap, vec2(x * 0.105, uv.y * 0.0023));
+        float ax = abs(x) - 0.78;
+        float core = exp(-x * x * 0.17), wheels = exp(-ax * ax * 5.0);
+        float rub = fragColor.g * (0.72 * core + 0.28 * wheels) * (0.62 + 0.76 * r.r);
+        c *= 1.0 - 0.60 * clamp(rub, 0.0, 1.0);
+        // skid marks into the corners: thin, long, some darker than others
+        float skid = smoothstep(0.60, 0.74, r.b) * smoothstep(0.25, 0.75, r.g) * exp(-x * x * 0.05);
+        c *= 1.0 - 0.55 * fragColor.b * skid * (1.0 - smoothstep(0.25, 1.2, px));
+        // off the line: dust and marbles, paler and browner towards the edges
+        float dust = smoothstep(2.2, 6.5, abs(x)) * (0.45 + 0.55 * b.g);
+        c = mix(c, vec3(0.185, 0.168, 0.142), 0.34 * dust);
+        rough -= 0.10 * clamp(rub, 0.0, 1.0);
+    } else {
+        // run-off and pit lane: a few old arcs of rubber
+        vec4 r = texture(noiseMap, p.yx * 0.0067);
+        float arc = 1.0 - smoothstep(0.006, 0.02, abs(r.r - 0.55));
+        c *= 1.0 - 0.28 * arc * smoothstep(0.5, 0.8, r.g) * (1.0 - smoothstep(0.1, 0.5, px));
+    }
+
+    if (dist < 110.0) {
+        float k = 1.0 - smoothstep(55.0, 110.0, dist);
+        // sealed cracks in the older lengths, and rectangular repairs
+        vec4 w = texture(noiseMap, p * 0.031);
+        float crack = (1.0 - smoothstep(0.02, 0.09, w.a)) * smoothstep(0.80, 0.88, b.g);
+        c *= 1.0 - 0.45 * crack * k;
+        vec2 pc = vec2(uv.x / 2.6 + 0.2, uv.y / 11.0), pi = floor(pc), pf = (fract(pc) - 0.5) * vec2(2.6, 11.0);
+        float h = hash(pi + 31.0);
+        if (h > 0.965) {
+            vec2 half_ = vec2(0.55 + 0.6 * hash(pi + 5.0), 0.8 + 3.6 * hash(pi + 9.0));
+            vec2 o = abs(pf) - half_;
+            float inside = max(o.x, o.y);
+            c *= 1.0 - k * (0.20 * (1.0 - smoothstep(-0.02, 0.02, inside)) + 0.3 * stripe(inside, 0.02, max(px, 0.01)));
+        }
+        vec2 u = uv / layerScale.x;
+        c *= grain(albedo0, u, layerTint[0], 0.45 * k);
+        if (dist < 30.0) s.n.xy = (texture(normal0, u).xy * 2.0 - 1.0) * (1.0 - smoothstep(10.0, 30.0, dist));
+    }
+    s.albedo = c;
+    s.n.z = 1.0;
+    s.orm = vec3(1.0, rough, 0.0);
+}
+
+// White lines: thermoplastic gone grey, worn through where wheels cross it.
+void groundPaint(float dist, inout Surface s) {
+    vec4 b = texture(noiseMap, fragPos.xz * 0.043);
+    vec4 r = texture(noiseMap, vec2(fragUV.x * 0.21, fragUV.y * 0.011));
+    vec3 c = layerMean[0] * (0.74 + 0.30 * b.r);
+    c = mix(c, vec3(0.15, 0.147, 0.14), 0.65 * smoothstep(0.66, 0.92, b.b * 0.5 + r.r * 0.5));
+    if (dist < 60.0) c *= grain(albedo0, fragUV / layerScale.x, layerTint[0], 0.6 * (1.0 - smoothstep(30.0, 60.0, dist)));
+    s.albedo = c;
+    s.n = vec3(0.0, 0.0, 1.0);
+    s.orm = vec3(1.0, 0.82, 0.0);
 }
 
 void main() {
@@ -396,25 +529,16 @@ void main() {
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0));
     float camDist = length(viewPos - fragPos);
     bool detail = camDist < 90.0;
-    // far off, a baked colour map stands in for the texture layers (and their aliasing)
-    float cmix = useColorMap != 0 ? smoothstep(colorMapRange.x, colorMapRange.y, camDist) : 0.0;
-    if (cmix < 1.0) {
+    if (ground == 1) groundLand(camDist, s);
+    else if (ground == 4) groundPaint(camDist, s);
+    else if (ground != 0) groundTarmac(camDist, s);
+    else {
         sampleLayer(albedo0, normal0, orm0, layerScale.x, layerTint[0], wts.r, detail, s);
         if (layers > 1) sampleLayer(albedo1, normal1, orm1, layerScale.y, layerTint[1], wts.g, detail, s);
         if (layers > 2) sampleLayer(albedo2, normal2, orm2, layerScale.z, layerTint[2], wts.b, detail, s);
     }
-    if (cmix > 0.0) {
-        vec3 c = pow(texture(colorMap, (fragPos.xz - colorMapRect.xy) * colorMapRect.zw).rgb, vec3(2.2));
-        s.albedo = mix(s.albedo, c, cmix);
-        s.n = mix(s.n, vec3(0.0, 0.0, 1.0), cmix);
-        s.orm = mix(s.orm, vec3(1.0, 0.95, 0.0), cmix);
-    }
     vec3 albedo = s.albedo * tint;
     if (vertexTint != 0) albedo *= fragColor.rgb;
-    if (macroVariation != 0) {
-        float m = vnoise(fragPos.xz * 0.025) * 0.6 + vnoise(fragPos.xz * 0.11) * 0.4;
-        albedo *= 0.82 + 0.36 * m;
-    }
     float grimeDust = 0.0;
     if (grime > 0.0) {
         // kerbs: dust and brake dirt over everything, black rubber marks where cars have run over them,
@@ -951,6 +1075,67 @@ Texture2D loadTex(const std::string& path) {
     return t;
 }
 
+// The tiling noise of the ground shader (see vnoise there): 512 x 512, RGBA.
+Texture2D makeNoiseTexture() {
+    const int N = 512;
+    auto hash = [](int x, int y, int seed) {
+        unsigned h = (unsigned)x * 374761393u + (unsigned)y * 668265263u + (unsigned)seed * 2246822519u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return ((h ^ (h >> 16)) & 0xffffff) / 16777215.0f;
+    };
+    // value noise with `cells` cells a tile
+    auto noise = [&](float u, float v, int cells, int seed) {
+        const float x = u * cells, y = v * cells;
+        const int xi = (int)std::floor(x), yi = (int)std::floor(y);
+        float fx = x - xi, fy = y - yi;
+        fx = fx * fx * (3 - 2 * fx);
+        fy = fy * fy * (3 - 2 * fy);
+        auto H = [&](int i, int j) { return hash(((i % cells) + cells) % cells, ((j % cells) + cells) % cells, seed); };
+        const float a = H(xi, yi) + (H(xi + 1, yi) - H(xi, yi)) * fx, b = H(xi, yi + 1) + (H(xi + 1, yi + 1) - H(xi, yi + 1)) * fx;
+        return a + (b - a) * fy;
+    };
+    auto fractal = [&](float u, float v, int seed) {
+        float sum = 0, amp = 0.5f;
+        for (int c = 6; c <= 192; c *= 2, amp *= 0.55f) sum += amp * noise(u, v, c, seed + c);
+        return sum;
+    };
+    std::vector<unsigned char> px((size_t)N * N * 4);
+    std::vector<float> f((size_t)N * N);
+    std::vector<int> order((size_t)N * N);
+    for (int ch = 0; ch < 2; ++ch) {
+        for (int y = 0; y < N; ++y)
+            for (int x = 0; x < N; ++x) f[(size_t)y * N + x] = fractal((x + 0.5f) / N, (y + 0.5f) / N, 11 + 100 * ch);
+        for (size_t i = 0; i < order.size(); ++i) order[i] = (int)i;
+        std::sort(order.begin(), order.end(), [&](int a, int b) { return f[a] < f[b]; });
+        for (size_t i = 0; i < order.size(); ++i) px[(size_t)order[i] * 4 + ch] = (unsigned char)(i * 255 / (order.size() - 1));
+    }
+    const int K = 11;  // cracks: the borders of a jittered cell pattern, bent by noise
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            const float u = (x + 0.5f) / N, v = (y + 0.5f) / N;
+            px[((size_t)y * N + x) * 4 + 2] = (unsigned char)(noise(u, v, 64, 5) * 255);
+            const float cx = u * K + 0.9f * (noise(u, v, 24, 21) + 0.25f * noise(u, v, 64, 23) - 0.62f);
+            const float cy = v * K + 0.9f * (noise(u, v, 24, 22) + 0.25f * noise(u, v, 64, 24) - 0.62f);
+            float d1 = 1e9f, d2 = 1e9f;
+            const int xi = (int)std::floor(cx), yi = (int)std::floor(cy);
+            for (int j = yi - 1; j <= yi + 1; ++j)
+                for (int i = xi - 1; i <= xi + 1; ++i) {
+                    const int wi = ((i % K) + K) % K, wj = ((j % K) + K) % K;
+                    const float dx = i + hash(wi, wj, 31) - cx, dy = j + hash(wi, wj, 32) - cy;
+                    const float d = std::sqrt(dx * dx + dy * dy);
+                    if (d < d1) { d2 = d1; d1 = d; }
+                    else if (d < d2) d2 = d;
+                }
+            px[((size_t)y * N + x) * 4 + 3] = (unsigned char)(std::min((d2 - d1) * 3.0f, 1.0f) * 255);
+        }
+    Image img{px.data(), N, N, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    Texture2D t = LoadTextureFromImage(img);
+    GenTextureMipmaps(&t);
+    SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_4X);
+    SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
+    return t;
+}
+
 Vector3 vec3Of(const mjson::Value& v, Vector3 def) {
     if (v.type != mjson::Value::Array || v.size() < 3) return def;
     return {(float)v[0].num(), (float)v[1].num(), (float)v[2].num()};
@@ -1090,11 +1275,12 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     l.layerScale = U("layerScale"); l.tint = U("tint"); l.layerTint = U("layerTint"); l.roughMul = U("roughMul"); l.metalMul = U("metalMul");
     l.normalStrength = U("normalStrength"); l.clearcoat = U("clearcoat"); l.ccRough = U("ccRough");
     l.grime = U("grime"); l.shadowDeepen = U("shadowDeepen");
-    l.macro = U("macroVariation"); l.layers = U("layers"); l.decal = U("decal"); l.depthBias = U("depthBias");
+    l.layers = U("layers"); l.decal = U("decal"); l.depthBias = U("depthBias");
     l.alphaCut = U("alphaCut"); l.translucency = U("translucency"); l.vertexTint = U("vertexTint");
     l.a2c = U("alphaToCoverage");
     l.fogColor = U("fogColor");
     l.detile = U("detile");
+    l.ground = U("ground"); l.layerMean = U("layerMean"); l.landParams = U("landParams"); l.noise = U("noiseMap");
     l.colorMap = U("colorMap"); l.colorMapRect = U("colorMapRect"); l.colorMapRange = U("colorMapRange");
     l.useColorMap = U("useColorMap");
     const char* texNames[9] = {"albedo0", "normal0", "orm0", "albedo1", "normal1", "orm1", "albedo2", "normal2", "orm2"};
@@ -1107,7 +1293,7 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     l.skyMap = U("skyMap");
     l.blob = U("blob[0]");
     l.blobCount = U("blobCount");
-    // the sampler slots never change: three layers (0-8), shadows (9-11), sky (12, 13), colour map (14)
+    // the sampler slots never change: three layers (0-8), shadows (9-11), sky (12, 13), colour map (14), noise (15)
     rlEnableShader(s.id);
     int slot = 0;
     auto S = [&](int loc) { rlSetUniform(loc, &slot, RL_SHADER_UNIFORM_INT, 1); ++slot; };
@@ -1116,6 +1302,7 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     S(l.spec);
     S(l.skyMap);
     S(l.colorMap);
+    S(l.noise);
     rlDisableShader();
 }
 
@@ -1168,6 +1355,7 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
         rlDisableTexture();
     }
 
+    noiseTex_ = makeNoiseTexture();
     cube_ = GenMeshCube(2, 2, 2);
     {   // a soft puff of smoke: a round fall-off broken up by a little low-frequency noise
         const int n = 96;
@@ -1308,6 +1496,7 @@ void Renderer::shutdown() {
         if (t->id) UnloadTexture(*t), t->id = 0;
     for (Shader* s : {&pbr_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_})
         if (s->id) UnloadShader(*s), s->id = 0;
+    if (noiseTex_.id) UnloadTexture(noiseTex_), noiseTex_ = Texture2D{};
     if (puffTex_.id) UnloadTexture(puffTex_), puffTex_ = Texture2D{};
     if (cube_.vertexCount) UnloadMesh(cube_), cube_ = Mesh{};
 }
@@ -1490,6 +1679,8 @@ void Renderer::frameUniforms(const Locs& L) {
         rlActiveTextureSlot(9 + i);
         rlEnableTexture(shared[i]);
     }
+    rlActiveTextureSlot(15);
+    rlEnableTexture(noiseTex_.id);
     rlActiveTextureSlot(0);
 }
 
@@ -1530,7 +1721,11 @@ void Renderer::bindMaterial(const Material& mat, bool instanced, Matrix model, M
         rlSetUniform(L.grime, &mat.grime, RL_SHADER_UNIFORM_FLOAT, 1);
         flag(L.decal, mat.decal);
         flag(L.vertexTint, mat.vertexTint);
-        flag(L.macro, mat.macroVariation);
+        rlSetUniform(L.ground, &mat.ground, RL_SHADER_UNIFORM_INT, 1);
+        if (mat.ground) {
+            rlSetUniform(L.layerMean, mat.layerMean, RL_SHADER_UNIFORM_VEC3, 3);
+            rlSetUniform(L.landParams, &mat.landParams, RL_SHADER_UNIFORM_VEC3, 1);
+        }
         flag(L.detile, mat.detile);
         flag(L.useColorMap, mat.colorMap != 0);
         flag(L.a2c, mat.alphaCut > 0 && msFbo_);
@@ -1947,6 +2142,7 @@ void computeTangents(std::vector<Vertex>& v, const std::vector<unsigned short>& 
         }
     }
     for (size_t i = 0; i < v.size(); ++i) {
+        if (v[i].t.w != 0) continue;  // the caller gave it one
         Vector3 n = v[i].n;
         Vector3 t = Vector3Subtract(tan[i], Vector3Scale(n, Vector3DotProduct(n, tan[i])));
         if (Vector3Length(t) < 1e-8f) {

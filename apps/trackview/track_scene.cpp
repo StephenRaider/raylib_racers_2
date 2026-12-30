@@ -195,8 +195,8 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
     tr_ = &track;
     const std::string m = assetsDir + "/materials/";
     struct { gfx::TextureSet* set; const char* name; } sets[] = {
-        {&asphalt_, "asphalt"}, {&asphaltWorn_, "asphalt_worn"}, {&concrete_, "concrete"}, {&grass_, "grass"},
-        {&gravel_, "gravel"}, {&dirt_, "dirt"}, {&metal_, "metal"}, {&rubber_, "rubber"}};
+        {&tarmac_, "tarmac"}, {&asphaltWorn_, "asphalt_worn"}, {&concrete_, "concrete"}, {&turf_, "turf"},
+        {&gravel_, "gravel_trap"}, {&earth_, "earth"}, {&metal_, "metal"}, {&rubber_, "rubber"}};
     for (auto& s : sets)
         if (!gfx::loadTextureSet(m + s.name, s.set, err)) return false;
 
@@ -260,6 +260,7 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
     }
     seed_ = seed;
     loadVenue(assetsDir);
+    findGroove();
     buildTerrain(seed);
     buildRoad(seed);
     buildTrees(assetsDir, seed);
@@ -306,7 +307,7 @@ void TrackScene::unload() {
     treeTiles_.clear();
     for (Texture2D* t : {&colorNear_, &colorFar_})
         if (t->id) UnloadTexture(*t), t->id = 0;
-    for (gfx::TextureSet* s : {&asphalt_, &asphaltWorn_, &concrete_, &grass_, &gravel_, &dirt_, &metal_, &rubber_, &foliage_, &skyline_, &venueAtlas_, &venueFence_})
+    for (gfx::TextureSet* s : {&tarmac_, &asphaltWorn_, &concrete_, &turf_, &gravel_, &earth_, &metal_, &rubber_, &foliage_, &skyline_, &venueAtlas_, &venueFence_})
         gfx::unloadTextureSet(*s);  // foliage_ owns the tree atlas
     treeAtlas_ = Texture2D{};
 }
@@ -318,6 +319,118 @@ static float edgeProfile(float z, float bank, float hw, float lat) {
     float h = z + l * std::tan(bank);
     if (std::fabs(lat) > hw) h -= (std::fabs(lat) - hw) * 0.025f;
     return h;
+}
+
+namespace {
+// 1 / the mean colour of a ground texture (squared, the shader's cheap linear): its grain without its colour.
+Vector3 perMean(const gfx::TextureSet& s) {
+    Image img = LoadImageFromTexture(s.albedo);
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    double acc[3] = {0, 0, 0};
+    const unsigned char* px = (const unsigned char*)img.data;
+    const int n = img.width * img.height;
+    int samples = 0;
+    for (int k = 0; k < n; k += 7, ++samples)
+        for (int c = 0; c < 3; ++c) acc[c] += px[k * 4 + c] / 255.0 * (px[k * 4 + c] / 255.0);
+    UnloadImage(img);
+    auto inv = [&](int c) { return (float)(samples / std::max(acc[c], 1e-3)); };
+    return {inv(0), inv(1), inv(2)};
+}
+
+gfx::Material groundMaterial(int kind, const gfx::TextureSet& set, float scale, Vector3 colour) {
+    gfx::Material m;
+    m.ground = kind;
+    m.layer[0] = &set;
+    m.scale[0] = scale;
+    m.layerTint[0] = perMean(set);
+    m.layerMean[0] = colour;
+    return m;
+}
+}  // namespace
+
+void TrackScene::findGroove() {
+    const rr::Track& tr = *tr_;
+    const int n = tr.size();
+    const float L = tr.length();
+    groove_.assign(n, Groove{});
+    // The path that bends least: offsets from the centreline, relaxed on ever finer steps so that long corners
+    // straighten as fast as short ones.
+    std::vector<float> off;
+    std::vector<Vec2> c, nn;
+    std::vector<float> lim;
+    float step = 0;
+    for (float want : {32.0f, 16.0f, 8.0f, 4.0f}) {
+        const int m = std::max(16, (int)std::lround(L / want));
+        step = L / m;
+        std::vector<float> o(m, 0.0f);
+        c.resize(m); nn.resize(m); lim.resize(m);
+        for (int i = 0; i < m; ++i) {
+            const auto& a = tr.at(tr.indexAt(i * step));
+            c[i] = a.p; nn[i] = a.n;
+            lim[i] = std::max(0.5f, a.halfWidth - 1.35f);
+            if (!off.empty()) {
+                const float f = (float)i * off.size() / m;
+                const int k = (int)f;
+                o[i] = off[k % off.size()] + (off[(k + 1) % off.size()] - off[k % off.size()]) * (f - k);
+            }
+        }
+        auto P = [&](int i) { i = (i % m + m) % m; return c[i] + nn[i] * o[i]; };
+        for (int it = 0; it < 500; ++it)
+            for (int i = 0; i < m; ++i) {
+                const Vec2 r = P(i) * 6.0f - (P(i - 1) + P(i + 1)) * 4.0f + P(i - 2) + P(i + 2);
+                o[i] = std::clamp(o[i] - 1.4f * rr::dot(r, nn[i]) / 6.0f, -lim[i], lim[i]);
+            }
+        off = o;
+    }
+    // how fast it can be driven: corner speed, then braking back from it and pulling away after it
+    const int m = (int)off.size();
+    auto P = [&](int i) { i = (i % m + m) % m; return c[i] + nn[i] * off[i]; };
+    std::vector<float> k(m), v(m), top(m);
+    for (int i = 0; i < m; ++i) {
+        const Vec2 a = P(i + 2) - P(i), b = P(i) - P(i - 2);
+        k[i] = (b.x * a.y - b.y * a.x) / std::max(rr::length(a) * rr::length(b) * 2.0f * step, 1e-3f);
+    }
+    for (int i = 0; i < m; ++i) {
+        const float ks = (k[(i + m - 1) % m] + k[i] * 2 + k[(i + 1) % m]) * 0.25f;
+        v[i] = std::min(90.0f, std::sqrt(32.0f / std::max(std::fabs(ks), 1e-4f)));
+    }
+    for (int i = 2 * m - 1; i >= 0; --i)
+        v[i % m] = std::min(v[i % m], std::sqrt(v[(i + 1) % m] * v[(i + 1) % m] + 2 * 36.0f * step));
+    top = v;
+    for (int i = 0; i < 2 * m; ++i)
+        v[(i + 1) % m] = std::min(v[(i + 1) % m], std::sqrt(v[i % m] * v[i % m] + 2 * 9.0f * step));
+    std::vector<Groove> g(m);
+    for (int i = 0; i < m; ++i) {
+        const float acc = (v[(i + 1) % m] * v[(i + 1) % m] - v[(i + m - 1) % m] * v[(i + m - 1) % m]) / (4 * step);
+        const float bend = std::clamp(std::fabs(k[i]) * 45.0f, 0.0f, 1.0f);
+        g[i].lat = off[i];
+        g[i].brake = smoothstepf(6.0f, 22.0f, -acc);
+        g[i].rubber = std::clamp(0.42f + 0.35f * bend + 0.4f * g[i].brake + 0.2f * smoothstepf(3.0f, 8.0f, acc), 0.0f, 1.0f);
+        // running wide: hard up against the outside with the power on, and cutting the inside of a tight bend
+        const float room = lim[i] - std::fabs(off[i]);
+        if (room < 0.4f && acc > 1.0f && off[i] * k[i] < 0) g[i].wide[off[i] > 0 ? 0 : 1] = 1.0f;
+        if (room < 0.4f && std::fabs(k[i]) > 0.012f && off[i] * k[i] > 0) g[i].wide[off[i] > 0 ? 0 : 1] = 0.55f;
+    }
+    auto smooth = [&](auto get, int passes) {
+        std::vector<float> a(m), b(m);
+        for (int i = 0; i < m; ++i) a[i] = get(g[i]);
+        for (int p = 0; p < passes; ++p) {
+            for (int i = 0; i < m; ++i) b[i] = 0.25f * a[(i + m - 1) % m] + 0.5f * a[i] + 0.25f * a[(i + 1) % m];
+            a.swap(b);
+        }
+        for (int i = 0; i < m; ++i) get(g[i]) = a[i];
+    };
+    smooth([](Groove& q) -> float& { return q.rubber; }, 12);
+    smooth([](Groove& q) -> float& { return q.brake; }, 6);
+    smooth([](Groove& q) -> float& { return q.wide[0]; }, 6);
+    smooth([](Groove& q) -> float& { return q.wide[1]; }, 6);
+    for (int i = 0; i < n; ++i) {
+        const float f = tr.at(i).s / step;
+        const Groove &a = g[(int)f % m], &b = g[((int)f + 1) % m];
+        const float t = f - std::floor(f);
+        auto mix = [&](float x, float y) { return x + (y - x) * t; };
+        groove_[i] = {mix(a.lat, b.lat), mix(a.rubber, b.rubber), mix(a.brake, b.brake), {mix(a.wide[0], b.wide[0]), mix(a.wide[1], b.wide[1])}};
+    }
 }
 
 void TrackScene::buildRoad(unsigned seed) {
@@ -351,7 +464,12 @@ void TrackScene::buildRoad(unsigned seed) {
             std::vector<Vertex> ring;
             for (float f : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) {
                 float lat = f * a.halfWidth;
-                ring.push_back(vert(P(i, lat, 0), nn, {-lat, sAt(i)}));
+                Vertex v = vert(P(i, lat, 0), nn, {-lat, sAt(i)});
+                const Groove& g = groove_[tr.wrap(i)];  // for the shader (groundTarmac)
+                v.c[0] = (unsigned char)(std::clamp(0.5f - g.lat / 20.0f, 0.0f, 1.0f) * 255 + 0.5f);
+                v.c[1] = (unsigned char)(g.rubber * 255);
+                v.c[2] = (unsigned char)(g.brake * 255);
+                ring.push_back(v);
             }
             st.ring(ring);
         }
@@ -369,7 +487,8 @@ void TrackScene::buildRoad(unsigned seed) {
             line.ring(r);
             float e = side * a.halfWidth, e2 = side * (a.halfWidth + 0.5f);
             Vector3 up = {0, 1, 0};
-            std::vector<Vertex> k2 = {vert(P(i, e, 0.0f), up, {e, s}), vert(P(i, e2, -0.35f), up, {e2, s})};
+            std::vector<Vertex> k2 = {vert(P(i, e, 0.0f), up, {0, -5}, 0), vert(P(i, e2, -0.35f), up, {0.5f, -5}, 0)};
+            for (Vertex& v : k2) v.t = {1, 0, 0, 1};
             if (side < 0) std::swap(k2[0], k2[1]);  // keep the front face up
             sk.ring(k2);
         }
@@ -562,20 +681,12 @@ void TrackScene::buildRoad(unsigned seed) {
         p.shadows = shadows;
         if (!p.meshes.empty()) parts_.push_back(std::move(p));
     };
-    gfx::Material mRoad;
-    mRoad.layer[0] = &asphalt_;
-    mRoad.scale[0] = 4.0f;
+    gfx::Material mRoad = groundMaterial(2, tarmac_, 1.9f, {0.106f, 0.101f, 0.095f});
     mRoad.depthBias = 1.0f;
-    mRoad.detile = true;
-    mRoad.tint = {0.85f, 0.85f, 0.88f};
+    mRoad.normalStrength = 0.35f;
     part(road, mRoad, true);
 
-    gfx::Material mPaint;
-    mPaint.layer[0] = &concrete_;
-    mPaint.scale[0] = 2.0f;
-    mPaint.tint = {1.15f, 1.15f, 1.15f};
-    mPaint.roughness = 0.75f;
-    mPaint.normalStrength = 0.3f;
+    gfx::Material mPaint = groundMaterial(4, tarmac_, 2.5f, {0.56f, 0.56f, 0.545f});
     mPaint.depthBias = 3.0f;
     part(paint, mPaint, false);
 
@@ -583,7 +694,10 @@ void TrackScene::buildRoad(unsigned seed) {
     mStart.tint = {0.05f, 0.05f, 0.05f};
     part(startLine, mStart, false);
 
-    gfx::Material mKerb = mPaint;
+    gfx::Material mKerb;
+    mKerb.layer[0] = &concrete_;
+    mKerb.scale[0] = 2.0f;
+    mKerb.normalStrength = 0.3f;
     mKerb.depthBias = 2.0f;
     mKerb.tint = {0.95f, 0.08f, 0.06f};
     mKerb.roughness = 0.6f;
@@ -606,23 +720,12 @@ void TrackScene::buildRoad(unsigned seed) {
     mArmco.doubleSided = true;
     part(armco, mArmco, true);
 
-    gfx::Material mApron;
-    mApron.layer[0] = &asphaltWorn_;
-    mApron.scale[0] = 4.0f;
+    gfx::Material mApron = groundMaterial(3, tarmac_, 2.9f, {0.142f, 0.133f, 0.120f});  // paler, older
     mApron.depthBias = 1.0f;
-    mApron.detile = true;
+    mApron.normalStrength = 0.6f;
     part(apron, mApron, true);
 
-    gfx::Material mSkirt;
-    mSkirt.layer[0] = &grass_;
-    mSkirt.layer[1] = &dirt_;
-    mSkirt.layer[2] = &gravel_;
-    mSkirt.scale[0] = 3.5f;
-    mSkirt.scale[1] = 3.0f;
-    mSkirt.scale[2] = 2.5f;
-    mSkirt.macroVariation = true;
-    mSkirt.layerTint[0] = {0.6f, 0.68f, 0.46f};
-    part(skirt, mSkirt, false);
+    part(skirt, landMat_, false);
     (void)seed;
 }
 
@@ -689,7 +792,8 @@ void TrackScene::buildTerrain(unsigned seed) {
     G.nx = (int)((maxX + margin - G.x0) / G.step) + 1;
     G.nz = (int)((maxZ + margin - G.z0) / G.step) + 1;
     G.h.assign((size_t)G.nx * G.nz, 0.0f);
-    std::vector<unsigned char> wDirt(G.h.size(), 0), wGravel(G.h.size(), 0), cover(G.h.size(), 0);
+    std::vector<unsigned char> wDirt(G.h.size(), 0), wGravel(G.h.size(), 0), wWide(G.h.size(), 0), cover(G.h.size(), 0);
+    std::vector<Vector2> where(G.h.size(), Vector2{300, 300});  // metres beyond the tarmac's edge, and beyond the barrier
     std::vector<int> hint(G.h.size(), -1);
     // a natural field without the near-track blend, from the far grid's
     Grid natF = F;
@@ -701,9 +805,9 @@ void TrackScene::buildTerrain(unsigned seed) {
             float d;
             int i = nearest(p, 360.0f, &d);
             float h = nat + (fbm(x / 23.0f, z / 23.0f, 3, sd + 21) - 0.5f) * 1.6f * smoothstepf(30.0f, 120.0f, d);
-            float dirt = smoothstepf(0.62f, 0.78f, fbm(x / 60.0f, z / 60.0f, 4, sd + 5)) * 0.8f;
+            float dirt = smoothstepf(0.62f, 0.78f, fbm(x / 60.0f, z / 60.0f, 4, sd + 5)) * 0.42f;
             float forest = plantation(p);
-            float gravel = 0;
+            float gravel = -4;  // metres inside the edge of a gravel bed
             if (i >= 0) {
                 rr::TrackLoc loc = tr.locate(p, i, 4);
                 const auto& a = tr.at(loc.idx);
@@ -726,13 +830,20 @@ void TrackScene::buildTerrain(unsigned seed) {
                                                            al < loc.halfWidth + rr::Track::kPitBarrier + 0.5f);
                 if (garagesAt(loc.s) && side == tr.pit().side && al < flat) paved = true;  // under the paddock slab
                 if (paved) h -= 0.06f;
-                float gs = tr.gravelSide(loc.idx);
-                if (gs * lat > 0)
-                    gravel = std::fabs(gs) * smoothstepf(loc.halfWidth + 1.4f, loc.halfWidth + 2.6f, al) *
-                             (1.0f - smoothstepf(barrier - 1.6f, barrier - 0.6f, al));
-                // strips the track file names ("surface gravel left 100 200")
+                const float out = al - loc.halfWidth;
+                where[(size_t)iz * G.nx + ix] = {std::min(out, 300.0f), std::min(al - barrier, 300.0f)};
+                const float gs = tr.gravelSide(loc.idx) + (tr.gravelSide(loc.idx + 1) - tr.gravelSide(loc.idx)) * f;
+                if (gs * lat > 0) gravel = std::min({out - 2.0f, barrier - 1.1f - al, (std::fabs(gs) - 0.5f) * 24.0f});
+                // strips the track file names ("surface gravel left 100 200"), as distances to their borders
+                for (const auto& zn : tr.surfaceZones()) {
+                    if (zn.side != 0 && zn.side != side) continue;
+                    const float len = std::fmod(zn.s1 - zn.s0 + 2 * tr.length(), tr.length());
+                    float q = std::fmod(loc.s - zn.s0 + 1.5f * tr.length() - 0.5f * len, tr.length()) - 0.5f * tr.length();
+                    const float in = std::min({out - zn.from, zn.to - out, barrier - 0.6f - al, 0.5f * len - std::fabs(q)});
+                    gravel = zn.type == RR_SURF_GRAVEL ? std::max(gravel, in) : std::min(gravel, -in);
+                }
+                wWide[(size_t)iz * G.nx + ix] = (unsigned char)(groove_[loc.idx].wide[side > 0 ? 0 : 1] * 255);
                 const int zs = tr.zoneSurface(loc.s, lat, loc.halfWidth);
-                if (zs == RR_SURF_GRAVEL) gravel = 1.0f;
                 // worn earth along the foot of the barrier, none on the verge
                 float foot = 1.0f - smoothstepf(0.3f, 1.4f, std::fabs(al - barrier - 0.3f));
                 dirt = std::max(dirt * smoothstepf(barrier, barrier + 8.0f, al), foot * 0.7f);
@@ -751,8 +862,21 @@ void TrackScene::buildTerrain(unsigned seed) {
             size_t k = (size_t)iz * G.nx + ix;
             G.h[k] = h;
             wDirt[k] = (unsigned char)(std::clamp(dirt, 0.0f, 1.0f) * 255);
-            wGravel[k] = (unsigned char)(std::clamp(gravel, 0.0f, 1.0f) * 255);
+            wGravel[k] = (unsigned char)(std::clamp(0.5f + gravel / 8.0f, 0.0f, 1.0f) * 255 + 0.5f);
         }
+    // Where two stretches of the track, or a corner's two sides, meet, the blend above leaves a step in the land:
+    // smooth the ground there, away from the track (nothing within a few metres of a barrier moves).
+    for (int pass = 0; pass < 24; ++pass) {
+        std::vector<float> prev = G.h;
+        for (int iz = 1; iz < G.nz - 1; ++iz)
+            for (int ix = 1; ix < G.nx - 1; ++ix) {
+                const size_t k = (size_t)iz * G.nx + ix;
+                const float w = smoothstepf(4.0f, 14.0f, std::min(where[k].x - 6.0f, where[k].y));
+                if (w <= 0) continue;
+                const float mean = 0.25f * (prev[k - 1] + prev[k + 1] + prev[k - G.nx] + prev[k + G.nx]);
+                G.h[k] = prev[k] + (mean - prev[k]) * w * 0.9f;
+            }
+    }
     // Baked sky occlusion: how much of the sky each point sees past the hills around it
     // (horizon angles in 12 directions), and darker ground under the plantations.
     std::vector<unsigned char> aoNear(G.h.size(), 255);
@@ -825,12 +949,12 @@ void TrackScene::buildTerrain(unsigned seed) {
                         };
                         Vector3 nn = Vector3Normalize({H(ix - stride, iz) - H(ix + stride, iz), 2 * g.step * stride,
                                                        H(ix, iz - stride) - H(ix, iz + stride)});
-                        float dirt = dirtW ? (*dirtW)[k] / 255.0f : smoothstepf(0.55f, 0.75f, fbm(x / 90.0f, z / 90.0f, 3, sd + 5));
+                        float dirt = dirtW ? (*dirtW)[k] / 255.0f : 0.0f;
                         dirt = std::max(dirt, smoothstepf(0.93f, 0.80f, nn.y));  // steep ground is bare
-                        float gravel = gravelW ? (*gravelW)[k] / 255.0f : 0.0f;
-                        float grass = std::max(0.0f, 1.0f - dirt - gravel);
-                        Vertex v = vert({x, g.h[k], z}, nn, {x, z}, (unsigned char)(grass * 255), (unsigned char)(dirt * 255),
-                                        (unsigned char)(gravel * 255));
+                        // what groundLand reads: how far from the track, wear, earth, distance into gravel
+                        Vertex v = vert({x, g.h[k], z}, nn, gravelW ? where[k] : Vector2{300, 300}, gravelW ? wWide[k] : 0,
+                                        (unsigned char)(dirt * 255), gravelW ? (*gravelW)[k] : 0);
+                        v.t = {nn.y, -nn.x, 0, 1};  // the ground's textures lie along world x and z
                         if (aoW) v.c[3] = (*aoW)[k];
                         verts[(size_t)jz * w + jx] = v;
                         idx[(size_t)jz * w + jx] = mb.add(v);
@@ -869,37 +993,31 @@ void TrackScene::buildTerrain(unsigned seed) {
         return mb.build();
     };
 
-    gfx::Material mTerrain;
-    mTerrain.layer[0] = &grass_;
-    mTerrain.layer[1] = &dirt_;
+    gfx::Material mTerrain = groundMaterial(1, turf_, 1.7f, {0.074f, 0.104f, 0.028f});
+    mTerrain.layer[1] = &earth_;
     mTerrain.layer[2] = &gravel_;
-    mTerrain.scale[0] = 3.5f;
-    mTerrain.scale[1] = 3.0f;
-    mTerrain.scale[2] = 2.5f;
-    mTerrain.macroVariation = true;
-    mTerrain.layerTint[0] = {0.6f, 0.68f, 0.46f};  // a greener, darker moorland grass
-    mTerrain.layerTint[1] = {0.62f, 0.56f, 0.55f};  // peat and heather rather than red earth
-    mTerrain.roughness = 1.3f;  // no sun glints off the grass
-    mTerrain.normalStrength = 0.7f;
+    mTerrain.scale[1] = 2.5f;
+    mTerrain.scale[2] = 2.0f;
+    mTerrain.layerTint[1] = perMean(earth_);
+    mTerrain.layerTint[2] = perMean(gravel_);
+    mTerrain.layerMean[1] = {0.148f, 0.121f, 0.070f};
+    mTerrain.layerMean[2] = {0.355f, 0.290f, 0.210f};
+    mTerrain.normalStrength = 0.8f;
+    {   // the climate: how dry, how much farmland beyond the fences, how long the grass
+        const std::string& sc = tr.scenery();
+        if (sc == "tropical") mTerrain.landParams = {-0.18f, 0.0f, 0.45f}, mTerrain.layerMean[0] = {0.064f, 0.108f, 0.027f};
+        else if (sc == "airfield") mTerrain.landParams = {-0.05f, 1.0f, 0.55f};
+        else if (sc == "forest") mTerrain.landParams = {-0.12f, 0.5f, 0.6f};
+        else if (sc == "woodland") mTerrain.landParams = {-0.06f, 0.6f, 0.5f};
+        else if (sc == "parkland") mTerrain.landParams = {0.02f, 0.7f, 0.45f};
+        else if (sc == "dunes") mTerrain.landParams = {0.22f, 0.0f, 0.9f}, mTerrain.layerMean[1] = {0.330f, 0.275f, 0.185f};
+        else if (sc == "hills") mTerrain.landParams = {0.06f, 0.35f, 0.8f};
+        else mTerrain.landParams = {0.0f, 0.6f, 0.6f};
+    }
+    landMat_ = mTerrain;
     gfx::Material nearMat, farMat;
-    // Baked colour maps for the distance: each vertex's layer mix of the layers' mean
-    // colours (what the textures average to far away), one texel per grid vertex.
+    // Baked maps for the distance: the ground cover at each vertex (g earth, b gravel), one texel per grid vertex.
     {
-        Vector3 mean[3];
-        const gfx::TextureSet* sets[3] = {&grass_, &dirt_, &gravel_};
-        for (int l = 0; l < 3; ++l) {
-            Image img = LoadImageFromTexture(sets[l]->albedo);
-            ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-            double acc[3] = {0, 0, 0};
-            const unsigned char* px = (const unsigned char*)img.data;
-            const int n = img.width * img.height;
-            for (int k = 0; k < n; k += 7)
-                for (int c = 0; c < 3; ++c) acc[c] += std::pow(px[k * 4 + c] / 255.0, 2.2);
-            UnloadImage(img);
-            const int samples = (n + 6) / 7;
-            mean[l] = {(float)(acc[0] / samples), (float)(acc[1] / samples), (float)(acc[2] / samples)};
-            mean[l] = Vector3Multiply(mean[l], mTerrain.layerTint[l]);
-        }
         auto bake = [&](const Grid& g, const std::vector<unsigned char>* dirtW, const std::vector<unsigned char>* gravelW,
                         Texture2D* out, gfx::Material* m) {
             Image img = GenImageColor(g.nx, g.nz, BLACK);
@@ -907,22 +1025,15 @@ void TrackScene::buildTerrain(unsigned seed) {
             for (int iz = 0; iz < g.nz; ++iz)
                 for (int ix = 0; ix < g.nx; ++ix) {
                     size_t k = (size_t)iz * g.nx + ix;
-                    float x = g.x0 + ix * g.step, z = g.z0 + iz * g.step;
                     auto H = [&](int xx, int zz) {
                         return g.h[(size_t)std::clamp(zz, 0, g.nz - 1) * g.nx + std::clamp(xx, 0, g.nx - 1)];
                     };
                     float ny = 2 * g.step / std::sqrt(std::pow(H(ix - 1, iz) - H(ix + 1, iz), 2.0f) +
                                                        std::pow(H(ix, iz - 1) - H(ix, iz + 1), 2.0f) + 4 * g.step * g.step);
-                    float dirt = dirtW ? (*dirtW)[k] / 255.0f : smoothstepf(0.55f, 0.75f, fbm(x / 90.0f, z / 90.0f, 3, sd + 5));
+                    float dirt = dirtW ? (*dirtW)[k] / 255.0f : 0.0f;
                     dirt = std::max(dirt, smoothstepf(0.93f, 0.80f, ny));
-                    float gravel = gravelW ? (*gravelW)[k] / 255.0f : 0.0f;
-                    float grass = std::max(0.0f, 1.0f - dirt - gravel);
-                    float sum = std::max(grass + dirt + gravel, 1e-4f);
-                    Vector3 c = Vector3Scale(Vector3Add(Vector3Add(Vector3Scale(mean[0], grass), Vector3Scale(mean[1], dirt)),
-                                                        Vector3Scale(mean[2], gravel)), 1.0f / sum);
-                    px[iz * g.nx + ix] = Color{(unsigned char)(std::pow(std::min(c.x, 1.0f), 1 / 2.2f) * 255),
-                                               (unsigned char)(std::pow(std::min(c.y, 1.0f), 1 / 2.2f) * 255),
-                                               (unsigned char)(std::pow(std::min(c.z, 1.0f), 1 / 2.2f) * 255), 255};
+                    const float gravel = gravelW ? std::clamp(((*gravelW)[k] / 255.0f - 0.5f) * 4.0f + 0.5f, 0.0f, 1.0f) : 0.0f;
+                    px[iz * g.nx + ix] = Color{0, (unsigned char)(dirt * 255), (unsigned char)(gravel * 255), 255};
                 }
             *out = LoadTextureFromImage(img);
             UnloadImage(img);
@@ -950,8 +1061,6 @@ void TrackScene::buildTerrain(unsigned seed) {
     Part farP;
     farP.meshes = emitGrid(F, 128, nullptr, nullptr, nullptr, true);
     farP.mat = farMat;
-    farP.mat.scale[0] = 9.0f;  // the far grid only ever shows from a distance
-    farP.mat.scale[1] = 9.0f;
     farP.shadows = false;
     parts_.push_back(std::move(farP));
 }

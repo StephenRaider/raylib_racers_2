@@ -10,14 +10,20 @@ From [ambientCG](https://ambientcg.com), CC0 1.0. Resized to 1024 px and repacke
 
 | Folder | Source material |
 |---|---|
-| `asphalt` | [Road012A](https://ambientcg.com/view?id=Road012A) |
 | `asphalt_worn` | [Road012B](https://ambientcg.com/view?id=Road012B) |
 | `concrete` | [Concrete046](https://ambientcg.com/view?id=Concrete046) |
-| `grass` | [Ground037](https://ambientcg.com/view?id=Ground037) |
-| `gravel` | [Ground062L](https://ambientcg.com/view?id=Ground062L) |
-| `dirt` | [Ground082S](https://ambientcg.com/view?id=Ground082S) |
 | `metal` | [Metal055A](https://ambientcg.com/view?id=Metal055A) |
 | `rubber` | [Rubber004](https://ambientcg.com/view?id=Rubber004) |
+
+The ground comes from [Poly Haven](https://polyhaven.com), CC0 1.0, repacked at 1024 px with its slow brightness
+drifts evened out by `tools/import_ground.py`:
+
+| Folder | Source material |
+|---|---|
+| `tarmac` | [Gravel Floor 03](https://polyhaven.com/a/gravel_floor_03) by Charlotte Baglioni |
+| `gravel_trap` | [Gravel Floor 02](https://polyhaven.com/a/gravel_floor_02) by Jenelle van Heerden and Dimitrios Savva |
+| `earth` | [Grass Ground](https://polyhaven.com/a/grass_ground) by Charlotte Baglioni |
+| `turf` | drawn by `tools/import_ground.py`, no outside source |
 
 `chainlink` (the catch fences) is the wire texture of Poly Haven's
 [Modular Chainlink Fence](https://polyhaven.com/a/modular_chainlink_fence), CC0 1.0,

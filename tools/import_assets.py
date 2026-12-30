@@ -5,6 +5,7 @@ Materials (ambientCG zips) become assets/materials/<key>/:
     albedo.jpg   sRGB base colour
     normal.jpg   OpenGL-convention tangent-space normal map
     orm.jpg      R = ambient occlusion, G = roughness, B = metalness (linear)
+(The ground's own materials come from tools/import_ground.py.)
 HDRI skies (Poly Haven .exr) become assets/sky/<key>.png plus <key>.json:
     the PNG holds RGBE (shared-exponent HDR) in RGBA, equirectangular, row 0 at the zenith,
     u = 0.5 + atan2(x, -z) / 2pi for a direction (x, y, z) with y up;
@@ -28,12 +29,8 @@ from PIL import Image
 
 # key: (ambientCG id, texture size, what it is used for)
 MATERIALS = {
-    "asphalt": ("Road012A", 1024, "racing surface"),
     "asphalt_worn": ("Road012B", 1024, "pit lane and aprons"),
     "concrete": ("Concrete046", 1024, "walls and barriers"),
-    "grass": ("Ground037", 1024, "grass verges and terrain"),
-    "gravel": ("Ground062L", 1024, "gravel traps"),
-    "dirt": ("Ground082S", 1024, "forest floor and dirt patches"),
     "metal": ("Metal055A", 1024, "armco and posts"),
     "rubber": ("Rubber004", 1024, "tyre walls"),
 }

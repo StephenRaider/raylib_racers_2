@@ -36,10 +36,10 @@ private:
         bool late = false;               // drawn after the trees (blended: fence mesh)
     };
     std::vector<Part> parts_;
-    gfx::TextureSet asphalt_, asphaltWorn_, concrete_, grass_, gravel_, dirt_, metal_;
+    gfx::TextureSet tarmac_, asphaltWorn_, concrete_, turf_, gravel_, earth_, metal_;
     Texture2D treeAtlas_{};
     gfx::TextureSet foliage_, rubber_;
-    Texture2D colorNear_{}, colorFar_{};  // baked terrain colour for the distance
+    Texture2D colorNear_{}, colorFar_{};  // baked ground cover (earth, gravel) for the distance
 
     // Trees are instanced: one mesh per kind of tree in two levels of detail (the whole
     // tree up close, only its big cards further out), placed per 96 m tile so whole
@@ -80,6 +80,13 @@ private:
     std::vector<std::vector<int>> hash_;
     int nearest(rr::Vec2 p, float maxDist, float* dist) const;
 
+    // Where the rubber lies, for the picture only: a racing line worked out from the track's shape (the smoothest path
+    // between its edges) and the speeds it allows. Per centreline sample: the line's lateral offset (+ left), how much
+    // rubber (0..1), how hard cars brake there (0..1), and how much they run wide over the left and right edge (0..1).
+    struct Groove { float lat = 0, rubber = 0, brake = 0, wide[2] = {0, 0}; };
+    std::vector<Groove> groove_;
+    gfx::Material landMat_;  // the terrain's, for the strips that join it
+    void findGroove();
     void buildRoad(unsigned seed);
     void buildTerrain(unsigned seed);
     void buildTrees(const std::string& assetsDir, unsigned seed);
