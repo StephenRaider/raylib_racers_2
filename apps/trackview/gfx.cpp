@@ -160,7 +160,7 @@ in vec3 fragNormal;
 in vec4 fragTangent;
 in vec2 fragUV;
 in vec4 fragColor;
-uniform sampler2D albedo0, normal0, orm0, albedo1, normal1, orm1, albedo2, normal2, orm2;
+uniform sampler2D albedo0, normal0, orm0, albedo1, normal1, orm1, albedo2, normal2;
 uniform sampler2DShadow shadowMap0, shadowMap1, shadowMap2;
 uniform int carShadow;     // shadowMap2 (the cars round the one in view) was drawn this frame
 uniform sampler2D specAtlas;
@@ -538,7 +538,7 @@ void main() {
     else {
         sampleLayer(albedo0, normal0, orm0, layerScale.x, layerTint[0], wts.r, detail, s);
         if (layers > 1) sampleLayer(albedo1, normal1, orm1, layerScale.y, layerTint[1], wts.g, detail, s);
-        if (layers > 2) sampleLayer(albedo2, normal2, orm2, layerScale.z, layerTint[2], wts.b, detail, s);
+        if (layers > 2) sampleLayer(albedo2, normal2, orm1, layerScale.z, layerTint[2], wts.b, detail, s);
     }
     vec3 albedo = s.albedo * tint;
     if (vertexTint != 0) albedo *= fragColor.rgb;
@@ -1283,10 +1283,10 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     l.a2c = U("alphaToCoverage");
     l.fogColor = U("fogColor");
     l.detile = U("detile");
-    l.ground = U("ground"); l.layerMean = U("layerMean"); l.landParams = U("landParams"); l.noise = U("noiseMap");
+    l.ground = U("ground"); l.layerMean = U("layerMean"); l.landParams = U("landParams");
     l.colorMap = U("colorMap"); l.colorMapRect = U("colorMapRect"); l.colorMapRange = U("colorMapRange");
     l.useColorMap = U("useColorMap");
-    const char* texNames[9] = {"albedo0", "normal0", "orm0", "albedo1", "normal1", "orm1", "albedo2", "normal2", "orm2"};
+    const char* texNames[9] = {"albedo0", "normal0", "orm0", "albedo1", "normal1", "orm1", "albedo2", "normal2", "noiseMap"};
     for (int i = 0; i < 9; ++i) l.tex[i] = U(texNames[i]);
     l.shadow[0] = U("shadowMap0");
     l.shadow[1] = U("shadowMap1");
@@ -1296,7 +1296,8 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     l.skyMap = U("skyMap");
     l.blob = U("blob[0]");
     l.blobCount = U("blobCount");
-    // the sampler slots never change: three layers (0-8), shadows (9-11), sky (12, 13), colour map (14), noise (15)
+    // the sampler slots never change: three layers (0-7; the third has no ORM map of its own),
+    // the ground's noise (8), shadows (9-11), sky (12, 13), colour map (14); 15 is free
     rlEnableShader(s.id);
     int slot = 0;
     auto S = [&](int loc) { rlSetUniform(loc, &slot, RL_SHADER_UNIFORM_INT, 1); ++slot; };
@@ -1305,7 +1306,6 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     S(l.spec);
     S(l.skyMap);
     S(l.colorMap);
-    S(l.noise);
     rlDisableShader();
 }
 
@@ -1682,7 +1682,7 @@ void Renderer::frameUniforms(const Locs& L) {
         rlActiveTextureSlot(9 + i);
         rlEnableTexture(shared[i]);
     }
-    rlActiveTextureSlot(15);
+    rlActiveTextureSlot(8);
     rlEnableTexture(noiseTex_.id);
     rlActiveTextureSlot(0);
 }
@@ -1751,7 +1751,7 @@ void Renderer::bindMaterial(const Material& mat, bool instanced, Matrix model, M
     if (mat.colorMap) bind(14, mat.colorMap);
     for (int l = 2; l >= 0; --l) {
         if (!mat.layer[l]) continue;
-        bind(l * 3 + 2, mat.layer[l]->orm.id);
+        if (l < 2) bind(l * 3 + 2, mat.layer[l]->orm.id);  // (slot 8 is the noise)
         bind(l * 3 + 1, mat.layer[l]->normal.id);
         bind(l * 3 + 0, mat.layer[l]->albedo.id);  // (slot 0 last, left active)
     }
