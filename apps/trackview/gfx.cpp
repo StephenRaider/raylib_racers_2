@@ -588,6 +588,8 @@ uniform float exposure;
 uniform float bloomAmt;
 uniform float grade;
 uniform float glare;
+uniform float vignette;  // 0.35 default
+uniform float neutral;   // 0..1: broadcast grade, no S-curve or warm/cool split, natural saturation
 uniform sampler2D depthTex;
 uniform vec3 camFwd;      // the camera's axes, right and up scaled by the tan of the half field of view
 uniform vec3 camRightT;
@@ -637,14 +639,14 @@ void main() {
     if (glare > 0.0) c = mix(c, c * 0.9 + vec3(0.045, 0.04, 0.033), 0.7 * glare);  // lifted, hazy blacks
     if (grade > 0.0) {
         // a little contrast and colour, cool shade and warm light
-        vec3 g = mix(c, c * c * (3.0 - 2.0 * c), 0.35);
+        vec3 g = mix(c, c * c * (3.0 - 2.0 * c), 0.35 * (1.0 - neutral));
         float luma = dot(g, vec3(0.2126, 0.7152, 0.0722));
-        g = mix(vec3(luma), g, mix(1.12, 0.74, glare));  // (muted in the sunny haze look)
-        g *= mix(vec3(0.95, 0.98, 1.05), vec3(1.05, 1.01, 0.94), smoothstep(0.12, 0.75, luma));
+        g = mix(vec3(luma), g, mix(mix(1.12, 0.74, glare), 1.0, neutral));  // (muted in the sunny haze look)
+        g *= mix(mix(vec3(0.95, 0.98, 1.05), vec3(1.05, 1.01, 0.94), smoothstep(0.12, 0.75, luma)), vec3(1.0), neutral);
         c = mix(c, clamp(g, 0.0, 1.0), grade);
     }
     vec2 q = fragTexCoord - 0.5;
-    c *= 1.0 - dot(q, q) * 0.35;  // a gentle vignette
+    c *= 1.0 - dot(q, q) * vignette;  // a gentle vignette
     finalColor = vec4(c, 1.0);
 }
 )";
@@ -1657,6 +1659,8 @@ void Renderer::present(int x, int y, int width, int height) {
     SetShaderValue(tonemap_, GetShaderLocation(tonemap_, "exposure"), &exposure, SHADER_UNIFORM_FLOAT);
     SetShaderValue(tonemap_, GetShaderLocation(tonemap_, "bloomAmt"), &bloomAmt, SHADER_UNIFORM_FLOAT);
     SetShaderValue(tonemap_, GetShaderLocation(tonemap_, "grade"), &P.grade, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(tonemap_, GetShaderLocation(tonemap_, "vignette"), &P.vignette, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(tonemap_, GetShaderLocation(tonemap_, "neutral"), &P.neutral, SHADER_UNIFORM_FLOAT);
     if (P.glare > 0) {
         const Sun sn = sun();
         const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam_.target, cam_.position));

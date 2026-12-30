@@ -126,6 +126,8 @@ public:
         float aoRadius = 0.7f;  // m
         float glare = 0;        // 0..1: sun glare, a warm veil when looking towards the sun, and lens ghosts
         float grade = 0;        // 0..1: filmic colour grade (a little contrast, cool shade, warm light)
+        float vignette = 0.35f; // edge darkening strength
+        float neutral = 0;      // 0..1: broadcast grade: no extra contrast or colour split, natural saturation
         // bloom
         float bloom = 0;        // strength; 0 = off
         float bloomThreshold = 1.0f;

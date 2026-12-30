@@ -70,6 +70,7 @@ struct Renderer::Impl {
     double lastTime = -1;
     int frame = 0;
     int skyIdx = 0;
+    bool broadcast = false;  // look 4: neutral TV picture
     Effects fx;
     Decals decals;
 
@@ -266,12 +267,15 @@ void Renderer::stepEffects(const rr::Race& race, float dt) {
 void Renderer::setLook(int look) {
     static const char* skies[] = {"kloofendal_partly_cloudy", "mud_road", "overcast_soil"};
     Impl& p = *p_;
-    look = ((look % 4) + 4) % 4;
+    look = ((look % 5) + 5) % 5;
     std::string err;
-    // four looks: the three skies, then the partly cloudy sky again as a hazy low-sun look
-    if (p.gr.loadSky(p.assets + "/sky", skies[look == 3 ? 0 : look], &err)) {
+    // five looks: the three skies, then the partly cloudy sky again as a hazy low-sun look (3) and as a
+    // neutral, crisp "broadcast" look (4): TV exposure, natural colour, a light vignette, little blur
+    if (p.gr.loadSky(p.assets + "/sky", skies[(look == 3 || look == 4) ? 0 : look], &err)) {
         p.skyIdx = look;
         p.gr.haze = look == 3 ? 1.0f : 0.0f;
+        p.broadcast = look == 4;
+        p.gr.exposure = look == 4 ? 1.05f : 0.8f;
     }
 }
 
@@ -456,9 +460,16 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
     P.grade = 1.0f;
     P.bloomThreshold = 0.7f + 0.3f * gr.haze;
     P.glare = gr.haze;
+    if (broadcast) {  // neutral, crisp TV picture: little blur, no heavy vignette, natural colour
+        P.neutral = 1.0f;
+        P.vignette = 0.12f;
+        P.bloom = 0.15f;
+        P.bloomThreshold = 1.0f;
+        P.ao = full ? 0.6f : 0.4f;
+    }
 
     if (ground) {
-        P.hazeCoc = 2.4f;
+        P.hazeCoc = broadcast ? 0.8f : 2.4f;
         P.hazeStart = 70.0f;
         P.hazeEnd = 350.0f;
     }
@@ -469,7 +480,7 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
         P.focusDist = f;
         P.focusTol = 0.6f * kHalfCar / (f * std::max(f - kHalfCar, 1.0f));
         P.lensK = 70.0f / tanHalf;  // px per dioptre of defocus: a long lens is shallow
-        P.maxCoc = 14.0f;
+        P.maxCoc = broadcast ? 5.0f : 14.0f;
     }
     P.taps = lens ? (full ? 32 : 16) : (full ? 14 : 8);
 
