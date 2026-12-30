@@ -12,6 +12,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <map>
+#include <sstream>
 
 #include "mini_json.hpp"
 
@@ -297,8 +298,8 @@ void TrackScene::unload() {
     }
     parts_.clear();
     for (TreeType& tt : treeTypes_) {
-        if (tt.lod[1].vaoId != tt.lod[0].vaoId) UnloadMesh(tt.lod[1]);
-        UnloadMesh(tt.lod[0]);
+        for (Mesh& m : tt.lod)
+            if (m.vaoId) UnloadMesh(m);
         for (auto& pass : tt.vbo)
             for (unsigned v : pass)
                 if (v) rlUnloadVertexBuffer(v);
@@ -1073,144 +1074,212 @@ float TrackScene::plantation(Vec2 p) const {
 
 namespace {
 
+// One tree of assets/scenery/species (tools/bake_trees.py): the whole crown up close, two crossed pictures and a
+// lid further off, and a few plain polygons for the shadow passes. 1 m tall, foot at the origin.
 struct TreeMesh {
-    std::vector<Vector3> p, n;
-    std::vector<Vector2> uv;
-    float height = 1;
+    struct Part { std::vector<Vertex> v; std::vector<int> f; } part[3];  // near, far, shadow
 };
 
-// The tree OBJs written by tools/import_trees.py: one v/vt/vn per corner, in triangle order.
-bool loadTreeObj(const std::string& path, TreeMesh* out) {
+bool loadTreeMesh(const std::string& path, TreeMesh* out) {
     char* text = LoadFileText(path.c_str());
     if (!text) return false;
+    TreeMesh::Part* part = nullptr;
     for (char* line = text; *line;) {
         char* end = line;
         while (*end && *end != '\n') ++end;
-        float a = 0, b = 0, c = 0;
-        if (line[0] == 'v' && line[1] == ' ' && std::sscanf(line + 2, "%f %f %f", &a, &b, &c) == 3) out->p.push_back({a, b, c});
-        else if (line[0] == 'v' && line[1] == 't' && std::sscanf(line + 3, "%f %f", &a, &b) == 2) out->uv.push_back({a, 1 - b});
-        else if (line[0] == 'v' && line[1] == 'n' && std::sscanf(line + 3, "%f %f %f", &a, &b, &c) == 3) out->n.push_back({a, b, c});
+        if (!std::strncmp(line, "mesh near", 9)) part = &out->part[0];
+        else if (!std::strncmp(line, "mesh far", 8)) part = &out->part[1];
+        else if (!std::strncmp(line, "mesh shadow", 11)) part = &out->part[2];
+        else if (part && line[0] == 'v') {
+            Vertex v{};
+            float shade = 1, ao = 1;
+            if (std::sscanf(line + 1, "%f %f %f %f %f %f %f %f %f %f", &v.p.x, &v.p.y, &v.p.z, &v.n.x, &v.n.y, &v.n.z, &v.uv.x, &v.uv.y, &shade, &ao) == 10) {
+                v.c[0] = v.c[1] = v.c[2] = (unsigned char)(std::clamp(shade, 0.0f, 1.0f) * 255);
+                v.c[3] = (unsigned char)(std::clamp(ao, 0.0f, 1.0f) * 255);
+                part->v.push_back(v);
+            }
+        } else if (part && line[0] == 'f') {
+            int a = 0, b = 0, c = 0;
+            const int n = (int)part->v.size();
+            if (std::sscanf(line + 1, "%d %d %d", &a, &b, &c) == 3 && std::min({a, b, c}) >= 0 && std::max({a, b, c}) < n) part->f.insert(part->f.end(), {a, b, c});
+        }
         line = *end ? end + 1 : end;
     }
     UnloadFileText(text);
-    if (out->p.empty() || out->uv.size() != out->p.size() || out->n.size() != out->p.size()) return false;
-    out->height = 0;
-    for (const Vector3& v : out->p) out->height = std::max(out->height, v.y);
-    return out->height > 0;
+    return !out->part[0].f.empty() && !out->part[1].f.empty() && !out->part[2].f.empty();
 }
 
-// A broadleaved tree: a trunk and an ellipsoid of leaf cards. The normals
-// point out from the crown's middle, so it is lit as one rounded mass.
-// (The atlas is widened to 2048 x 1024 when it is loaded: the tree pack on the left, venues/kit/leaves.png on the right.)
-TreeMesh makeParkTree(int kind) {
-    TreeMesh t;
-    const float rx[] = {0.40f, 0.33f, 0.46f, 0.24f}, base[] = {0.20f, 0.14f, 0.26f, 0.10f};
-    const float r = rx[kind], y0 = base[kind], cy = 0.5f * (y0 + 1.0f), ry = 0.5f * (1.0f - y0);
-    Vector3 tilt{};  // each cluster faces its own way a little, or the crown would shade like a balloon
-    auto card = [&](Vector3 c, Vector3 ax, Vector3 ay, Rectangle uv, bool flatN) {
-        const float sx[4] = {-1, 1, 1, -1}, sy[4] = {-1, -1, 1, 1};
-        const int order[6] = {0, 1, 2, 0, 2, 3};
-        for (int q : order) {
-            Vector3 p = Vector3Add(c, Vector3Add(Vector3Scale(ax, sx[q]), Vector3Scale(ay, sy[q])));
-            t.p.push_back(p);
-            Vector3 n = {p.x / (r * r), (p.y - cy + 0.25f * ry) / (ry * ry), p.z / (r * r)};
-            if (flatN) n = {p.x, 0.0f, p.z};
-            else n = Vector3Add(Vector3Scale(Vector3Normalize(n), 0.8f), tilt);
-            t.n.push_back(Vector3Normalize(Vector3Length(n) > 1e-4f ? n : Vector3{0, 1, 0}));
-            t.uv.push_back({(uv.x + uv.width * (0.5f + 0.5f * sx[q])) / 2048.0f, (uv.y + uv.height * (0.5f - 0.5f * sy[q])) / 1024.0f});
-        }
-    };
-    const Rectangle bark = {964, 10, 28, 360};
-    auto leaves = [](int k) { return Rectangle{1028.0f + 512 * (k & 1), 4.0f + 512 * ((k >> 1) & 1), 504, 504}; };
-    const float th = 0.5f * (y0 + 0.25f);
-    card({0, th, 0}, {0.016f, 0, 0}, {0, th, 0}, bark, true);
-    card({0, th, 0}, {0, 0, 0.016f}, {0, th, 0}, bark, true);
-    // big cards through the middle (also the far level of detail), then small ones over the crown's surface
-    for (int k = 0; k < 3; ++k) {
-        const float a = k * PI / 3 + 0.3f * kind;
-        card({0, cy, 0}, {std::cos(a) * r, 0, std::sin(a) * r}, {0, ry * 0.98f, 0}, leaves(k), false);
+// The leaf atlas with mip levels made for cut-out foliage: colours averaged by their alpha, and the alpha of every
+// 64-texel block scaled so that as much of it passes the alpha test as in the full picture. Plain averaging
+// makes distant trees thin, dark and noisy.
+Texture2D loadFoliageAtlas(const std::string& path, float cut) {
+    Image im = LoadImage(path.c_str());
+    if (!im.data) return Texture2D{};
+    ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    const int W = im.width, H = im.height, block = 64;
+    const int bw = (W + block - 1) / block, bh = (H + block - 1) / block, c0 = (int)(cut * 255);
+    std::vector<float> share((size_t)bw * bh, 0.0f);
+    const Color* base = (const Color*)im.data;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) share[(size_t)(y / block) * bw + x / block] += base[(size_t)y * W + x].a > c0;
+    std::vector<Color> all(base, base + (size_t)W * H);
+    std::vector<unsigned char> alpha((size_t)W * H);  // the unscaled alpha of the level being shrunk
+    for (size_t i = 0; i < alpha.size(); ++i) alpha[i] = base[i].a;
+    size_t from = 0;
+    int w = W, h = H, levels = 1;
+    while (w > 1 || h > 1) {
+        const int nw = std::max(1, w / 2), nh = std::max(1, h / 2), b = std::max(1, block * nw / W);
+        const size_t to = all.size();
+        all.resize(to + (size_t)nw * nh);
+        std::vector<unsigned char> a2((size_t)nw * nh);
+        for (int y = 0; y < nh; ++y)
+            for (int x = 0; x < nw; ++x) {
+                int r = 0, g = 0, bl = 0, a = 0, ws = 0;
+                for (int k = 0; k < 4; ++k) {
+                    const size_t i = (size_t)std::min(h - 1, 2 * y + k / 2) * w + std::min(w - 1, 2 * x + (k & 1));
+                    const Color& q = all[from + i];
+                    const int wt = alpha[i] + 1;
+                    r += q.r * wt, g += q.g * wt, bl += q.b * wt, a += alpha[i], ws += wt;
+                }
+                a2[(size_t)y * nw + x] = (unsigned char)((a + 2) / 4);
+                all[to + (size_t)y * nw + x] = Color{(unsigned char)(r / ws), (unsigned char)(g / ws), (unsigned char)(bl / ws), 0};
+            }
+        for (int by = 0; by * b < nh; ++by)
+            for (int bx = 0; bx * b < nw; ++bx) {
+                int hist[256] = {}, n = 0;
+                const int x1 = std::min(nw, (bx + 1) * b), y1 = std::min(nh, (by + 1) * b);
+                for (int y = by * b; y < y1; ++y)
+                    for (int x = bx * b; x < x1; ++x) hist[a2[(size_t)y * nw + x]]++, ++n;
+                // the alpha that as large a share lies above as passed the test in the full picture
+                const float want = share[(size_t)std::min(by, bh - 1) * bw + std::min(bx, bw - 1)] / (float)(block * block) * n;
+                int t = 255, above = hist[255];
+                while (t > 1 && above < want) above += hist[--t];
+                const float k = b >= 4 ? std::clamp(c0 / (float)std::max(t, 1), 0.8f, 2.2f) : 1.0f;
+                for (int y = by * b; y < y1; ++y)
+                    for (int x = bx * b; x < x1; ++x)
+                        all[to + (size_t)y * nw + x].a = (unsigned char)std::min(255.0f, a2[(size_t)y * nw + x] * k);
+            }
+        alpha.swap(a2);
+        from = to, w = nw, h = nh, ++levels;
     }
-    const int n = 40;
-    for (int k = 0; k < n; ++k) {
-        const float v = 1.0f - 1.75f * (k + 0.5f) / n, a = k * 2.39996f + kind, h = std::sqrt(std::max(0.0f, 1 - v * v));
-        const float q = 0.52f + 0.38f * hashf(k, kind, 5), size = (0.34f + 0.18f * hashf(k, kind, 6)) * std::min(r * 1.15f, ry);
-        const Vector3 out = {std::cos(a) * h, v, std::sin(a) * h};
-        const Vector3 c = {out.x * r * q, cy + out.y * ry * q, out.z * r * q};
-        // (standing cards turned at random: facing outwards they would line the outline up as plates seen edge-on)
-        const float yaw = 2.39996f * k * 1.7f + 6.0f * hashf(k, kind, 7);
-        const Vector3 face = Vector3Normalize({std::cos(yaw), 0.75f * (hashf(k, kind, 8) - 0.35f), std::sin(yaw)});
-        Vector3 ax = Vector3Normalize(Vector3CrossProduct({0, 1, 0}, face));
-        Vector3 ay = Vector3CrossProduct(face, ax);
-        const float tw = 0.9f * (hashf(k, kind, 9) - 0.5f);
-        const Vector3 bx = Vector3Add(Vector3Scale(ax, std::cos(tw)), Vector3Scale(ay, std::sin(tw)));
-        const Vector3 by = Vector3Add(Vector3Scale(ay, std::cos(tw)), Vector3Scale(ax, -std::sin(tw)));
-        tilt = {1.1f * (hashf(k, kind, 11) - 0.5f), 1.0f * (hashf(k, kind, 12) - 0.6f), 1.1f * (hashf(k, kind, 13) - 0.5f)};
-        card(c, Vector3Scale(bx, size), Vector3Scale(by, size), leaves(k), false);
-    }
-    t.height = 1.0f;
-    return t;
+    Image chain = im;
+    chain.data = all.data();
+    chain.mipmaps = levels;
+    Texture2D tex = LoadTextureFromImage(chain);  // (copies)
+    UnloadImage(im);
+    return tex;
 }
+
+enum TreeGroup { TG_FOREST, TG_PARK, TG_SINGLE, TG_SCRUB, TG_COUNT };
+const char* const kTreeGroups[TG_COUNT] = {"forest", "park", "single", "scrub"};
 
 }  // namespace
 
+// Which trees stand where: the mixes of assets/scenery/species/mixes.json for this track (by its name, else by its
+// "scenery" word, else "default"), then the "trees" lines of the venue file, the last one that covers a spot winning
+// (docs/visual_overhaul/VENUES.md).
 void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
-    const std::string dir = assetsDir + "/scenery/trees/";
+    const std::string dir = assetsDir + "/scenery/species/";
     char* text = LoadFileText((dir + "trees.json").c_str());
     if (!text) return;
     const mjson::Value root = mjson::parse(text);
     UnloadFileText(text);
-    std::vector<TreeMesh> meshes;
-    std::vector<int> conifers, broadleaf, bushes;  // indices into meshes
-    std::string atlas;
-    const mjson::Value& vs = root["variants"];
-    for (size_t i = 0; i < vs.size(); ++i) {
-        const mjson::Value& part = vs[i]["parts"][0];
-        TreeMesh tm;
-        if (!loadTreeObj(dir + part["mesh"].str(), &tm)) continue;
-        atlas = part["texture"].str();
-        const std::string kind = vs[i]["kind"].str();
-        // the tall pack trees (over 24 m in the source) are the spruces and pines
-        int id = (int)meshes.size();
-        meshes.push_back(tm);
-        if (kind == "bush") bushes.push_back(id);
-        else if (vs[i]["height"].num() > 24.0) conifers.push_back(id);
-        else broadleaf.push_back(id);
+    struct Species { std::string name; float lo, hi, radius; bool bush; TreeMesh mesh; };
+    std::vector<Species> kinds;
+    const mjson::Value& list = root["species"];
+    for (size_t i = 0; i < list.size(); ++i) {
+        const mjson::Value& j = list[i];
+        Species sp{j["name"].str(), (float)j["height"][0].num(), (float)j["height"][1].num(), (float)j["radius"].num(), j["kind"].str() == "bush", {}};
+        if (loadTreeMesh(dir + j["file"].str(), &sp.mesh)) kinds.push_back(std::move(sp));
+        else std::fprintf(stderr, "cannot read the tree %s%s\n", dir.c_str(), j["file"].str().c_str());
     }
-    if (conifers.empty() || atlas.empty()) return;
-    std::vector<int> parkTrees;  // broadleaved trees of a park, put together from the atlas's leaf clusters
-    for (int k = 0; k < 4; ++k) {
-        parkTrees.push_back((int)meshes.size());
-        meshes.push_back(makeParkTree(k));
-    }
-    {
-        Image im = LoadImage((dir + atlas).c_str()), leaves = LoadImage((assetsDir + "/venues/kit/leaves.png").c_str());
-        ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-        ImageResizeCanvas(&im, im.width * 2, im.height, 0, 0, BLANK);
-        if (leaves.data) {
-            ImageFormat(&leaves, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-            for (int y = 0; y < std::min(im.height, leaves.height); ++y)  // (copied, not blended: the clear texels keep their colour)
-                std::memcpy((Color*)im.data + (size_t)y * im.width + im.width / 2, (Color*)leaves.data + (size_t)y * leaves.width,
-                            sizeof(Color) * std::min(im.width / 2, leaves.width));
-            UnloadImage(leaves);
-        }
-        treeAtlas_ = LoadTextureFromImage(im);
-        UnloadImage(im);
-    }
-    for (size_t k = 0; k < meshes.size() - parkTrees.size(); ++k)
-        for (Vector2& uv : meshes[k].uv) uv.x *= 0.5f;
-    GenTextureMipmaps(&treeAtlas_);
-    SetTextureFilter(treeAtlas_, TEXTURE_FILTER_TRILINEAR);
-    foliage_ = gfx::flatTextureSet(treeAtlas_, 0.85f);
-    if (broadleaf.empty()) broadleaf = conifers;
-    if (bushes.empty()) bushes = broadleaf;
+    if (kinds.empty()) return;
+    auto kindOf = [&](const std::string& name) {
+        for (size_t k = 0; k < kinds.size(); ++k)
+            if (kinds[k].name == name) return (int)k;
+        return -1;
+    };
 
     const rr::Track& tr = *tr_;
+    struct Mix { int group = 0, side = 0; bool all = true; float s0 = 0, s1 = 0, total = 0; std::vector<std::pair<int, float>> of; };
+    std::vector<Mix> mixes;
+    struct Hedge { int side; float s0, s1, setback; };
+    std::vector<Hedge> hedges;
+    if (char* mt = LoadFileText((dir + "mixes.json").c_str())) {
+        const mjson::Value mj = mjson::parse(mt);
+        UnloadFileText(mt);
+        // (the default first, so that what a theme or a track leaves out is still there)
+        for (const std::string& key : {std::string("default"), tr.scenery(), tr.name()})
+            for (int g = 0; g < TG_COUNT; ++g) {
+                const mjson::Value& m = mj[key.c_str()][kTreeGroups[g]];
+                Mix mix;
+                mix.group = g;
+                for (size_t i = 0; i + 1 < m.size(); i += 2) {
+                    const int k = kindOf(m[i].str());
+                    if (k >= 0 && m[i + 1].num() > 0) mix.of.push_back({k, (float)m[i + 1].num()}), mix.total += (float)m[i + 1].num();
+                }
+                if (!mix.of.empty()) mixes.push_back(mix);
+            }
+    }
+    for (const std::string& line : treeLines_) {
+        // trees GROUP [left|right|both S0 S1] SPECIES WEIGHT ...      trees hedge left|right|both S0 S1 [SETBACK]
+        std::istringstream ss(line);
+        std::string group, tok;
+        ss >> group;
+        std::vector<std::string> words;
+        while (ss >> tok) words.push_back(tok);
+        Mix mix;
+        size_t at = 0;
+        bool ok = true;
+        if (words.size() >= 3 && (words[0] == "left" || words[0] == "right" || words[0] == "both")) {
+            mix.side = words[0] == "left" ? 1 : words[0] == "right" ? -1 : 0;
+            mix.s0 = (float)std::atof(words[1].c_str()), mix.s1 = (float)std::atof(words[2].c_str());
+            mix.all = mix.s0 == 0 && mix.s1 == 0;
+            at = 3;
+        }
+        if (group == "hedge" && at == 3) {
+            const float back = words.size() > 3 ? (float)std::atof(words[3].c_str()) : 8.0f;
+            for (int side : {1, -1})
+                if (mix.side == 0 || mix.side == side) hedges.push_back({side, mix.s0, mix.all ? tr.length() : mix.s1, back});
+            continue;
+        }
+        mix.group = (int)(std::find(std::begin(kTreeGroups), std::end(kTreeGroups), group) - std::begin(kTreeGroups));
+        ok = mix.group < TG_COUNT && at < words.size();
+        for (; ok && at < words.size(); at += 2) {
+            const int k = kindOf(words[at]);
+            const float w = at + 1 < words.size() ? (float)std::atof(words[at + 1].c_str()) : 1.0f;
+            ok = k >= 0 && w > 0;
+            if (ok) mix.of.push_back({k, w}), mix.total += w;
+        }
+        if (ok) mixes.push_back(mix);
+        else std::fprintf(stderr, "venue file: cannot read 'trees%s' (line ignored)\n", line.c_str());
+    }
+    // u: 0..1. The spot is `near` a track distance and side, or far from the road altogether.
+    auto pickKind = [&](int group, bool near, float s, int side, float u) {
+        const Mix* m = nullptr;
+        for (const Mix& x : mixes)
+            if (x.group == group && (x.all || (near && (x.side == 0 || x.side == side) && tr.inSpan(s, x.s0, x.s1)))) m = &x;
+        if (!m) return -1;
+        u *= m->total;
+        for (const auto& [k, w] : m->of)
+            if ((u -= w) <= 0) return k;
+        return m->of.back().first;
+    };
+
+    treeAtlas_ = loadFoliageAtlas(dir + "atlas.png", 0.45f);
+    SetTextureFilter(treeAtlas_, TEXTURE_FILTER_TRILINEAR);
+    foliage_ = gfx::flatTextureSet(treeAtlas_, 0.85f);
+
     const Grid& G = nearGrid_;
     const int sd = (int)seed + 77;
     const float cellSize = 5.5f, tile = 96.0f;
     struct Inst { int m; Vector3 base; float yaw, scale; Vector3 tint; };
     std::map<std::pair<int, int>, std::vector<Inst>> tiles;
     int count = 0;
+    auto put = [&](const Inst& in) {
+        tiles[{(int)std::floor(in.base.x / tile), (int)std::floor(in.base.z / tile)}].push_back(in);
+        ++count;
+    };
     for (float y = G.z0 + 10; y < G.z0 + (G.nz - 1) * G.step - 10; y += cellSize)
         for (float x = G.x0 + 10; x < G.x0 + (G.nx - 1) * G.step - 10; x += cellSize) {
             int cx = (int)std::floor(x / cellSize), cy = (int)std::floor(y / cellSize);
@@ -1222,11 +1291,14 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             bool verge = false, forestLine = false;
             float park = 0;
             float vergeP = 0.5f;
+            float spotS = 0;
+            int spotSide = 0;
             int i = nearest(p, 400.0f, &dist);
             if (i >= 0) {
                 rr::TrackLoc loc = tr.locate(p, i, 4);
                 float al = std::fabs(loc.lateral);
                 const int sideT = loc.lateral > 0 ? 1 : -1;
+                spotS = loc.s, spotSide = sideT;
                 float barrier = tr.barrierOffset(loc.s, sideT, loc.halfWidth);
                 // the "forest" lines of the track file bring the trees up to the fence, with undergrowth in front
                 const float fb = forestBias(loc.s, sideT);
@@ -1248,83 +1320,67 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
                 // an authored wood is thinner behind its front hundred metres, which hide the rest
                 if (back >= 0) forest *= 1.0f - 0.65f * smoothstepf(barrier + back + 50.0f, barrier + back + 120.0f, al);
             }
-            float r = hashf(cx, cy, sd + 2);
-            int m = -1;
-            float scale = 1;
-            int pick = (int)(hashf(cx, cy, sd + 3) * 1000);
+            const float r = hashf(cx, cy, sd + 2), u = hashf(cx, cy, sd + 3), wood = forest * (forestLine ? 0.84f : 0.92f);
+            int group = -1;
             if (verge) {
                 if (hashf(cx, cy, sd + 60) > vergeP) continue;
-                m = bushes[pick % bushes.size()];
-                scale = 1.5f + 1.9f * hashf(cx, cy, sd + 4);
-            } else if (r < forest * (forestLine ? 0.84f : 0.92f)) {
-                const bool leafy = hashf(cx, cy, sd + 9) < park;
-                m = leafy ? parkTrees[pick % parkTrees.size()] : conifers[pick % conifers.size()];
-                if (leafy && hashf(cx, cy, sd + 10) < 0.35f) continue;  // wide crowns: fewer of them
-                scale = leafy ? 13.0f + 10.0f * hashf(cx, cy, sd + 4) : forestLine ? 16.0f + 11.0f * hashf(cx, cy, sd + 4) : 13.0f + 8.0f * hashf(cx, cy, sd + 4);
-            } else if (r < forest * (forestLine ? 0.84f : 0.92f) + (forestLine ? 0.16f : 0.08f) * smoothstepf(0.05f, 0.4f, forest) + 0.012f) {
-                bool bush = hashf(cx, cy, sd + 5) < (forestLine ? 0.45f : 0.55f);
-                m = bush ? bushes[pick % bushes.size()] : broadleaf[pick % broadleaf.size()];
-                scale = bush ? 1.4f + 2.2f * hashf(cx, cy, sd + 4) : 7.0f + 7.0f * hashf(cx, cy, sd + 4);
+                group = TG_SCRUB;
+            } else if (r < wood) {
+                group = hashf(cx, cy, sd + 9) < park ? TG_PARK : TG_FOREST;
+            } else if (r < wood + (forestLine ? 0.16f : 0.08f) * smoothstepf(0.05f, 0.4f, forest) + 0.012f) {
+                group = hashf(cx, cy, sd + 5) < (forestLine ? 0.45f : 0.55f) ? TG_SCRUB : TG_SINGLE;
             }
+            if (group < 0) continue;
+            const int m = pickKind(group, i >= 0, spotS, spotSide, u);
             if (m < 0) continue;
+            const Species& sp = kinds[m];
+            const float height = sp.lo + (sp.hi - sp.lo) * hashf(cx, cy, sd + 4), crown = sp.radius * height;
+            // wide crowns: fewer of them
+            if (group <= TG_PARK && crown > cellSize && hashf(cx, cy, sd + 10) > cellSize * cellSize / (crown * crown) * 1.15f) continue;
+            // and none reaching over the fence
+            if (i >= 0 && !verge && !clearOf(p, std::min(0.75f * crown, 7.0f))) continue;
             // not on steep banks
             float h0 = groundHeight(wx - 2, wz), h1 = groundHeight(wx + 2, wz);
             float h2 = groundHeight(wx, wz - 2), h3 = groundHeight(wx, wz + 2);
             if (std::max(std::fabs(h1 - h0), std::fabs(h3 - h2)) > 2.4f) continue;
-            float hue = hashf(cx, cy, sd + 6);
-            Vector3 tint = {0.82f + 0.2f * hue, 0.86f + 0.16f * hashf(cx, cy, sd + 7), 0.8f + 0.12f * hue};
-            if (m >= parkTrees[0])  // limes, planes, oaks: from a yellow green to a dark one
-                tint = {0.55f + 0.42f * hue, 0.58f + 0.28f * hashf(cx, cy, sd + 7), 0.55f + 0.35f * hashf(cx, cy, sd + 11)};
-            Inst in{m, {wx, std::min({h0, h1, h2, h3}) - 0.1f, wz}, hashf(cx, cy, sd + 8) * 2 * PI, scale / meshes[m].height, tint};
-            tiles[{(int)std::floor(wx / tile), (int)std::floor(wz / tile)}].push_back(in);
-            ++count;
+            // no two trees the same green: lighter and darker, yellower and bluer
+            const float hue = hashf(cx, cy, sd + 6) - 0.5f, light = 0.78f + 0.36f * hashf(cx, cy, sd + 7);
+            const Vector3 tint = {light * (1.0f + 0.22f * hue), light, light * (1.0f - 0.20f * hue)};
+            put({m, {wx, std::min({h0, h1, h2, h3}) - 0.1f, wz}, hashf(cx, cy, sd + 8) * 2 * PI, height, tint});
         }
-    // one mesh per kind of tree, in two levels of detail
-    treeTypes_.assign(meshes.size(), TreeType{});
-    for (size_t k = 0; k < meshes.size(); ++k) {
-        const TreeMesh& m = meshes[k];
-        TreeType& tt = treeTypes_[k];
-        tt.bush = std::find(bushes.begin(), bushes.end(), (int)k) != bushes.end();
-        // the lower branches inside a plantation get little light
-        const float aoFloor = std::find(conifers.begin(), conifers.end(), (int)k) != conifers.end() ? 0.35f : k >= (size_t)parkTrees[0] ? 0.55f : 0.6f;
-        for (int lod = 0; lod < 2; ++lod) {
-            // far away only the big cards that span the tree's height are kept
-            std::vector<int> tris;
-            for (int q = 0; q + 2 < (int)m.p.size(); q += 3) {
-                float lo = std::min({m.p[q].y, m.p[q + 1].y, m.p[q + 2].y}), hi = std::max({m.p[q].y, m.p[q + 1].y, m.p[q + 2].y});
-                // (a broadleaf tree's big cards alone are bare trunks and branches, which read as dark specks far off)
-                if (lod == 0 || hi - lo > 0.5f * m.height || (aoFloor > 0.5f && (k < (size_t)parkTrees[0] || (q / 6) % 3 == 0 || q < 30))) tris.push_back(q);
+    if (const int hk = kindOf("hedge"); hk >= 0)
+        for (const Hedge& h : hedges) {
+            const float len = h.s1 >= h.s0 ? h.s1 - h.s0 : h.s1 - h.s0 + tr.length();
+            for (float d = 0; d < len; d += 3.7f) {
+                const float s = std::fmod(h.s0 + d + 2 * tr.length(), tr.length());
+                const rr::TrackSample& q = tr.at(tr.indexAt(s));
+                const float lat = h.side * (tr.barrierOffset(s, h.side, q.halfWidth) + h.setback);
+                const Vec2 p{q.p.x + q.n.x * lat, q.p.y + q.n.y * lat};
+                if (!clearOf(p, std::min(h.setback, 3.0f) - 0.5f) || builtUpon(s, h.side, h.setback)) continue;
+                const float light = 0.88f + 0.2f * hashf((int)d, h.side, sd + 71);
+                put({hk, {p.x, groundHeight(p.x, -p.y) - 0.12f, -p.y}, std::atan2(q.t.y, q.t.x), 1.9f, {light, light, light}});
             }
-            if (lod == 1 && tris.size() < 2) {
-                tt.lod[1] = tt.lod[0];
-                continue;
-            }
+        }
+
+    treeTypes_.assign(kinds.size(), TreeType{});
+    for (size_t k = 0; k < kinds.size(); ++k) {
+        treeTypes_[k].bush = kinds[k].bush;
+        treeTypes_[k].radius = std::min(kinds[k].radius, 0.45f);
+        for (int part = 0; part < 3; ++part) {
+            const TreeMesh::Part& q = kinds[k].mesh.part[part];
             gfx::MeshBuilder mb;
-            for (int q : tris) {
-                int first = -1;
-                for (int c = 0; c < 3; ++c) {
-                    Vertex vx{};
-                    vx.p = m.p[q + c];
-                    vx.n = m.n[q + c];
-                    vx.uv = m.uv[q + c];
-                    float up = std::sqrt(std::clamp(vx.p.y / m.height, 0.0f, 1.0f));
-                    vx.c[0] = vx.c[1] = vx.c[2] = 255;
-                    vx.c[3] = (unsigned char)((aoFloor + (1 - aoFloor) * up) * 255);
-                    int id = mb.add(vx);
-                    if (first < 0) first = id;
-                }
-                mb.tri(first, first + 1, first + 2);
-            }
+            for (const Vertex& v : q.v) mb.add(v);
+            for (size_t f = 0; f + 2 < q.f.size(); f += 3) mb.tri(q.f[f], q.f[f + 1], q.f[f + 2]);
             std::vector<Mesh> built = mb.build();
-            tt.lod[lod] = built.empty() ? Mesh{} : built[0];
+            treeTypes_[k].lod[part] = built.empty() ? Mesh{} : built[0];
         }
     }
     // tiles: instance matrices (yaw, uniform scale, position; the tint in the bottom row)
-    for (auto& [key, list] : tiles) {
-        TreeTile tile;
-        tile.inst.assign(meshes.size(), {});
-        tile.box = {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
-        for (const Inst& in : list) {
+    for (auto& [key, insts] : tiles) {
+        TreeTile t;
+        t.inst.assign(kinds.size(), {});
+        t.box = {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+        for (const Inst& in : insts) {
             float c = std::cos(in.yaw) * in.scale, s = std::sin(in.yaw) * in.scale;
             Matrix M{};
             M.m0 = c; M.m1 = 0; M.m2 = -s; M.m3 = in.tint.x;
@@ -1332,21 +1388,21 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             M.m8 = s; M.m9 = 0; M.m10 = c; M.m11 = in.tint.z;
             M.m12 = in.base.x; M.m13 = in.base.y; M.m14 = in.base.z; M.m15 = 1;
             // raylib's Matrix is stored row by row; the shader reads columns
-            tile.inst[in.m].push_back(MatrixTranspose(M));
+            t.inst[in.m].push_back(MatrixTranspose(M));
             treeTypes_[in.m].total++;
-            float h = meshes[in.m].height * in.scale, r = 0.5f * h;
-            tile.box.min = Vector3Min(tile.box.min, {in.base.x - r, in.base.y, in.base.z - r});
-            tile.box.max = Vector3Max(tile.box.max, {in.base.x + r, in.base.y + h, in.base.z + r});
+            float h = in.scale, r = std::max(0.2f, kinds[in.m].radius) * in.scale;
+            t.box.min = Vector3Min(t.box.min, {in.base.x - r, in.base.y, in.base.z - r});
+            t.box.max = Vector3Max(t.box.max, {in.base.x + r, in.base.y + h, in.base.z + r});
         }
-        treeTiles_.push_back(std::move(tile));
+        treeTiles_.push_back(std::move(t));
     }
     for (TreeType& tt : treeTypes_)
         for (auto& pass : tt.vbo)
             for (unsigned& v : pass) v = tt.total ? rlLoadVertexBuffer(nullptr, tt.total * (int)sizeof(Matrix), true) : 0;
     treeMat_.layer[0] = &foliage_;
     treeMat_.alphaCut = 0.45f;
-    treeMat_.doubleSided = true;
-    treeMat_.translucency = 0.7f;
+    treeMat_.doubleSided = false;  // (every card has both faces, each with normals that point out of the crown)
+    treeMat_.translucency = 0.85f;
     treeMat_.vertexTint = true;
     treeMat_.roughness = 1.0f;
     std::printf("trees: %d\n", count);
@@ -1448,7 +1504,7 @@ void TrackScene::draw(gfx::Renderer& r) const {
 // pass 0: the camera's view; 1: the near shadow cascade; 2: the far one.
 void TrackScene::drawTrees(gfx::Renderer& r, int pass) const {
     const Vector3 cam = r.cameraPosition();
-    const float kFull = pass == 0 ? 220.0f : 130.0f, kFar = 3200.0f, kBush = 500.0f;
+    const float kFull = 105.0f, kFar = 3200.0f, kBush = pass ? 160.0f : 500.0f;
     for (size_t k = 0; k < treeTypes_.size(); ++k) {
         const TreeType& tt = treeTypes_[k];
         if (!tt.total) continue;
@@ -1458,21 +1514,28 @@ void TrackScene::drawTrees(gfx::Renderer& r, int pass) const {
             const auto& list = tile.inst[k];
             if (list.empty()) continue;
             if (pass == 0 ? !r.inView(tile.box) : !r.inShadowView(tile.box)) continue;
-            // distance from the camera to the tile (0 inside it)
-            float dx = std::max({tile.box.min.x - cam.x, 0.0f, cam.x - tile.box.max.x});
-            float dz = std::max({tile.box.min.z - cam.z, 0.0f, cam.z - tile.box.max.z});
-            float d = std::sqrt(dx * dx + dz * dz);
-            int lod = (pass == 2 || d > kFull) ? 1 : 0;
-            if (tt.bush && (d > kBush || pass == 2)) continue;
-            if (d > kFar) continue;
-            gather_[lod].insert(gather_[lod].end(), list.begin(), list.end());
+            const float d = boxDistance(tile.box, cam);  // (0 inside it)
+            if (d > kFar || (tt.bush && (d > kBush || pass == 2))) continue;
+            // (the shadows have one simple mesh of their own)
+            auto& out = gather_[pass || d > kFull ? 1 : 0];
+            out.insert(out.end(), list.begin(), list.end());
+        }
+        if (pass) {
+            // the caster is pushed back along the light by most of the crown's radius: its shadow on the ground stays where it
+            // is, but the crossed cards no longer stripe the very tree they stand for
+            const Vector3 away = Vector3Scale(r.sun().dir, tt.bush ? -0.4f * tt.radius : -0.75f * tt.radius);
+            for (Matrix& m : gather_[1]) {  // (transposed: column 3 is the position, m5 the height)
+                m.m3 += away.x * m.m5;
+                m.m7 += away.y * m.m5;
+                m.m11 += away.z * m.m5;
+            }
         }
         for (int lod = 0; lod < 2; ++lod) {
             const int n = (int)gather_[lod].size();
             if (!n) continue;
             rlUpdateVertexBuffer(tt.vbo[pass][lod], gather_[lod].data(), n * (int)sizeof(Matrix), 0);
             if (pass == 0) r.drawInstanced(tt.lod[lod], treeMat_, tt.vbo[pass][lod], n);
-            else r.drawShadowInstanced(tt.lod[lod], tt.vbo[pass][lod], n, treeAtlas_.id, treeMat_.alphaCut);
+            else r.drawShadowInstanced(tt.lod[2], tt.vbo[pass][lod], n, treeAtlas_.id, treeMat_.alphaCut);
         }
     }
 }

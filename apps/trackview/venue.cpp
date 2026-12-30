@@ -1353,6 +1353,7 @@ std::string slugOf(const std::string& name) {
 void TrackScene::loadVenue(const std::string& assetsDir) {
     const rr::Track& tr = *tr_;
     features_ = tr.features();
+    treeLines_.clear();
     const std::string path = assetsDir + "/venues/" + slugOf(tr.name()) + ".venue";
     bool defaults = true;
     if (FileExists(path.c_str())) {
@@ -1367,6 +1368,11 @@ void TrackScene::loadVenue(const std::string& assetsDir) {
             std::istringstream ss(line);
             std::string key, side, tok;
             if (!(ss >> key)) continue;
+            if (key == "trees") {  // which species stand where: read by buildTrees()
+                std::getline(ss, tok);
+                treeLines_.push_back(tok);
+                continue;
+            }
             Feature f{};
             if (key != "feature" || !(ss >> f.kind >> side >> f.s0 >> f.s1) || (side != "left" && side != "right" && side != "both")) {
                 warn("expected 'feature KIND left|right|both S0 S1 [arguments]'");

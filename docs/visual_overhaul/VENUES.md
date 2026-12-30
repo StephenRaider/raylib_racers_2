@@ -3,7 +3,7 @@
 Everything round a circuit that is not the road (stands and crowds, hoardings, fences, the pit building, trees set back
 behind them) is built by the viewer from `feature` lines. They are drawing only: the simulation never sees them.
 
-Code: `apps/trackview/venue.cpp` (the kit), `track_features.cpp` (buildings, skylines), `track_scene.cpp` (trees).
+Code: `apps/trackview/venue.cpp` (the kit), `track_features.cpp` (buildings, skylines), `track_scene.cpp` (trees, see [Trees](#trees)).
 Pictures: `assets/venues/kit/`, drawn by `tools/make_venue_atlas.py FONT_DIR OUT_DIR` (brands are invented; the fonts are
 OFL families from Google Fonts, rendered only, not shipped).
 
@@ -66,6 +66,49 @@ Arguments in order, defaults in brackets. *Setback* is metres beyond the barrier
 | `flagstand` | | the starter's stand at S0 |
 | `drain` | setback (5) | open concrete drainage channel |
 | `bank`, `concrete` | height (8) / - | raised land; concrete wall instead of armco |
+
+## Trees
+
+`forest`, `clearing` and a track's own woodland say *where* trees stand; this says *which*. Four groups are mixed separately:
+
+| Group | Stands |
+|---|---|
+| `forest` | in woods: the share of a `forest` line that is not park trees, and the woodland away from the track |
+| `park` | the park share (last argument) of a `forest` line |
+| `single` | alone in the open |
+| `scrub` | undergrowth along the fences and bushes in the open |
+
+Species (`assets/scenery/species/trees.json`; metres are the range of heights):
+
+| Name | What | Height |
+|---|---|---|
+| `oak` | broad, round, dense park tree | 13-20 |
+| `lime` | taller, egg-shaped, lighter green; also passes for a plane or a beech | 15-24 |
+| `poplar` | Lombardy column | 18-28 |
+| `cypress` | thin dark column | 9-16 |
+| `fir` | forest conifer with a bare lower trunk | 16-25 |
+| `spruce` | young conifer, branches to the ground | 8-14 |
+| `pine` | Scots pine, bare trunk, high open crown | 15-24 |
+| `palm` | feather palm | 9-16 |
+| `raintree` | wide, flat-topped tropical tree | 12-19 |
+| `holmoak` | low, gnarled, grey-green Mediterranean tree | 6-10 |
+| `laurel`, `scrub` | round green bush; dry, twiggy one | 1-3 |
+| `hedge` | clipped hedge, 1.9 m high, only through `trees hedge` | 1.9 |
+
+`assets/scenery/species/mixes.json` holds the mixes: `default`, then one entry per `scenery` word of the track files
+(`forest`, `parkland`, `tropical`, ...), then entries by a track's full name (`Magyar Park`); later ones replace the groups
+they name. A venue file overrides them with lines of its own (they do not start with `feature`):
+
+    trees GROUP [left|right|both S0 S1] SPECIES WEIGHT [SPECIES WEIGHT ...]
+    trees hedge left|right|both S0 S1 [SETBACK (8)]
+
+    trees forest oak 3 lime 4 poplar 1               # the whole circuit
+    trees park right 1200 2400 pine 1                # only here (S0 S1 = 0 0: the whole lap); the last line wins
+    trees hedge left 600 820 12                      # a clipped hedge 12 m behind the barrier
+
+Wide crowns are planted further apart, and none reaches over the fence. A tree has about 300 to 480 triangles (palm 850,
+bushes 150) up to 105 m, 14 beyond, and 6 in the shadow maps. `tools/bake_trees.py CACHE_DIR` makes all of it from Poly Haven's
+CC0 plants; add a species in its `species()`. The legacy viewer `rr_viewer` still uses `assets/scenery/trees`.
 
 ## Keeping clear of the road
 

@@ -40,6 +40,11 @@ replaced by lit grass, and prefiltered for reflections, by `tools/import_assets.
 | `kloofendal_partly_cloudy` | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) |
 | `mud_road` | [Mud Road (Pure Sky)](https://polyhaven.com/a/mud_road_puresky) |
 | `overcast_soil` | [Overcast Soil (Pure Sky)](https://polyhaven.com/a/overcast_soil_puresky) |
+| `clear_day` | [Kloofendal 43d Clear (Pure Sky)](https://polyhaven.com/a/kloofendal_43d_clear_puresky) |
+| `evening` | [Evening Road 01 (Pure Sky)](https://polyhaven.com/a/evening_road_01_puresky) |
+| `dusk` | [Qwantani Dusk 2 (Pure Sky)](https://polyhaven.com/a/qwantani_dusk_2_puresky) |
+| `night` | [Qwantani Moon Noon (Pure Sky)](https://polyhaven.com/a/qwantani_moon_noon_puresky) |
+| `overcast_day` | [Kloofendal Overcast (Pure Sky)](https://polyhaven.com/a/kloofendal_overcast_puresky) |
 
 ## assets/cars/f1_2013_01 .. 11
 
@@ -73,8 +78,9 @@ and oscillators. There are no audio files, so nothing to credit.
 
 ## assets/scenery
 
-See [assets/scenery/CREDITS.md](assets/scenery/CREDITS.md) (Low Poly Forest Tree Pack, CC BY 4.0;
-also the trees in `rr_trackview`).
+`species` (the trees of `rr_viewer2` and `rr_trackview`): baked from Poly Haven plants, CC0 1.0, see
+[assets/scenery/species/CREDITS.md](assets/scenery/species/CREDITS.md). `trees` (only the legacy `rr_viewer`): Low Poly Forest
+Tree Pack, CC BY 4.0, see [assets/scenery/CREDITS.md](assets/scenery/CREDITS.md).
 
 ## assets/fonts
 

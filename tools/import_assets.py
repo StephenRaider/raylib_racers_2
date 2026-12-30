@@ -12,15 +12,23 @@ HDRI skies (Poly Haven .exr) become assets/sky/<key>.png plus <key>.json:
     the json gives the sun's direction and irradiance, which are taken out of the image
     (the renderer lights the scene with an analytic sun instead).
 
-Needs numpy, Pillow and opencv-python (for reading OpenEXR). Run from the repo root:
+    A sky whose sun is under the horizon or behind cloud gets no sun_dir: the renderer then puts a weak light overhead,
+    and a preset (assets/presets) can bring its own. Radiances keep the HDRI's own scale, which is not a physical one
+    (a night comes out as bright as an overcast day): a preset's sky_intensity sets the level.
 
-    python3 tools/import_assets.py "D:/RR2 assets"
+Needs numpy, Pillow and something that reads OpenEXR (`pip install OpenEXR`, or an opencv-python built with it).
+Run from the repo root:
+
+    python3 tools/import_assets.py "D:/RR2 assets"             everything, from a folder with the downloaded sources
+    python3 tools/import_assets.py --skies CACHE_DIR [KEY..]   the skies; missing sources are fetched from Poly Haven
 """
 import io
+import hashlib
 import json
 import math
 import os
 import sys
+import urllib.request
 import zipfile
 
 os.environ.setdefault("OPENCV_IO_ENABLE_OPENEXR", "1")
@@ -39,10 +47,20 @@ CUTOUTS = {
     "chainlink": ("modular_chainlink_fence_2k.fbx.zip", "textures/modular_chainlink_fence_wire_diff_2k.png",
                   "textures/modular_chainlink_fence_wire_alpha_2k.png", 1024),
 }
+# key: (Poly Haven HDRI, options)
+#   saturation  1 leaves the colours alone
+#   level       luminance of the sky's irradiance on level ground, or the HDRI's own
+#   cap         radiance is rolled off above so many times the sky's median (the glare round a moon)
+#   sun         irradiance to give the sun (it was behind cloud) or the moon at the brightest spot, or False for no sun
 SKIES = {
-    "kloofendal_partly_cloudy": "kloofendal_48d_partly_cloudy_puresky_2k.exr",
-    "mud_road": "mud_road_puresky_2k.exr",
-    "overcast_soil": "overcast_soil_puresky_2k.exr",
+    "kloofendal_partly_cloudy": ("kloofendal_48d_partly_cloudy_puresky", {}),
+    "mud_road": ("mud_road_puresky", {}),
+    "overcast_soil": ("overcast_soil_puresky", {}),
+    "clear_day": ("kloofendal_43d_clear_puresky", {}),
+    "evening": ("evening_road_01_puresky", {"sun": (3.3, 2.2, 1.25)}),
+    "dusk": ("qwantani_dusk_2_puresky", {"level": 3.77, "saturation": 0.85, "sun": False}),
+    "night": ("qwantani_moon_noon_puresky", {"level": 2.02, "cap": 2.0, "saturation": 0.75, "sun": (0.02, 0.022, 0.026)}),
+    "overcast_day": ("kloofendal_overcast_puresky", {"saturation": 0.45, "sun": False}),
 }
 
 
@@ -163,21 +181,53 @@ def specular_atlas(rgb):
     return atlas
 
 
-def sky(src, key, fname):
-    import cv2
-    im = cv2.imread(os.path.join(src, fname), cv2.IMREAD_UNCHANGED)
-    if im is None:
-        raise SystemExit(f"cannot read {fname} (opencv without OpenEXR?)")
-    rgb = im[..., :3][..., ::-1].astype(np.float64)  # BGR(A) -> RGB
+def fetch_hdri(cache, name):
+    """The 2k .exr of a Poly Haven HDRI, downloaded once and checked against the site's md5."""
+    path = os.path.join(cache, name + "_2k.exr")
+    if not os.path.exists(path):
+        def get(url):
+            return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "asset-import/1"})).read()
+        info = json.loads(get("https://api.polyhaven.com/files/" + name))["hdri"]["2k"]["exr"]
+        data = get(info["url"])
+        if hashlib.md5(data).hexdigest() != info["md5"]:
+            raise SystemExit(f"{name}: the download does not match its md5")
+        os.makedirs(cache, exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+    return path
+
+
+def read_exr(path):
+    """Linear RGB, float64."""
+    try:
+        import OpenEXR
+        c = OpenEXR.File(path, separate_channels=True).channels()
+        return np.stack([c[k].pixels for k in "RGB"], -1).astype(np.float64)
+    except ImportError:
+        import cv2
+        im = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        if im is None:
+            raise SystemExit(f"cannot read {path} (pip install OpenEXR)")
+        return im[..., :3][..., ::-1].astype(np.float64)
+
+
+LUMA = np.array([0.2126, 0.7152, 0.0722])
+
+
+def sky(path, key, name, opt):
+    rgb = read_exr(path)
+    if "saturation" in opt:
+        grey = (rgb @ LUMA)[..., None]
+        rgb = np.maximum(grey + (rgb - grey) * opt["saturation"], 0)
     h, w = rgb.shape[:2]
     v = (np.arange(h) + 0.5) / h
     theta = v * math.pi                       # from the zenith
     domega = (2 * math.pi / w) * (math.pi / h) * np.sin(theta)  # solid angle per pixel, by row
-    lum = rgb @ np.array([0.2126, 0.7152, 0.0722])
+    lum = rgb @ LUMA
     # the sun: everything far brighter than the sky around it
     cut = max(np.percentile(lum, 99.9) * 4.0, 60.0)
     mask = lum > cut
-    out = {"source": fname, "licence": "CC0 (Poly Haven)"}
+    out = {"source": "https://polyhaven.com/a/" + name, "licence": "CC0 (Poly Haven)"}
     if mask.any():
         ys, xs = np.nonzero(mask)
         wgt = lum[ys, xs] * domega[ys]
@@ -200,6 +250,36 @@ def sky(src, key, fname):
         ring &= ~mask
         fill = np.median(rgb[ring], axis=0) if ring.any() else np.array([cut] * 3)
         rgb[mask] = fill
+    if opt.get("sun") is not None:
+        for k in ("sun_dir", "sun_irradiance", "sun_pixels"):
+            out.pop(k, None)
+        if opt["sun"]:  # where the glow is brightest
+            top = lum * (theta < math.pi / 2)[:, None]
+            glow = top > np.percentile(top, 99.97)
+            d = (directions(h, w)[glow] * top[glow][:, None]).sum(0)
+            out["sun_dir"] = [round(float(c), 5) for c in d / np.linalg.norm(d)]
+            out["sun_irradiance"] = list(opt["sun"])
+    if "cap" in opt:
+        l = rgb @ LUMA
+        c = opt["cap"] * float(np.median(l[: h // 2]))
+        # stars are points: only the smooth glow is rolled off, or they would dim with it
+        s = l.copy()
+        for _ in range(3):
+            s = np.minimum(s, np.minimum(np.roll(s, 3, 1), np.roll(s, -3, 1)))
+        if "sun_dir" in out:
+            s = np.where(directions(h, w) @ np.array(out["sun_dir"]) > math.cos(math.radians(6)), l, s)
+        k = np.where(s > 0.5 * c, 0.5 * c + 0.5 * c * (1 - np.exp(-(s - 0.5 * c) / (0.5 * c))), s) / np.maximum(s, 1e-9)
+        rgb *= k[..., None]
+        if "sun_dir" in out:  # no coloured patch where the moon was
+            ang = np.degrees(np.arccos(np.clip(directions(h, w) @ np.array(out["sun_dir"]), -1, 1)))
+            tone = np.median(rgb[(ang > 9) & (ang < 11)], axis=0)
+            f = np.clip((9 - ang) / 4, 0, 1)[..., None]
+            rgb = rgb * (1 - f) + tone * (1 + 0.15 * np.clip((9 - ang) / 9, 0, 1)[..., None]) * f
+    if "level" in opt:
+        gain = opt["level"] / float((rgb * np.clip(np.cos(theta) * domega, 0, None)[:, None, None]).sum((0, 1)) @ LUMA)
+        rgb *= gain
+        if "sun_irradiance" in out and not opt.get("sun"):
+            out["sun_irradiance"] = [round(c * gain, 4) for c in out["sun_irradiance"]]
     # sky irradiance on an upward-facing surface, for reference
     up = np.clip(np.cos(theta) * domega, 0, None)
     sky_up = (rgb * up[:, None, None]).sum((0, 1))
@@ -225,13 +305,20 @@ def sky(src, key, fname):
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
-    src = sys.argv[1]
-    for key, (acg, size, _) in MATERIALS.items():
-        print("material", key, "<-", acg, "->", material(src, key, acg, size))
-    for key, (zname, colour, alpha, size) in CUTOUTS.items():
-        print("cutout", key, "->", cutout(src, key, zname, colour, alpha, size))
-    for key, fname in SKIES.items():
-        info = sky(src, key, fname)
+    only = sys.argv[3:] or list(SKIES)
+    if sys.argv[1] == "--skies":
+        if len(sys.argv) < 3 or any(k not in SKIES for k in only):
+            raise SystemExit(__doc__)
+        src = sys.argv[2]
+    else:
+        src, only = sys.argv[1], list(SKIES)
+        for key, (acg, size, _) in MATERIALS.items():
+            print("material", key, "<-", acg, "->", material(src, key, acg, size))
+        for key, (zname, colour, alpha, size) in CUTOUTS.items():
+            print("cutout", key, "->", cutout(src, key, zname, colour, alpha, size))
+    for key in only:
+        name, opt = SKIES[key]
+        info = sky(fetch_hdri(src, name), key, name, opt)
         print("sky", key, info.get("sun_dir"), info.get("sun_irradiance"), "sky up", info["sky_irradiance_up"])
 
 
