@@ -94,3 +94,44 @@ feature marshal both 420 5150 240
 feature tvtower left 650 4500 24 7 700
 feature poles both 420 5150 130 3.4 9 1
 feature parking right 1500 1700 30 4 0.8
+
+# ================ round 3: lakes, yards and red earth between the palms
+style kerbs green yellow
+style turf 0.062 0.110 0.026
+
+# --- the landmark: more of the leaf roofs, over the stand of the last sweep
+feature leafroof left 3910 4080 8 16
+feature pond right 130 130 70 40 20
+feature pond right 1190 1190 90 40 22
+feature pond right 1830 1830 60 34 17
+feature pond left 2340 2340 58 40 18
+feature pond right 3120 3120 50 28 14
+feature lane right 430 640 14 11 3.6 1 2
+feature lane left 420 900 12 14 3.6 1 2
+feature lane right 1330 1880 12 12 3.6 1 2
+feature lane left 1340 2060 12 14 3.6 1 2
+feature lane right 1120 1132 14 130 3.4 2 5
+feature lane left 1750 1762 14 90 3.4 2 5
+feature lane left 2070 2580 13 14 3.6 1 2
+feature lane right 3010 3300 12 12 3.6 1 2
+feature lane left 2960 3900 14 13 3.6 1 2
+feature lane right 3900 4400 12 10 3.6 1 2
+feature lane right 4930 5190 12 10 3.6 1 2
+feature depot both 470 560 9
+feature depot right 850 900 12
+feature depot left 980 1030 12
+feature depot right 1370 1420 12
+feature depot left 1700 1760 12
+feature depot right 1980 2030 13
+feature depot right 2430 2560 13 70
+feature depot left 2930 2990 12
+feature depot right 3370 3420 14
+feature depot left 3640 3690 12
+feature depot right 3990 4050 13
+feature depot left 4430 4470 12
+feature depot right 4840 4900 9
+feature scatter right 640 2000 14 14 30
+feature scatter left 640 2000 14 14 34
+feature scatter both 2060 4500 14 12 34
+feature patches both 420 2600 8 60 34 8 0
+feature patches both 2600 5180 8 50 34 8 0

@@ -201,3 +201,63 @@ feature serviceroad left 2860 3000 8 4
 feature serviceroad right 4000 4180 10 4
 feature poles right 420 4150 110 3 7 1
 feature parking right 4060 4180 24 4 0.85
+
+# ================ round 3: the valley floor inside the lap, and the ruin over it
+style kerbs green white red
+style grass 0.20 0.55 0.9
+style turf 0.090 0.100 0.034
+
+# --- the landmark: the old castle above the bowl, vineyards climbing to it, the village roofs beside it
+feature castle left 2052 2052 58 14
+feature castle left 860 860 122 15
+feature vines left 1960 2060 34 22
+feature vines left 1380 1560 38 40
+feature vines left 2240 2340 32 20
+feature vines right 1280 1420 26 44
+feature vines right 1480 1560 40 60
+feature vines right 2780 2960 40 60
+feature vines right 3000 3150 34 50
+# --- ways between the vines, service tracks
+feature lane right 1090 1560 12 14 3.6 1 2
+feature lane right 1470 1482 16 120 3 2 5
+feature lane right 1700 2280 12 10 3.6 1 2
+feature lane right 2280 3440 10 12 3.6 1 2
+feature lane right 2620 2634 14 150 3 2 6
+feature lane right 3160 3174 14 130 3 2 6
+feature lane right 2980 3440 92 70 3 2 8
+feature lane left 1290 1880 32 34 3.2 2 3
+feature lane left 2440 2960 32 28 3.4 1 4
+feature lane left 3190 3640 36 26 3.4 1 4
+feature pond right 1455 1455 96 30 17
+feature pond right 2960 2960 110 36 20
+# --- yards at the corners
+feature depot right 1010 1050 9
+feature depot right 1340 1380 16
+feature depot right 1530 1580 16
+feature depot left 1130 1200 9
+feature depot right 1740 1790 16
+feature depot right 1880 1930 16
+feature depot right 2110 2160 16
+feature depot right 2390 2440 15
+feature depot right 2590 2640 14
+feature depot left 2890 2950 14
+feature depot right 3130 3180 15
+feature depot right 3400 3450 14
+feature depot right 3690 3730 10
+feature depot right 3900 3960 14
+feature scatter right 1080 1880 15 60 27
+feature scatter right 2280 3440 15 60 30
+feature scatter left 1290 1600 32 40 32
+feature scatter right 3660 3980 12 40 26
+feature patches right 420 1900 8 50 26 7 0
+feature patches right 2280 3450 8 80 30 8 0
+feature patches right 3650 4180 7 40 26 6 0
+feature patches left 670 4180 28 50 36 9 0
+feature patches right 680 3450 14 130 42 14 3
+feature patches left 670 4180 34 90 50 14 3
+feature earthbank right 1610 1700 14 3 14
+feature earthbank right 2480 2590 16 3 14
+feature scatter right 760 1080 11 26 24
+feature scatter left 780 1080 12 24 28
+feature patches both 720 1090 7 34 18 6 0
+feature vines right 960 1060 26 30

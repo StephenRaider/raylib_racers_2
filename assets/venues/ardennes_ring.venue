@@ -127,3 +127,30 @@ feature poles both 420 6600 85 4 9 1
 feature tvtower left 800 6300 6 6 760
 feature tvtower right 1300 6200 6 6 880
 feature brakeboards left 0 6899
+
+# ================ round 3
+style kerbs red yellow
+# --- the landmark: the ruined keep on the shoulder above the climb
+feature clearing left 1806 1896
+feature forest left 1806 1896 0.9 74 0.2
+feature castle left 1850 1850 36 17
+feature depot right 330 380 9
+feature depot right 1010 1040 9
+feature depot left 1370 1410 8
+feature depot left 2150 2180 10
+feature depot right 2380 2420 9
+feature depot left 2640 2680 7
+feature depot right 3290 3330 9
+feature depot left 3830 3880 12
+feature depot right 4380 4420 9
+feature depot left 4560 4610 12
+feature depot right 5130 5170 9
+feature depot left 6400 6430 9
+feature lane left 2150 2590 14 14 3.4 1 2
+feature lane right 2860 3140 12 12 3.4 1 2
+feature lane left 3500 3890 16 14 3.4 1 2
+feature lane right 4310 4690 12 12 3.4 1 2
+feature lane left 5210 5640 12 12 3.4 1 2
+feature scatter both 1980 3300 10 14 36
+feature scatter both 3500 6400 10 12 38
+feature patches both 650 6600 6 22 32 6 0

@@ -142,6 +142,14 @@ private:
     // (docs/visual_overhaul/VENUES.md), plus a few defaults every track gets.
     std::vector<rr::Track::Feature> features_;  // the track file's lines, then the venue file's, then the defaults
     std::vector<std::string> treeLines_;  // the venue file's "trees" lines (without that word), for buildTrees()
+    // The venue file's "style" lines: what makes this circuit look like itself (VENUES.md). Empty: the usual.
+    struct Style {
+        std::vector<Vector3> kerbs;           // paint tints of the blocks, in turn (red, white)
+        std::vector<int> runoff;              // colours (venue.cpp's kColours) of the bands behind the kerbs where cars run wide
+        std::vector<float> grass;             // dry, farmland, long: the terrain's landParams
+        std::vector<float> turf;              // r g b: the grass itself
+    } style_;
+    bool parseStyle(const std::string& line);  // (without the word "style"); false: not understood
     void loadVenue(const std::string& assetsDir);
     void buildVenue(const std::string& assetsDir);
     gfx::TextureSet venueAtlas_, venueFence_;

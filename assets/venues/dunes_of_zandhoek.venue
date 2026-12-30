@@ -98,3 +98,20 @@ feature poles both 260 3900 70 3 8 1
 feature marshal both 280 3880 190
 feature tvtower left 700 3500 5 5 620
 feature brakeboards left 0 4259
+
+# ================ round 3
+style kerbs orange white
+# --- the landmark: the lighthouse on the dunes behind the last bends
+feature lighthouse left 3560 3560 44 32
+feature lighthouse right 1840 1840 46 26
+feature depot right 560 595 9
+feature depot left 1110 1130 9
+feature depot right 1112 1140 9
+feature depot right 1830 1850 9
+feature depot right 2350 2395 9
+feature depot left 2600 2622 9
+feature depot left 3245 3270 8
+feature depot right 3505 3530 9
+feature depot right 3780 3880 10 60
+feature lane right 3700 3940 14 12 3.4 1 2
+feature patches both 420 3950 6 40 36 8 3

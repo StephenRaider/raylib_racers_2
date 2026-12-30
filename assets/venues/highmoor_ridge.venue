@@ -94,3 +94,73 @@ feature poles right 400 4300 110 4 8 1
 feature marshal both 400 4280 240
 feature tvtower left 900 4000 5 5 800
 feature brakeboards left 0 4599
+
+# ================ round 3: the moor itself, and the landmark
+style kerbs blue white
+style runoff blue
+style grass 0.10 0.25 1.0
+style turf 0.088 0.098 0.034
+
+# --- the landmark: a stone railway viaduct over the drop to turn 9, its arches running off into the valley on both sides
+feature viaduct both 2560 2560 17 210 14
+
+# --- heather, bracken and gorse in patches, thickest near the road
+feature patches right 420 1780 9 80 34 11 1
+feature patches left 620 1780 11 60 36 11 1
+feature patches both 1820 2660 9 60 32 11 1
+feature patches both 2760 4150 10 75 36 11 1
+feature patches right 640 1100 12 60 48 9 2
+feature patches left 1050 1780 14 60 46 9 2
+feature patches right 2300 2660 12 60 44 9 6
+feature patches left 2860 3400 12 60 48 9 6
+feature patches right 3150 4140 14 70 52 10 2
+feature patches both 380 4150 16 90 70 13 3
+
+# --- walls across the fields, farm tracks, sheep and bales
+feature stonewall right 700 740 12 1.1 140
+feature stonewall right 1000 1010 10 1.1 130
+feature stonewall right 1330 1350 12 1.1 150
+feature stonewall right 1640 1700 12 1.1 120
+feature stonewall right 3200 3230 130 1.1 11
+feature stonewall right 3560 3600 11 1.1 120
+feature stonewall right 3880 3900 150 1.1 11
+feature stonewall left 1150 1180 11 1.1 110
+feature stonewall left 1700 1720 10 1.1 90
+feature stonewall left 2950 2990 11 1.1 110
+feature stonewall left 3300 3320 11 1.1 100
+feature stonewall left 3800 3820 110 1.1 10
+feature lane right 660 1500 24 34 3.2 2 5
+feature lane right 1500 1800 34 16 3.2 2 4
+feature lane right 1080 1090 14 130 3 2 4
+feature lane left 1000 1420 26 22 3.2 2 4
+feature lane left 1560 1900 30 20 3.4 1 4
+feature lane right 2200 2540 20 26 3.4 1 4
+feature lane left 2300 2520 26 18 3.2 2 4
+feature lane right 3140 3480 22 30 3.2 2 5
+feature lane right 3480 4120 30 18 3.4 1 5
+feature lane left 3140 3660 26 20 3.4 1 4
+feature lane left 3790 4140 18 30 3.2 2 4
+feature scatter right 700 1500 20 80 44 1
+feature scatter left 1040 1780 20 60 50 1
+feature scatter right 3140 4100 22 80 46 1
+feature scatter left 2860 3680 22 60 50 1
+feature pond right 890 890 34 26 13
+feature pond right 3330 3330 40 24 12
+
+# --- the marshals' yards at the corners, their odds and ends along the fence
+feature depot right 560 600 9
+feature depot right 1190 1230 9
+feature depot right 1850 1900 9
+feature depot left 2100 2130 10
+feature depot right 2700 2760 9
+feature depot right 3100 3130 9
+feature depot right 3700 3740 10
+feature depot right 4210 4260 10
+feature depot left 1410 1440 24
+feature scatter right 400 640 8 24 26
+feature scatter right 1520 1800 9 26 30
+feature scatter left 2400 2660 9 22 30
+feature scatter right 4130 4300 9 40 24
+feature patches right 400 620 8 40 22 6 0
+feature patches both 1780 2300 7 24 24 5 0
+feature patches both 3660 4300 7 24 26 5 0
