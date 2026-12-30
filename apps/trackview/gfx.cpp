@@ -2856,8 +2856,8 @@ void StaticMesh::build(std::vector<Mesh>& meshes, bool keepOrder, int few) {
         g.h = Vector3Scale(Vector3Subtract(bb.max, bb.min), 0.5f);
         groups.push_back(g);
         UnloadMesh(m);
+        m = Mesh{};
     }
-    meshes.clear();
     if (idx.empty()) return;
     vao = rlLoadVertexArray();
     rlEnableVertexArray(vao);

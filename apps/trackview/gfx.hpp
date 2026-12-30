@@ -103,7 +103,7 @@ struct StaticMesh {
     std::vector<Cluster> clusters;
     std::vector<Group> groups;
     unsigned vao = 0, vbo[2] = {0, 0}, ebo = 0;
-    // Takes the meshes (with their CPU copies) over and unloads them. keepOrder: the triangles stay in the order they
+    // Takes the meshes (with their CPU copies) over and unloads them, leaving empty ones in the list. keepOrder: the triangles stay in the order they
     // were built in (blended materials, which overlap). few: triangles a cluster may have whatever its size.
     void build(std::vector<Mesh>& meshes, bool keepOrder, int few = 96);
     void unload();
