@@ -273,25 +273,22 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
 }
 
 void TrackScene::finishPart(Part& p) {
-    {
-        p.boxes.clear();
-        for (Mesh& mesh : p.lod) {
-            for (float** a : {&mesh.vertices, &mesh.normals, &mesh.tangents, &mesh.texcoords, &mesh.texcoords2}) {
-                MemFree(*a);
-                *a = nullptr;
-            }
-            MemFree(mesh.colors);
-            mesh.colors = nullptr;
+    p.boxes.clear();
+    for (Mesh& mesh : p.meshes) p.boxes.push_back(GetMeshBoundingBox(mesh));
+    if (!p.cutout) {
+        const bool blended = p.mat.decal || p.late || p.mat.alphaCut > 0;  // (cut-outs blend at their edges)
+        const int few = p.mat.ground == 1 ? 600 : 96;  // (the land is an even grid)
+        p.geo.build(p.meshes, blended, few);
+        if (!p.lod.empty()) p.geoLod.build(p.lod, blended, few);
+        return;
+    }
+    for (Mesh& mesh : p.meshes) {
+        for (float** a : {&mesh.vertices, &mesh.normals, &mesh.tangents, &mesh.texcoords, &mesh.texcoords2}) {
+            MemFree(*a);
+            *a = nullptr;
         }
-        for (Mesh& mesh : p.meshes) {
-            p.boxes.push_back(GetMeshBoundingBox(mesh));
-            for (float** a : {&mesh.vertices, &mesh.normals, &mesh.tangents, &mesh.texcoords, &mesh.texcoords2}) {
-                MemFree(*a);
-                *a = nullptr;
-            }
-            MemFree(mesh.colors);
-            mesh.colors = nullptr;
-        }
+        MemFree(mesh.colors);
+        mesh.colors = nullptr;
     }
 }
 
@@ -299,8 +296,11 @@ void TrackScene::unload() {
     for (Part& p : parts_) {
         for (Mesh& m : p.meshes) UnloadMesh(m);
         for (Mesh& m : p.lod) UnloadMesh(m);
+        p.geo.unload();
+        p.geoLod.unload();
     }
     parts_.clear();
+    order_.clear();
     if (groundMap_.tex) rlUnloadTexture(groundMap_.tex);
     groundMap_ = GroundMap{};
     lampHeads_.clear();
@@ -1280,7 +1280,7 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
 
     const Grid& G = nearGrid_;
     const int sd = (int)seed + 77;
-    const float cellSize = 5.5f, tile = 96.0f;
+    const float cellSize = 5.5f, tile = 48.0f;
     struct Inst { int m; Vector3 base; float yaw, scale; Vector3 tint; };
     std::map<std::pair<int, int>, std::vector<Inst>> tiles;
     int count = 0;
@@ -1404,6 +1404,26 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
         }
         treeTiles_.push_back(std::move(t));
     }
+    {   // the boxes of the 96 m tiles
+        std::map<std::pair<int, int>, BoundingBox> whole;
+        auto parent = [](std::pair<int, int> k) { return std::pair<int, int>{(int)std::floor(k.first / 2.0f), (int)std::floor(k.second / 2.0f)}; };
+        size_t i = 0;
+        for (const auto& kv : tiles) {
+            const BoundingBox& b = treeTiles_[i++].box;
+            const auto [it, isNew] = whole.try_emplace(parent(kv.first), b);
+            if (!isNew) it->second = {Vector3Min(it->second.min, b.min), Vector3Max(it->second.max, b.max)};
+        }
+        i = 0;
+        std::vector<std::pair<std::pair<int, int>, int>> order;
+        for (const auto& kv : tiles) {
+            order.push_back({parent(kv.first), (int)i});
+            treeTiles_[i++].lodBox = whole[parent(kv.first)];
+        }
+        std::stable_sort(order.begin(), order.end());
+        std::vector<TreeTile> sorted;
+        for (const auto& o : order) sorted.push_back(std::move(treeTiles_[o.second]));
+        treeTiles_ = std::move(sorted);
+    }
     for (TreeType& tt : treeTypes_)
         for (auto& pass : tt.vbo)
             for (unsigned& v : pass) v = tt.total ? rlLoadVertexBuffer(nullptr, tt.total * (int)sizeof(Matrix), true) : 0;
@@ -1480,69 +1500,132 @@ float boxDistance(const BoundingBox& b, Vector3 p) {
 }
 }  // namespace
 
-const Mesh& TrackScene::pick(const Part& p, size_t i, Vector3 cam, bool coarse) const {
-    if (p.lod.empty()) return p.meshes[i];
-    return (coarse || boxDistance(p.boxes[i], cam) > p.lodDist) ? p.lod[i] : p.meshes[i];
+float TrackScene::lowestGround(Vector3 at, float reach) const {
+    float low = 1e9f;
+    const float step = std::max(reach / 8.0f, 4.0f);
+    for (float z = -reach; z <= reach; z += step)
+        for (float x = -reach; x <= reach; x += step) low = std::min(low, groundHeight(at.x + x, at.z + z));
+    return low - 6.0f;  // (between the samples)
 }
 
-void TrackScene::drawShadows(gfx::Renderer& r) const {
-    const Vector3 cam = r.cameraPosition();
-    for (const Part& p : parts_) {
-        if (!p.shadows || p.cutout || (p.night && !lampsOn_) || (p.maxDist > 0 && r.cascade() == 1)) continue;
-        // the ground casts from a little below itself: its gentle slopes would otherwise shade themselves in stripes
-        const Matrix at = p.mat.ground ? MatrixTranslate(0, r.cascade() == 1 ? -1.5f : -0.35f, 0) : MatrixIdentity();
-        for (size_t i = 0; i < p.meshes.size(); ++i)
-            if (r.inShadowView(p.boxes[i]))
-                r.drawShadow(pick(p, i, cam, r.cascade() == 1), at, p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
+// The clusters of a part that pass in(centre, half size), into ranges_[0] (as built) and [1] (coarser copies). byDistance:
+// the nearer ones first, in bands, so that they hide the others.
+template <class In>
+void TrackScene::gather(const Part& p, float maxDist, Vector3 cam, bool coarse, bool byDistance, int slice, int slices, In in) const {
+    for (gfx::Ranges& r : ranges_) r.clear();
+    for (gfx::Ranges& r : band_) r.clear();
+    for (size_t g = 0; g < p.boxes.size(); ++g) {
+        const float d = boxDistance(p.boxes[g], cam);
+        if (maxDist > 0 && d >= maxDist) continue;
+        const bool low = !p.geoLod.groups.empty() && (coarse || d > p.lodDist);
+        const gfx::StaticMesh& m = low ? p.geoLod : p.geo;
+        const auto& grp = m.groups[g];
+        if (!in(grp.c, grp.h)) continue;
+        for (int k = grp.first; k < grp.first + grp.count; ++k) {
+            const auto& c = m.clusters[k];
+            if (slices > 1 && (int)((long long)k * slices / (long long)m.clusters.size()) != slice) continue;
+            if (!in(c.c, c.h)) continue;
+            if (!byDistance || low) { ranges_[low].add(c); continue; }
+            const float dx = std::max(std::fabs(c.c.x - cam.x) - c.h.x, 0.0f), dz = std::max(std::fabs(c.c.z - cam.z) - c.h.z, 0.0f), d2 = dx * dx + dz * dz;
+            band_[d2 < 40.0f * 40 ? 0 : d2 < 120.0f * 120 ? 1 : d2 < 350.0f * 350 ? 2 : 3].add(c);
+        }
     }
-    drawTrees(r, 1 + r.cascade());
+    if (byDistance)
+        for (const gfx::Ranges& b : band_) ranges_[0].append(b);
+}
+
+void TrackScene::drawShadows(gfx::Renderer& r, int slice, int slices) const {
+    const Vector3 cam = r.cameraPosition();
+    const bool far = r.cascade() == 1;
+    for (const Part& p : parts_) {
+        if (!p.shadows || p.cutout || (p.night && !lampsOn_) || (p.maxDist > 0 && far)) continue;
+        // the ground casts from a little below itself: its gentle slopes would otherwise shade themselves in stripes
+        const Matrix at = p.mat.ground ? MatrixTranslate(0, far ? -1.5f : -0.35f, 0) : MatrixIdentity();
+        gather(p, 0, cam, far, false, slice, slices, [&](Vector3 c, Vector3 h) { return r.inShadowView(c, h); });
+        r.drawShadow(p.geo, ranges_[0], at, p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
+        r.drawShadow(p.geoLod, ranges_[1], at, p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
+    }
+    drawTrees(r, 1 + r.cascade(), slice, slices);
 }
 
 void TrackScene::draw(gfx::Renderer& r) const {
     const Vector3 cam = r.cameraPosition();
+    if (order_.size() != parts_.size()) {
+        // solid things first (they hide the ground, whose shading costs the most), then the road, then the land; then the
+        // cut-outs, whose edges blend with what is behind them
+        order_.resize(parts_.size());
+        for (size_t i = 0; i < order_.size(); ++i) order_[i] = (int)i;
+        auto rank = [&](int i) {
+            const gfx::Material& m = parts_[i].mat;
+            if (m.decal) return 9;
+            return m.alphaCut > 0 ? 5 : m.ground == 1 ? 4 : m.ground ? 3 : m.depthBias != 0 ? 2 : 0;
+        };
+        std::stable_sort(order_.begin(), order_.end(), [&](int a, int b) { return rank(a) < rank(b); });
+    }
     for (int late = 0; late < 2; ++late) {
-        for (const Part& p : parts_)
-            if (p.late == (late == 1) && !p.cutout && (!p.night || lampsOn_))
-                for (size_t i = 0; i < p.meshes.size(); ++i)
-                    if (r.inView(p.boxes[i]) && (p.maxDist <= 0 || boxDistance(p.boxes[i], cam) < p.maxDist)) r.draw(pick(p, i, cam, false), p.mat, MatrixIdentity());
+        for (int i : order_) {
+            const Part& p = parts_[i];
+            if (p.late != (late == 1) || p.cutout || (p.night && !lampsOn_)) continue;
+            gather(p, p.maxDist, cam, false, !p.mat.decal && p.mat.alphaCut <= 0, 0, 1, [&](Vector3 c, Vector3 h) { return r.inView(c, h); });
+            r.draw(p.geo, ranges_[0], p.mat);
+            r.draw(p.geoLod, ranges_[1], p.mat);
+        }
         if (!late) drawTrees(r, 0);
     }
 }
 
 // pass 0: the camera's view; 1: the near shadow cascade; 2: the far one.
-void TrackScene::drawTrees(gfx::Renderer& r, int pass) const {
+void TrackScene::drawTrees(gfx::Renderer& r, int pass, int slice, int slices) const {
     const Vector3 cam = r.cameraPosition();
     const float kFull = 105.0f, kFar = 3200.0f, kBush = pass ? 160.0f : 500.0f;
+    // the tiles that matter
+    seen_.clear();
+    for (size_t i = 0; i < treeTiles_.size(); ++i) {
+        const TreeTile& t = treeTiles_[i];
+        if (pass == 0 ? !r.inView(t.box) : !r.inShadowView(t.box)) continue;
+        const float d = boxDistance(t.lodBox, cam);  // (0 inside it)
+        if (d > kFar && pass != 2) continue;
+        int flags = pass == 2 ? 3 : (d > kFull ? 1 : 0) | (d > kBush ? 2 : 0);  // 1: coarse, 2: no bushes
+        seen_.push_back({flags, (int)i});
+    }
+    const Vector3 sun = r.sun().dir;
+    unsigned long long key = 1469598103934665603ull;
+    auto mix = [&](unsigned long long v) { key = (key ^ v) * 1099511628211ull; };
+    for (const auto& [flags, i] : seen_) mix((unsigned long long)i << 8 | (unsigned)flags);
+    if (pass)
+        for (float v : {sun.x, sun.y, sun.z}) mix((unsigned long long)(long long)(v * 1e6f));
     for (size_t k = 0; k < treeTypes_.size(); ++k) {
         const TreeType& tt = treeTypes_[k];
-        if (!tt.total) continue;
-        gather_[0].clear();
-        gather_[1].clear();
-        for (const TreeTile& tile : treeTiles_) {
-            const auto& list = tile.inst[k];
-            if (list.empty()) continue;
-            if (pass == 0 ? !r.inView(tile.box) : !r.inShadowView(tile.box)) continue;
-            const float d = boxDistance(tile.box, cam);  // (0 inside it)
-            if (d > kFar || (tt.bush && (d > kBush || pass == 2))) continue;
-            // (the shadows have one simple mesh of their own)
-            auto& out = gather_[pass || d > kFull ? 1 : 0];
-            out.insert(out.end(), list.begin(), list.end());
-        }
-        if (pass) {
-            // the caster is pushed back along the light by most of the crown's radius: its shadow on the ground stays where it
-            // is, but the crossed cards no longer stripe the very tree they stand for
-            const Vector3 away = Vector3Scale(r.sun().dir, tt.bush ? -0.4f * tt.radius : -0.75f * tt.radius);
-            for (Matrix& m : gather_[1]) {  // (transposed: column 3 is the position, m5 the height)
-                m.m3 += away.x * m.m5;
-                m.m7 += away.y * m.m5;
-                m.m11 += away.z * m.m5;
+        if (!tt.total || (int)(k % slices) != slice) continue;
+        if (tt.key[pass] != key) {
+            tt.key[pass] = key;
+            gather_[0].clear();
+            gather_[1].clear();
+            for (const auto& [flags, i] : seen_) {
+                const auto& list = treeTiles_[i].inst[k];
+                if (list.empty() || (tt.bush && (flags & 2))) continue;
+                // (the shadows have one simple mesh of their own)
+                auto& out = gather_[pass || (flags & 1) ? 1 : 0];
+                out.insert(out.end(), list.begin(), list.end());
+            }
+            if (pass) {
+                // the caster is pushed back along the light by most of the crown's radius: its shadow on the ground stays where it
+                // is, but the crossed cards no longer stripe the very tree they stand for
+                const Vector3 away = Vector3Scale(sun, tt.bush ? -0.4f * tt.radius : -0.75f * tt.radius);
+                for (Matrix& m : gather_[1]) {  // (transposed: column 3 is the position, m5 the height)
+                    m.m3 += away.x * m.m5;
+                    m.m7 += away.y * m.m5;
+                    m.m11 += away.z * m.m5;
+                }
+            }
+            for (int lod = 0; lod < 2; ++lod) {
+                const int n = tt.held[pass][lod] = (int)gather_[lod].size();
+                if (n) gfx::streamBuffer(tt.vbo[pass][lod], gather_[lod].data(), n * (int)sizeof(Matrix), tt.total * (int)sizeof(Matrix));
             }
         }
         for (int lod = 0; lod < 2; ++lod) {
-            const int n = (int)gather_[lod].size();
+            const int n = tt.held[pass][lod];
             if (!n) continue;
-            gfx::prof::upload(n * (long long)sizeof(Matrix));
-            rlUpdateVertexBuffer(tt.vbo[pass][lod], gather_[lod].data(), n * (int)sizeof(Matrix), 0);
             if (pass == 0) r.drawInstanced(tt.lod[lod], treeMat_, tt.vbo[pass][lod], n);
             else r.drawShadowInstanced(tt.lod[2], tt.vbo[pass][lod], n, treeAtlas_.id, treeMat_.alphaCut);
         }

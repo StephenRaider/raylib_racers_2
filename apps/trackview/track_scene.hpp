@@ -12,7 +12,10 @@ public:
     bool build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err);
     void unload();
 
-    void drawShadows(gfx::Renderer& r) const;
+    // slice of slices: the far cascade is drawn a part at a time (gfx::Renderer::beginFarShadows)
+    void drawShadows(gfx::Renderer& r, int slice = 0, int slices = 1) const;
+    // A height no ground within `reach` metres of this spot is below.
+    float lowestGround(Vector3 at, float reach) const;
     void draw(gfx::Renderer& r) const;
     // See-through meshes (fences): blended, no depth writes, so they go over the sky and the cars. Call after both.
     void drawCutouts(gfx::Renderer& r) const;
@@ -42,9 +45,10 @@ public:
 private:
     const rr::Track* tr_ = nullptr;
     struct Part {
-        std::vector<Mesh> meshes;
+        std::vector<Mesh> meshes;        // as built; finishPart() moves them into geo (except the cutouts')
         std::vector<BoundingBox> boxes;  // one per mesh, for culling
         std::vector<Mesh> lod;           // optional coarser copies of meshes, used past lodDist
+        gfx::StaticMesh geo, geoLod;     // the same, one group per mesh
         float lodDist = 0;
         gfx::Material mat;
         bool shadows = true;
@@ -75,17 +79,23 @@ private:
         float radius = 0.3f;  // of the crown, for a tree 1 m tall
         int total = 0;
         unsigned vbo[3][2] = {};  // per pass (colour, near shadows, far shadows) and level of detail
+        mutable int held[3][2] = {};                 // instances in them
+        mutable unsigned long long key[3] = {};      // which tiles those are
     };
     std::vector<TreeType> treeTypes_;
     struct TreeTile {
         BoundingBox box{};
+        BoundingBox lodBox{};                   // of the 96 m tile it is a quarter of, whose distance picks the detail
         std::vector<std::vector<Matrix>> inst;  // per tree type
     };
     std::vector<TreeTile> treeTiles_;
     gfx::Material treeMat_;
     mutable std::vector<Matrix> gather_[2];
-    void drawTrees(gfx::Renderer& r, int pass) const;
-    const Mesh& pick(const Part& p, size_t i, Vector3 cam, bool coarse) const;
+    void drawTrees(gfx::Renderer& r, int pass, int slice = 0, int slices = 1) const;
+    mutable std::vector<std::pair<int, int>> seen_;      // (flags, tile), scratch
+    mutable gfx::Ranges ranges_[2], band_[4];            // scratch: full and coarse; by distance
+    template <class In> void gather(const Part& p, float maxDist, Vector3 cam, bool coarse, bool byDistance, int slice, int slices, In in) const;
+    mutable std::vector<int> order_;                     // parts_ as they are drawn: what hides most first, the ground last
 
     // terrain heights, for groundHeight(): a fine grid near the track and a coarse one beyond
     struct Grid {

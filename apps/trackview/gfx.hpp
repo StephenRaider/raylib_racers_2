@@ -2,11 +2,13 @@
 // RR2's PBR renderer core: HDR render target, image-based lighting from an HDRI sky,
 // a shadow-casting sun, metallic-roughness materials and ACES tone mapping.
 // Nothing here knows about tracks or cars.
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "raylib.h"
+#include "raymath.h"
 
 namespace gfx {
 
@@ -73,6 +75,61 @@ struct Material {
     Vector4 glowRect[3] = {};
     Vector3 glowGain = {0, 0, 0};
 };
+
+// The six planes of a clip space (xyz points in): for culling boxes given by centre and half size.
+struct Planes {
+    Vector4 p[6] = {};
+    void from(const Matrix& clip);
+    bool touches(Vector3 c, Vector3 h) const {
+        for (const Vector4& q : p)
+            if (q.x * c.x + q.y * c.y + q.z * c.z + q.w < -(fabsf(q.x) * h.x + fabsf(q.y) * h.y + fabsf(q.z) * h.z)) return false;
+        return true;
+    }
+    // the box or its shadow, `along` being how far that reaches
+    bool touchesSwept(Vector3 c, Vector3 h, Vector3 along) const {
+        for (const Vector4& q : p) {
+            const float d = q.x * c.x + q.y * c.y + q.z * c.z + q.w, m = q.x * along.x + q.y * along.y + q.z * along.z;
+            if (d + (m > 0 ? m : 0) < -(fabsf(q.x) * h.x + fabsf(q.y) * h.y + fabsf(q.z) * h.z)) return false;
+        }
+        return true;
+    }
+};
+
+// Scenery that never moves, of one material: any number of meshes in one set of buffers, cut into clusters of a few
+// hundred triangles that lie close together. A frame draws the clusters that matter with a single multi-draw call.
+struct StaticMesh {
+    struct Cluster { Vector3 c, h; int first, count, base; };                  // indices from `first`; base: vertex offset
+    struct Group { Vector3 c, h; int first, count; };                          // one of the meshes it was made of: its clusters
+    std::vector<Cluster> clusters;
+    std::vector<Group> groups;
+    unsigned vao = 0, vbo[2] = {0, 0}, ebo = 0;
+    // Takes the meshes (with their CPU copies) over and unloads them. keepOrder: the triangles stay in the order they
+    // were built in (blended materials, which overlap). few: triangles a cluster may have whatever its size.
+    void build(std::vector<Mesh>& meshes, bool keepOrder, int few = 96);
+    void unload();
+};
+struct Ranges {  // what to draw of a StaticMesh; neighbours merge
+    std::vector<int> count, base;
+    std::vector<const void*> offset;
+    int end = -1;
+    long long indices = 0;
+    void clear() { count.clear(), base.clear(), offset.clear(), end = -1, indices = 0; }
+    bool empty() const { return count.empty(); }
+    void add(const StaticMesh::Cluster& c) {
+        if (c.first == end && base.back() == c.base) count.back() += c.count;
+        else count.push_back(c.count), base.push_back(c.base), offset.push_back((const void*)((size_t)c.first * 2));
+        end = c.first + c.count;
+        indices += c.count;
+    }
+    void append(const Ranges& o) {
+        count.insert(count.end(), o.count.begin(), o.count.end());
+        base.insert(base.end(), o.base.begin(), o.base.end());
+        offset.insert(offset.end(), o.offset.begin(), o.offset.end());
+        end = -1, indices += o.indices;
+    }
+};
+// Replaces a dynamic buffer's contents without waiting for the GPU to be done with the old ones.
+void streamBuffer(unsigned vbo, const void* data, int bytes, int capacity);
 
 struct Sun {
     Vector3 dir = {0.4f, 0.75f, -0.55f};  // towards the sun
@@ -146,17 +203,37 @@ public:
     static constexpr int kCascades = 3;
     static constexpr int kCarCascade = 2;
     void beginShadows(Vector3 focus, float radius, int cascade = 0);
+    // The frame's camera, before its shadow passes: casters whose shadow cannot fall into the view are then left out of
+    // cascades 0 and 2. lowest: the lowest ground that cascade 0 reaches (how far down shadows fall).
+    void lookFrom(const Camera3D& cam, float lowest);
+    bool willSee(const BoundingBox& b) const { return camPlanes_.touches(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }  // after lookFrom()
+    // How many metres one pixel is across at this spot.
+    float pixelSize(Vector3 at) const { return 2 * Vector3Distance(at, cam_.position) * tanf(cam_.fovy * DEG2RAD * 0.5f) / h_; }
+    // Cascade 1 holds static things only, so it is kept and drawn again only when the view's focus has moved some way,
+    // and then into a second map over several frames, which takes over when it is complete. `content` names what is
+    // drawn (a change redraws it). False: nothing to do this frame; else draw slice *slice of *slices, then endShadows().
+    bool beginFarShadows(Vector3 focus, float radius, int content, int* slice, int* slices);
     void drawShadow(const Mesh& mesh, Matrix model, unsigned alphaTex = 0, float alphaCut = 0.5f, float uvScale = 1.0f);
     // Instanced: `count` model matrices (column major, 64 bytes each) in the vertex buffer
     // `instances`; each matrix's bottom row (m3, m7, m11) carries a colour tint.
     void drawShadowInstanced(const Mesh& mesh, unsigned instances, int count, unsigned alphaTex, float alphaCut);
+    void drawShadow(const StaticMesh& mesh, const Ranges& what, Matrix model, unsigned alphaTex = 0, float alphaCut = 0.5f, float uvScale = 1.0f);
     int cascade() const { return cascade_; }
     // Whether a world box is in the camera's view (after beginScene) or in the sun's (after beginShadows).
-    bool inView(const BoundingBox& b) const { return boxInClip(b, viewProj_); }
-    bool inShadowView(const BoundingBox& b) const { return boxInClip(b, lightVP_[cascade_]); }
+    bool inView(const BoundingBox& b) const { return viewPlanes_.touches(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }
+    bool inView(Vector3 c, Vector3 h) const { return viewPlanes_.touches(c, h); }
+    bool inShadowView(const BoundingBox& b) const { return inShadowView(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }
+    bool inShadowView(Vector3 c, Vector3 h) const {
+        if (!lightPlanes_.touches(c, h)) return false;
+        if (!sweep_ || cascade_ == 1) return true;
+        // (grown a little: the filter's width, and casters that are pushed down or away from the light)
+        const float reach = fminf(5.5f * sweepRadius_, (c.y + h.y - lowest_) / fmaxf(sweepSun_.y, 0.02f)) + 2.0f;
+        return camPlanes_.touchesSwept(c, {h.x + 0.6f, h.y + 0.6f, h.z + 0.6f}, Vector3Scale(sweepSun_, -reach));
+    }
     void endShadows();
     void beginScene(const Camera3D& cam);
     void draw(const Mesh& mesh, const Material& mat, Matrix model);
+    void draw(const StaticMesh& mesh, const Ranges& what, const Material& mat);
     void drawInstanced(const Mesh& mesh, const Material& mat, unsigned instances, int count);
     Vector3 cameraPosition() const { return cam_.position; }
     Vector3 cameraTarget() const { return cam_.target; }
@@ -223,8 +300,20 @@ public:
 private:
     int w_ = 0, h_ = 0;
     unsigned fbo_ = 0, color_ = 0, depth_ = 0;
-    unsigned shadowFbo_[kCascades] = {}, shadowTex_[kCascades] = {};
-    int shadowRes_[kCascades] = {4096, 2048, 2048};
+    static constexpr int kMaps = kCascades + 1;    // the last: cascade 1's next version, while it is being drawn
+    unsigned shadowFbo_[kMaps] = {}, shadowTex_[kMaps] = {};
+    int shadowRes_[kMaps] = {4096, 2048, 2048, 2048};
+    struct FarMap { bool valid = false; float x = 0, y = 0; Vector3 sun{}; int content = 0; Matrix vp{}; } far_, farNext_;
+    int farSlice_ = -1;            // the next slice of farNext_ to draw; -1: not at it
+    static constexpr int kFarSlices = 6;
+    Matrix camVP_{};               // what lookFrom() was given
+    void keepToView(int cascade);
+    Matrix passVP_{};              // the shadow pass being drawn
+    Planes viewPlanes_, camPlanes_, lightPlanes_;
+    bool sweep_ = false;           // lookFrom() was called for this frame
+    float sweepRadius_ = 0, lowest_ = 0;
+    Vector3 sweepSun_{};
+    void openShadowMap(int map, Vector3 focus, float radius, bool clear);
     bool carCascadeLive_ = false;  // cascade 2 was drawn for this frame
     int msaa_ = 4;
     unsigned msFbo_ = 0, msColor_ = 0, msDepth_ = 0;  // multisampled scene target, resolved into fbo_ (colour and depth)
@@ -244,8 +333,7 @@ private:
     void runPass(Target& dst, Shader& s, unsigned tex, const std::vector<std::pair<const char*, unsigned>>& samplers = {});
     int cascade_ = 0;
     Matrix lightVP_[kCascades] = {}, viewProj_{};
-    static bool boxInClip(const BoundingBox& b, const Matrix& m);
-    Shader pbr_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{};
+    Shader pbr_{}, pbrCut_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{};
     Texture2D skyTex_{}, specTex_{};
     Vector3 sh_[9]{};
     Sun skySun_{};
@@ -260,16 +348,18 @@ private:
         int tex[9], shadow[kCascades], spec, skyMap, blob, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap;
         int carShadow;
         int trackMap, trackMapRect, trackMapY, wet, weatherTime, floodFill, glow, glowRect, glowGain, lightPos, lightCol, lightCount, blobTint;
-    } L_{}, Li_{}, Lw_{}, Liw_{};  // plain and instanced, then the same with weather
-    Shader pbrW_{}, pbrInstW_{};
+    } L_[3]{}, Lw_[3]{};  // by Prog, then the same with weather
+    // The scene's programs. Only cut-outs may discard: without that the depth test can run (and write) before the shader.
+    enum Prog { kSolid, kInstanced, kCut };
+    Shader pbrW_{}, pbrCutW_{}, pbrInstW_{};
     bool weatherOn_ = false;       // this frame's programs
     void lookUp(Shader& s, Locs& l);
     // What each of the two scene programs was last given, so that a draw only sends what changed.
-    struct ProgState { bool frame = false, haveMat = false; int blobs = -1; Material mat; } st_[2];
+    struct ProgState { bool frame = false, haveMat = false; int blobs = -1; Material mat; } st_[3];
     unsigned bound_[16] = {};   // textures on the scene's slots since beginScene (slot 0 is always rebound)
     void frameUniforms(const Locs& l);
     struct DepthLocs { int mvp = -1, alphaCut = -1, uvScale = -1; } dl_, dlCut_, dlInst_;
-    void bindMaterial(const Material& mat, bool instanced, Matrix model, Matrix mvp);
+    void bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix mvp);
     void unbindMaterial(const Material& mat);
     void createTargets();
     void freeTargets();

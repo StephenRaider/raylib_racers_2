@@ -42,6 +42,8 @@ public:
     // red on the softs, yellow on the mediums, white on the hards, green on intermediates (4) and blue
     // on wets (5), which also have a grooved tread.
     static int tyreLook(int compound);
+    // Makes the sidewalls of the dry compounds now, instead of at the first pit stop (a dropped frame).
+    void prepareTyres();
     void draw(gfx::Renderer& r) const;
     void drawShadow(gfx::Renderer& r) const;
 
@@ -56,7 +58,7 @@ public:
 
 private:
     struct Part {
-        Mesh mesh{};
+        Mesh mesh{}, coarse{};          // coarse: vertices within 2 cm merged, for cars a hundred pixels long or less
         gfx::Material mat;
         const gfx::TextureSet* set = nullptr;
         bool livery = false;            // wears the team paint
@@ -73,6 +75,11 @@ private:
     float drsMax_ = 0, drsOpen_ = 0;
     Matrix drsM_ = MatrixIdentity();
     std::vector<Part> wheel_parts_[2];  // front, rear (left-side wheel)
+    // the same for the shadow maps: positions only, everything that moves together in one mesh
+    enum { kBody, kSteer, kDrs, kWheelF, kWheelR, kSolids };
+    std::vector<Mesh> solid_[kSolids], solidCoarse_[kSolids];
+    static std::vector<Mesh> solidOf(const std::vector<Part>& parts, bool coarse);
+    static void makeCoarse(std::vector<Part>& parts);
     std::vector<gfx::TextureSet*> sets_;
     std::vector<Model> models_;         // keep the glTF textures alive
     std::string liveryFile_;            // dir/livery.png, if there is one
@@ -84,9 +91,9 @@ private:
     gfx::TextureSet* paintSet(Color c);
     // tyre looks: 0 as modelled (yellow lettering), 1 soft, 2 hard, 3 inter, 4 wet
     int look_ = -1;
-    Image sideImg_[2]{};                // each wheel model's sidewall texture, read back once (owner)
+    std::string wheelFile_[2];          // the lettered sidewalls are shared by every model with the same wheels
     std::map<int, gfx::TextureSet*> tyreSets_;
-    std::vector<Texture2D> tyreTex_;    // what those sets own
+    std::vector<Texture2D> tyreTex_;    // what those sets own (but for the sidewalls)
     gfx::TextureSet* tyreSet(int kind, int role, int look, const gfx::TextureSet* base);
     void setLook(int look);
 
