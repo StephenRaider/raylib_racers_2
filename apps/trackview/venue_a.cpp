@@ -146,95 +146,168 @@ struct Builder {
     }
 
     // ---------------- dunes SIDE s0 s1 setback height people
-    // A chain of sand hills, marram grass in tufts on them, spectators sitting on the side that looks at the road.
+    // A rolling ridge of sand along the fence, marram grass in tufts on it, spectators on the side that looks at the road.
+    // Smooth 0..1 noise over the plane, one bump a unit or so.
+    static float soft(float x, float y, int seed) {
+        const float fx = std::floor(x), fy = std::floor(y);
+        const int ix = (int)fx, iy = (int)fy;
+        float u = x - fx, v = y - fy;
+        u = u * u * (3 - 2 * u), v = v * v * (3 - 2 * v);
+        const float a = rnd(ix, iy, seed), b = rnd(ix + 1, iy, seed), c = rnd(ix, iy + 1, seed), d = rnd(ix + 1, iy + 1, seed);
+        return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+    }
     void dunes() {
         const float setback = arg(f, 0, 8), H = arg(f, 1, 5), people = arg(f, 2, 0.3f);
-        const Col sand{0.205f, 0.14f, 0.062f}, marram{0.07f, 0.09f, 0.03f}, straw{0.18f, 0.145f, 0.052f}, scrub{0.04f, 0.06f, 0.02f};
-        int k = 0;
-        for (float d = 6.0f; d < len; ++k) {
-            const int seed = (int)wrapS(f.s0 + d) * 7 + side * 3 + (int)setback;
-            const float h = H * (0.55f + 0.75f * rnd(seed, 1, 5)), rz = h * (1.9f + 0.6f * rnd(seed, 2, 5)), rx = rz * (1.0f + 0.7f * rnd(seed, 3, 5));
-            const float s = f.s0 + d + rx * 0.5f;
-            d += rx * 1.25f;
+        const Col sand{0.205f, 0.14f, 0.062f}, marram{0.092f, 0.096f, 0.036f}, straw{0.165f, 0.137f, 0.056f};
+        const int n = std::max(4, (int)(len / 2.6f)), K = 9, seed = (int)f.s0 * 7 + side * 3;
+        const float step = len / n;
+        // its outline: the front and the back wander on their own
+        auto front = [&](float d) { return setback + H * 1.5f * soft(d / 19.0f, 0.5f, seed + 1) + H * 0.35f * soft(d / 6.0f, 3.5f, seed + 1); };
+        auto deep = [&](float d) { return H * (3.6f + 2.0f * soft(d / 24.0f, 0.5f, seed + 2)); };
+        // how much of the width has room, running out gently at either end and before anything in the way
+        std::vector<float> wide(n + 1, 0.0f);
+        for (int i = 0; i <= n; ++i) {
+            const float d = i * step, s = f.s0 + d;
             if (pit(s)) continue;
-            const float back = setback + rz + 5.0f * rnd(seed, 4, 5);
-            Frame fr = frame(s, back).turned(0.5f * (rnd(seed, 6, 5) - 0.5f));
-            const int NA = 18, NR = 5;
-            Vector3 p[NR + 1][NA];
-            bool ok = true;
-            auto place = [&](float r, float a) {
-                const float wob = 0.82f + 0.36f * rnd((int)(a * 3.1f), seed, 9);
-                const Vector3 q = fr.at(std::cos(a) * rx * r * wob, 0, std::sin(a) * rz * r * wob);
-                // a crest off centre, with the steeper face away from the road
-                const float e = std::max(0.0f, 1.0f - r * r);
-                const float rip = 1.0f + 0.22f * std::sin(a * 3.0f + seed) * r + 0.20f * (rnd((int)(a * 7), (int)(r * 5), seed) - 0.5f);
-                return Vector3{q.x, ground(q) - 0.25f + h * std::pow(e, 1.35f) * rip, q.z};
-            };
-            for (int i = 0; i <= NR && ok; ++i)
-                for (int j = 0; j < NA; ++j) {
-                    p[i][j] = place((float)i / NR, 2 * PI * j / NA);
-                    if (i == NR && !clear(p[i][j], 0.8f)) { ok = false; break; }
-                }
-            if (!ok) continue;
-            gfx::MeshBuilder& mb = *ctx.at(s).turf;
-            auto colour = [&](int i, int j) {
-                const float n = rnd(i * 3 + 1, j % NA, seed + 11), edge = (float)i / NR;
-                Col c = n < 0.48f ? mix(sand, marram, 0.45f + n) : mix(sand, straw, (n - 0.48f) * 0.8f);
-                if (edge > 0.75f) c = mix(c, scrub, (edge - 0.75f) * 2.2f * n);
-                return mul(c, 0.88f + 0.24f * rnd(i, j % NA, seed + 12));
-            };
-            // smooth shaded: a normal at every point from its neighbours
-            auto normal = [&](int i, int j) {
-                if (i == 0) return Vector3{0, 1, 0};
-                const Vector3 da = p[i][(j + 1) % NA] - p[i][(j + NA - 1) % NA], dr = p[std::min(i + 1, NR)][j] - p[i - 1][j];
-                Vector3 n = Vector3Normalize(Vector3CrossProduct(da, dr));
-                if (n.y < 0) n = n * -1.0f;
-                return n;
-            };
-            mb.reserve((NR + 1) * NA);
+            for (float w = 1.0f; w > 0.28f; w -= 0.06f) {
+                bool ok = true;
+                for (int k = 0; k <= 4 && ok; ++k) ok = clear(frame(s, front(d) + deep(d) * w * k / 4).o, 0.8f);
+                const float back = front(d) + deep(d) * w;
+                if (ok && Vector3Distance(frame(s, back).o, frame(s + step, back).o) > 0.35f * step) { wide[i] = w; break; }
+            }
+        }
+        wide[0] = wide[n] = 0;
+        std::vector<float> ends(n + 1);
+        for (int i = 0; i <= n; ++i) ends[i] = wide[i] > 0 ? 1.0f : 0.0f;
+        for (int i = 1; i <= n; ++i) {
+            ends[i] = std::min(ends[i], ends[i - 1] + step / 15.0f);
+            if (wide[i - 1] > 0) wide[i] = std::min(wide[i], wide[i - 1] + step / 40.0f);
+        }
+        for (int i = n - 1; i >= 0; --i) {
+            ends[i] = std::min(ends[i], ends[i + 1] + step / 15.0f);
+            if (wide[i + 1] > 0) wide[i] = std::min(wide[i], wide[i + 1] + step / 40.0f);
+        }
+        for (int i = 0; i <= n; ++i)
+            if (wide[i] <= 0) wide[i] = wide[i > 0 && wide[i - 1] > 0 ? i - 1 : std::min(i + 1, n)];  // (for the last piece)
+        // the ribs across it, evened out along the ridge: round the inside of a bend they crowd together at the back
+        std::vector<Vector3> fore(n + 1), rear(n + 1);
+        for (int i = 0; i <= n; ++i) {
+            const float d = i * step;
+            fore[i] = frame(f.s0 + d, front(d)).o, rear[i] = frame(f.s0 + d, front(d) + deep(d) * wide[i]).o;
+        }
+        for (int pass = 0; pass < 24; ++pass)
+            for (std::vector<Vector3>* v : {&rear, &fore}) {
+                if (v == &fore && pass > 2) continue;
+                const std::vector<Vector3> was = *v;
+                for (int i = 1; i < n; ++i)
+                    if (ends[i] > 0) (*v)[i] = was[i] * 0.5f + (was[i - 1] + was[i + 1]) * 0.25f;
+            }
+        // the ridge's own shape at (d, t), t 0..1 from the front to the back
+        auto bump = [&](float d, float t) {
+            const float c = 0.36f + 0.18f * soft(d / 21.0f, 0.5f, seed + 3);
+            const float x = t < c ? 0.5f * t / c : 0.5f + 0.5f * (t - c) / (1 - c), b = std::sin(PI * std::clamp(x, 0.0f, 1.0f));
+            return b * b;  // (level with the grass at the rim)
+        };
+        auto place = [&](float d, float t) {
+            const float q = std::clamp(d / step, 0.0f, (float)n - 0.001f);
+            const int i0 = (int)q;
+            const float e = ends[i0] + (ends[i0 + 1] - ends[i0]) * (q - i0);
+            const float across = 0.5f * (1 - std::sqrt(e)) + std::sqrt(e) * t;  // (the ends come to a rounded point)
+            Vector3 p = Vector3Lerp(Vector3Lerp(fore[i0], fore[i0 + 1], q - i0), Vector3Lerp(rear[i0], rear[i0 + 1], q - i0), across);
+            const float room = Vector3Distance(fore[i0], rear[i0]);
+            const float tall = std::min(0.19f * room, H * (0.36f + 0.80f * soft(p.x / 15.0f, p.z / 15.0f, 44))) * e * (2 - e);
+            const float lumps = 0.78f + 0.44f * soft(p.x / 6.5f, p.z / 6.5f, 45), b = bump(d, t);
+            p.y = ground(p) + tall * b * lumps - 0.04f * (1 - b) * (1 - b);
+            return p;
+        };
+        auto colour = [&](Vector3 p, float t) {
+            const float big = soft(p.x / 9.0f, p.z / 9.0f, 41), small = soft(p.x / 3.1f, p.z / 3.1f, 42), rim = std::min(t, 1 - t) * 2;
+            Col c = mix(sand, straw, 0.6f * small);
+            c = mix(c, marram, std::clamp((0.65f * big + 0.35f * small - 0.36f) * 2.6f, 0.0f, 0.85f));
+            const float g = std::clamp(1.35f - rim * 2.1f - 0.5f * (big - 0.5f), 0.0f, 1.0f);
+            return mul(mix(c, mix(grass(), straw, 0.22f), g * g * (3 - 2 * g)), 0.92f + 0.16f * small);
+        };
+        for (int i = 0; i < n; ++i) {
+            if (ends[i] <= 0 && ends[i + 1] <= 0) continue;
+            const Sink k = ctx.at(f.s0 + i * step);
+            gfx::MeshBuilder& mb = *k.turf;
+            mb.reserve(2 * (K + 1));
             int first = -1;
-            for (int i = 0; i <= NR; ++i)
-                for (int j = 0; j < NA; ++j) {
-                    const int id = mb.add(vtx(p[i][j], normal(i, j), {p[i][j].x * 0.25f, p[i][j].z * 0.25f}, colour(i, j), i == NR ? 0.75f : 1.0f));
+            Vector3 rim[2][2], in[2][2];
+            for (int e = 0; e < 2; ++e)
+                for (int j = 0; j <= K; ++j) {
+                    const float d = (i + e) * step, t = (float)j / K;
+                    const Vector3 p = place(d, t), dx = place(std::min(d + 0.8f, len), t) - place(std::max(d - 0.8f, 0.0f), t),
+                                  dz = place(d, std::min(t + 0.04f, 1.0f)) - place(d, std::max(t - 0.04f, 0.0f));
+                    Vector3 nn = Vector3CrossProduct(dz, dx);
+                    if (Vector3LengthSqr(nn) < 1e-8f) nn = {0, 1, 0};
+                    nn = Vector3Normalize(nn);
+                    if (nn.y < 0) nn = nn * -1.0f;
+                    const int id = mb.add(vtx(p, nn, {p.x * 0.25f, p.z * 0.25f}, colour(p, t), 1.0f));
                     if (first < 0) first = id;
+                    if (j == 0 || j == K) rim[e][j ? 1 : 0] = p;
+                    if (j == 1 || j == K - 1) in[e][j == 1 ? 0 : 1] = p;
                 }
-            const bool ccw = Vector3CrossProduct(p[2][0] - p[1][0], p[1][1] - p[1][0]).y > 0;
-            for (int i = 0; i < NR; ++i)
-                for (int j = 0; j < NA; ++j) {
-                    const int a = first + i * NA + j, b = first + i * NA + (j + 1) % NA, c = a + NA, e = b + NA;
-                    if (ccw) { mb.tri(a, c, b); mb.tri(b, c, e); }
-                    else { mb.tri(a, b, c); mb.tri(b, e, c); }
+            const Vector3 u = place((i + 0.5f) * step, 0.45f), v = place((i + 0.5f) * step, 0.55f), w = place((i + 1.0f) * step, 0.5f);
+            const bool ccw = Vector3CrossProduct(w - u, v - u).y < 0;
+            for (int j = 0; j < K; ++j) {
+                const int a = first + j, b = a + 1, c = a + K + 1, e = c + 1;
+                if (ccw) { mb.tri(a, b, e); mb.tri(a, e, c); }
+                else { mb.tri(a, e, b); mb.tri(a, c, e); }
+            }
+            // sand blown out over the grass, thinning to nothing
+            gfx::MeshBuilder& pa = *k.paint;
+            for (int q = 0; q < 2; ++q) {
+                pa.reserve(4);
+                Vector3 o[2];
+                for (int e = 0; e < 2; ++e) {
+                    const Vector3 away = Vector3Normalize({rim[e][q].x - in[e][q].x + 1e-4f, 0, rim[e][q].z - in[e][q].z});
+                    o[e] = onGround(rim[e][q] + away * (1.5f + 2.5f * soft((i + e) * step / 5.0f, (float)q, seed + 6)), 0.05f);
                 }
-            // marram tufts: a fan of blades
-            gfx::MeshBuilder& th = *ctx.at(s).thin;
-            const int tufts = (int)(rx * rz * 0.45f);
-            for (int t = 0; t < tufts; ++t) {
-                const float r = std::sqrt(rnd(seed, t, 21)) * 1.03f, a = 2 * PI * rnd(seed, t, 22);
-                Vector3 q = place(std::min(r, 1.0f), a);
+                const Col c = mix(grass(), straw, 0.30f);
+                const float a0 = ends[i] > 0 ? 0.8f : 0.0f, a1 = ends[i + 1] > 0 ? 0.8f : 0.0f;
+                auto fine = [&](Vector3 p, float a) { Vertex v = dab(p, c, a); v.uv = {v.uv.x * 4.0f, v.uv.y * 4.0f}; return pa.add(v); };
+                const Vector3 r0 = onGround(rim[0][q], 0.05f), r1 = onGround(rim[1][q], 0.05f);
+                const int id = fine(r0, a0);
+                fine(r1, a1), fine(o[1], 0), fine(o[0], 0);
+                if (Vector3CrossProduct(r1 - r0, (o[0] + o[1] - r0 - r1) * 0.5f).y > 0) { pa.tri(id, id + 1, id + 2); pa.tri(id, id + 2, id + 3); }
+                else { pa.tri(id, id + 2, id + 1); pa.tri(id, id + 3, id + 2); }  // (face up: the underside is lit from below)
+            }
+        }
+        // marram tufts: a fan of blades
+        for (int i = 0; i < n; ++i) {
+            if (ends[i] < 0.12f) continue;
+            const Sink k = ctx.at(f.s0 + i * step);
+            const int m = (int)(step * H * 0.8f * wide[i] * ends[i] + rnd(i, 1, seed + 7));
+            for (int t = 0; t < m; ++t) {
+                const int id = i * 64 + t;
+                Vector3 q = place((i + rnd(id, 2, seed + 7)) * step, 0.03f + 0.94f * rnd(id, 3, seed + 7));
                 q.y -= 0.08f;
-                const Col c = mul(mix(marram, straw, rnd(seed, t, 23)), 0.8f + 0.5f * rnd(seed, t, 24));
+                const Col c = mul(mix(marram, straw, rnd(id, 4, seed + 7)), 1.5f + 0.7f * rnd(id, 5, seed + 7));
                 for (int b = 0; b < 5; ++b) {
-                    const float an = 2 * PI * rnd(seed + b, t, 25), ht = 0.35f + 0.55f * rnd(seed + b, t, 26);
+                    const float an = 2 * PI * rnd(id, b, seed + 8), ht = 0.35f + 0.55f * rnd(id, b, seed + 9);
                     const Vector3 out = {std::cos(an), 0, std::sin(an)}, across = {-out.z * 0.07f, 0, out.x * 0.07f};
-                    const Vector3 tip = q + out * (0.15f + 0.3f * rnd(seed + b, t, 27)) + Vector3{0, ht, 0};
-                    tri(th, q - across, q + across, tip, out + Vector3{0, 1, 0}, c, 0.55f, 1.1f);
+                    const Vector3 tip = q + out * (0.15f + 0.3f * rnd(id, b, seed + 10)) + Vector3{0, ht, 0};
+                    tri(*k.thin, q - across, q + across, tip, out + Vector3{0, 1, 0}, c, 0.55f, 1.1f);
                 }
             }
             // the spectators, on the half towards the road: most of them in orange
-            const int n = (int)(rx * rz * 0.45f * people * (0.3f + 1.4f * rnd(seed, 7, 5)));
-            for (int q = 0; q < n; ++q) {
-                const float r = 0.12f + 0.75f * std::sqrt(rnd(seed, q, 31)), a = PI * (1.08f + 0.84f * rnd(seed, q, 32));
-                const Vector3 at = place(r, a);
-                const bool orange = rnd(seed, q, 33) < 0.62f, sitting = rnd(seed, q, 34) < 0.6f;
-                ctx.person(at, fr.z * -1.0f, sitting, 1.0f, orange ? 0.48f : 1.0f, orange ? 0.10f : 1.0f, seed * 31 + q);
+            const float s = f.s0 + i * step;
+            const Vector3 look = frame(s, 0).z * -1.0f;
+            const float crowd = step * H * 0.85f * people * wide[i] * ends[i] * (0.3f + 1.4f * soft(i * step / 9.0f, 0.5f, seed + 11));
+            for (int q = 0; q < (int)(crowd + rnd(i, 2, seed + 11)); ++q) {
+                const int id = i * 64 + q;
+                const bool orange = rnd(id, 3, seed + 12) < 0.62f, sitting = rnd(id, 4, seed + 12) < 0.6f;
+                ctx.person(place((i + rnd(id, 1, seed + 12)) * step, 0.10f + 0.42f * rnd(id, 2, seed + 12)), look, sitting, 1.0f, orange ? 0.48f : 1.0f, orange ? 0.10f : 1.0f, seed * 31 + id);
             }
-            // an orange flag or two
-            if (people > 0.05f && rnd(seed, 8, 5) < 0.6f) {
-                const Vector3 b = place(0.35f, PI * 1.5f);
-                gfx::MeshBuilder& so = *ctx.at(s).solid;
-                beam(th, b, b + Vector3{0, 3.4f, 0}, 0.06f, {0.5f, 0.5f, 0.5f});
-                face(so, b + Vector3{0, 2.3f, 0}, b + Vector3{0, 2.2f, 0} + fr.x * 1.7f, b + Vector3{0, 3.25f, 0} + fr.x * 1.7f, b + Vector3{0, 3.4f, 0},
-                     fr.z * -1.0f, {0.95f, 0.26f, 0.01f});
+            // an orange flag here and there
+            if (people > 0.05f && ends[i] > 0.4f && rnd(i, 5, seed + 13) < step / 30.0f) {
+                const Frame fr = frame(s, 0);
+                const Vector3 b = place(i * step, 0.3f);
+                beam(*k.thin, b, b + Vector3{0, 3.4f, 0}, 0.06f, {0.5f, 0.5f, 0.5f});
+                const float ph = 6.28f * rnd(i, 6, seed + 13);
+                auto edge = [&](int j, bool top) { const float t = j / 6.0f, a = ph + t * 8.0f; return b + fr.x * (1.65f * t) + fr.z * (0.22f * std::sqrt(t) * std::sin(a)) + Vector3{0, (top ? 3.4f : 2.3f) - 0.3f * t * t + 0.07f * t * std::cos(a), 0}; };
+                for (int j = 0; j < 6; ++j) face(*k.solid, edge(j, false), edge(j + 1, false), edge(j + 1, true), edge(j, true), fr.z * -1.0f, {0.80f, 0.23f, 0.025f});
             }
         }
     }
@@ -578,7 +651,7 @@ struct Builder {
             for (int e = 0; e < 2; ++e)
                 for (int k = 0; k < 5; ++k) {
                     const Vector3 q = onGround(p[i + e] + (e ? r1 : r0) * (rib[k].x * w * (0.93f + 0.14f * rnd(i + e, k, seed))), 0.07f);
-                    const float end = std::min(1.0f, 0.5f * std::min(i + e, n - 1 - i - e));
+                    const float end = std::min(1.0f, 0.2f * std::min(i + e, n - 1 - i - e));  // (it peters out over 20 m)
                     const int id = mb.add(dab(q, mul(c, 0.86f + 0.24f * rnd(i + e, k, seed + 1)), rib[k].a * end * (kind == 0 ? 1.0f : 0.85f + 0.15f * rnd(i + e, k, seed + 2))));
                     if (first < 0) first = id;
                 }
@@ -619,7 +692,9 @@ struct Builder {
         for (int i = 0; i <= R; ++i)
             for (int j = 0; j < N; ++j) {
                 const float al = i == R ? 0.0f : alpha * (i == R - 1 ? 0.35f + 0.65f * rnd(j, seed, 102) : 0.8f + 0.2f * rnd(j, seed + i, 103));
-                const int id = mb.add(dab(p[i][j], mix(a, b, rnd(i * 7 + j, seed, 104)), al));
+                Vertex v = dab(p[i][j], mix(a, b, rnd(i * 7 + j, seed, 104)), al);
+                v.uv = {v.uv.x * 4.0f, v.uv.y * 4.0f};  // (a fine grain, gone from the air, where a coarse one shows as rows of specks)
+                const int id = mb.add(v);
                 if (first < 0) first = id;
             }
         for (int i = 0; i < R; ++i)
@@ -663,8 +738,8 @@ struct Builder {
     // ---------------- patches SIDE s0 s1 setback depth spacing size what
     // what: 0 worn earth, 1 heather, 2 bracken, 3 dry grass, 4 lush grass, 5 gravel, 6 gorse
     void patches() {
-        const float z0 = arg(f, 0, 12), depth = arg(f, 1, 40), sp = std::max(4.0f, arg(f, 2, 22)), size = arg(f, 3, 7);
         const int what = std::clamp((int)arg(f, 4, 0), 0, 6);
+        const float z0 = arg(f, 0, 12), depth = arg(f, 1, 40), sp = std::max(4.0f, arg(f, 2, 22)), size = arg(f, 3, 7) * (what == 3 || what == 4 ? 1.4f : 1.0f);
         static const Col a[] = {{0.170f, 0.133f, 0.080f}, {0.092f, 0.052f, 0.066f}, {0.150f, 0.082f, 0.030f}, {0.200f, 0.165f, 0.075f}, {0.050f, 0.088f, 0.022f}, {0.29f, 0.26f, 0.21f}, {0.050f, 0.070f, 0.022f}};
         static const Col b[] = {{0.120f, 0.100f, 0.056f}, {0.072f, 0.058f, 0.040f}, {0.095f, 0.080f, 0.030f}, {0.150f, 0.135f, 0.060f}, {0.070f, 0.104f, 0.030f}, {0.21f, 0.19f, 0.15f}, {0.085f, 0.090f, 0.030f}};
         for (float z = z0 + size * 0.5f; z < z0 + depth; z += sp * 0.8f)
@@ -676,7 +751,7 @@ struct Builder {
                 if (pit(s)) continue;
                 const Frame fr = frame(s, std::max(zz, z0));
                 const float r = size * (0.45f + 0.95f * rnd(seed, 4, 111) * rnd(seed, 5, 111) + 0.2f);
-                if (ctx.built(fr.o) || !blot(fr.o, r * 1.5f, r, 2.4f * (rnd(seed, 6, 111) - 0.5f) + std::atan2(-fr.x.z, fr.x.x), a[what], b[what], what == 0 || what == 5 ? 0.78f : 0.85f, 0.8f, s, seed)) continue;
+                if (ctx.built(fr.o) || !blot(fr.o, r * 1.5f, r, 2.4f * (rnd(seed, 6, 111) - 0.5f) + std::atan2(-fr.x.z, fr.x.x), a[what], b[what], what == 0 ? 0.46f : what == 5 ? 0.70f : what == 3 || what == 4 ? 0.42f : 0.85f, 0.8f, s, seed)) continue;
                 if (what != 1 && what != 2 && what != 6) continue;
                 const int n = (int)(r * (z < z0 + 28 ? 2.0f : 0.5f));
                 for (int k = 0; k < n; ++k) {
@@ -1415,7 +1490,7 @@ bool isKind(const std::string& kind) {
 
 bool footprint(const Feature& f, float* from, float* to) {
     auto band = [&](float a, float b) { *from = a; *to = b; return true; };
-    if (f.kind == "dunes") return band(arg(f, 0, 8) - 2.0f, arg(f, 0, 8) + arg(f, 1, 5) * 4.5f + 4.0f);
+    if (f.kind == "dunes") return band(arg(f, 0, 8) - 2.0f, arg(f, 0, 8) + arg(f, 1, 5) * 7.5f + 3.0f);
     if (f.kind == "houses") return band(arg(f, 0, 40) - 6.0f, arg(f, 0, 40) + 17.0f * arg(f, 2, 1) + 6.0f);
     if (f.kind == "church") return band(arg(f, 0, 90) - 10.0f, arg(f, 0, 90) + 18.0f);
     if (f.kind == "hangar") return band(arg(f, 0, 30) - 8.0f, arg(f, 0, 30) + arg(f, 1, 30) + 6.0f);

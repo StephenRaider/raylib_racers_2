@@ -14,6 +14,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -119,6 +120,7 @@ private:
     float L;
     Cell* c_ = nullptr;
     std::vector<Vector4> taken_;  // (venue_a::Ctx::taken)
+    std::vector<std::array<Vector2, 4>> stands_;  // the ground every section of a grandstand covers
     const std::vector<Feature>* all_ = nullptr;
 
     float wrapS(float s) const { s = std::fmod(s, L); return s < 0 ? s + L : s; }
@@ -314,13 +316,27 @@ private:
     }
     void flag(Vector3 pole, Vector3 along, const char* name, float w) {
         const Region r = region(name);
-        const Vector3 a = pole - up(w * 0.66f), b = a + along * w - up(w * 0.12f);
-        picture(a, b, b + up(w * 0.64f), pole, r);
+        // cloth in the wind: waves running out from the pole, growing on the way, the free end sagging
+        const Vector3 out = Vector3Normalize(Vector3CrossProduct(along, up(1)));
+        const float ph = 6.28f * rnd((int)(pole.x * 10), (int)(pole.z * 10), 77);
+        const int n = 7;
+        auto P = [&](int i, bool top) {
+            const float t = (float)i / n, a = ph + t * 8.5f + (top ? 0.0f : 0.7f);
+            return pole + along * (w * t * (0.93f - 0.05f * t)) + out * (w * 0.13f * std::sqrt(t) * std::sin(a))
+                   + up(w * ((top ? 0.0f : -0.62f - 0.03f * std::sin(ph + t * 5)) - 0.20f * t * t + 0.05f * t * std::cos(a * 0.8f)));
+        };
+        for (int i = 0; i < n; ++i) {
+            const Vector3 a = P(i, false), b = P(i + 1, false), c = P(i + 1, true), d = P(i, true);
+            const float lean = Vector3DotProduct(Vector3Normalize(b - a), out);  // (a fold turned from the light)
+            const float t = 0.86f + 0.55f * lean;
+            picture(a, b, c, d, r, {t, t, t}, (float)i / n, (float)(i + 1) / n);
+        }
     }
 
     // ---- the pieces
     void grandstand(const Feature& f, int side);
     void hoarding(const Feature& f, int side);
+    void backs(Vector3 A, Vector3 B, Vector3 away, float h, Vector3 o);
     void fence(const Feature& f, int side);
     void tyrewall(const Feature& f, int side);
     void tecpro(const Feature& f, int side);
@@ -368,6 +384,26 @@ private:
 
 // ---------------------------------------------------------------- stands and people
 
+// Whether two convex quads on the ground overlap by more than `deep` metres.
+static bool quadsMeet(const std::array<Vector2, 4>& a, const std::array<Vector2, 4>& b, float deep) {
+    for (int w = 0; w < 2; ++w)
+        for (int k = 0; k < 4; ++k) {
+            const auto& q = w ? b : a;
+            const Vector2 u = q[k], v = q[(k + 1) % 4];
+            float x = v.y - u.y, y = u.x - v.x;
+            const float l = std::sqrt(x * x + y * y);
+            if (l < 1e-3f) continue;
+            x /= l, y /= l;
+            float a0 = 1e9f, a1 = -1e9f, b0 = 1e9f, b1 = -1e9f;
+            for (int j = 0; j < 4; ++j) {
+                const float p = a[j].x * x + a[j].y * y, r = b[j].x * x + b[j].y * y;
+                a0 = std::min(a0, p), a1 = std::max(a1, p), b0 = std::min(b0, r), b1 = std::max(b1, r);
+            }
+            if (a1 < b0 + deep || b1 < a0 + deep) return false;
+        }
+    return true;
+}
+
 // grandstand SIDE s0 s1 rows setback style fill (unused) brand
 void Kit::grandstand(const Feature& f, int side) {
     const int rows = std::clamp((int)arg(f, 0, 8), 3, 40);
@@ -395,11 +431,34 @@ void Kit::grandstand(const Feature& f, int side) {
         return Vector3Distance(p, q) > 0.5f * (e - a);  // (the inside of a tight bend folds a deep stand up)
     };
     const Col wall = style == 2 ? kSteel : kConcrete;
+    // no section into another one: neither of another stand, nor of this one folded round a bend
+    std::vector<char> room(n);
+    const size_t before = stands_.size();
+    for (int i = 0; i < n; ++i) {
+        const float a = f.s0 + i * sec, e = a + sec;
+        if (!fits(a, e)) continue;
+        std::array<Vector2, 4> q;
+        for (int k = 0; k < 4; ++k) {
+            const float s = k == 1 || k == 2 ? e : a;
+            const Vector3 p = T(s, side * (lat0(s) + (k > 1 ? depth + 0.3f : 0.0f)), 0);
+            q[k] = {p.x, p.z};
+        }
+        bool hit = false;
+        for (size_t k = 0; k < stands_.size() && !hit; ++k)
+            hit = !(k + 1 == stands_.size() && k >= before && i > 0 && room[i - 1]) && quadsMeet(q, stands_[k], 0.15f);
+        if (hit) continue;
+        room[i] = 1;
+        stands_.push_back(q);
+    }
+    for (int i = 0, j; i < n; i = j + 1) {  // a scrap of one or two sections is no stand
+        for (j = i; j < n && room[j]; ++j) {}
+        if (j - i < 3 && n > 2) std::fill(room.begin() + i, room.begin() + j, 0);
+    }
     int skipped = 0;
     bool prevFit = false;
     for (int i = 0; i < n; ++i) {
         const float a = f.s0 + i * sec, e = a + sec;
-        const bool fit = fits(a, e), nextFit = i + 1 < n && fits(e, e + sec);
+        const bool fit = room[i], nextFit = i + 1 < n && room[i + 1];
         if (!fit) { ++skipped; prevFit = false; continue; }
         at(a);
         const float ga = gnd(a), ge = gnd(e);
@@ -464,6 +523,7 @@ void Kit::grandstand(const Feature& f, int side) {
                     const char* own = who.team == CC_ORANGE ? "flag_orange" : who.team == CC_RED ? "flag_red" : "flag_wb";
                     const char* fl[] = {own, own, "flag_iwr", "flag_yellow", "flag_wb"};
                     const Vector3 tip = p + up(2.3f) - look * 0.2f;
+                    beam(tip - up(1.4f), tip + up(0.05f), 0.03f, kWhite);
                     flag(tip, Vector3Normalize(p1 - p0), fl[hash3(id, 7, 5) % 5], 1.5f);
                 }
             }
@@ -576,6 +636,17 @@ void Kit::crowd(const Feature& f, int side) {
 
 // ---------------------------------------------------------------- along the barrier
 
+// A board's back between A and B, h high: the sheet and an upright batten at both ends and in the middle, o proud of it.
+void Kit::backs(Vector3 A, Vector3 B, Vector3 away, float h, Vector3 o) {
+    const Col sheet = mul(kPanel, 0.50f), wood = mul(kPanel, 0.27f);
+    face(c_->turf, A, B, B + up(h), A + up(h), away, sheet);
+    const float w = 0.045f / std::max(0.2f, Vector3Distance(A, B));
+    for (float t : {0.05f, 0.5f, 0.95f}) {
+        const Vector3 p = Vector3Lerp(A, B, t - w) + o, q = Vector3Lerp(A, B, t + w) + o;
+        face(c_->turf, p, q, q + up(h), p + up(h), away, wood);
+    }
+}
+
 // hoarding SIDE s0 s1 brand mount height [pool of brands...]
 // mount 0: hung on the face of the barrier; 1: standing behind it, above it
 void Kit::hoarding(const Feature& f, int side) {
@@ -614,7 +685,10 @@ void Kit::hoarding(const Feature& f, int side) {
             const float t = side * 0.07f;
             const Vector3 A2 = T(s0, l0 + t, y0), B2 = T(s1, l1 + t, y1), A1 = T(s0, l0, y0), B1 = T(s1, l1, y1);
             face(c_->solid, A1 + up(h), B1 + up(h), B2 + up(h), A2 + up(h), up(1), kPanel);
-            if (mount) face(c_->solid, A2, B2, B2 + up(h), A2 + up(h), A2 - A1, kPanel);
+            // from behind: a grey sheet with battens, never the advertisement in a mirror
+            const float in = mount ? t : side * 0.022f;
+            const Vector3 A3 = T(s0, l0 + in, y0), B3 = T(s1, l1 + in, y1), away = A2 - A1, o = Vector3Normalize(away) * 0.012f;
+            backs(A3, B3, away, h, o);
         }
         if (mount)
             for (float t : {0.15f, 0.85f}) {
@@ -1013,11 +1087,29 @@ void Kit::timingtower(const Feature& f, int side) {
 void Kit::serviceroad(const Feature& f, int side) {
     const float len = span(f), back = arg(f, 0, 7), w = arg(f, 1, 4.2f);
     const int n = std::max(1, (int)std::lround(len / 3.0f));
+    std::vector<int> left(n + 1, 0);  // how many pieces on to a dead end, either way
     for (int i = 0; i < n; ++i) {
         const float a = f.s0 + len * i / n, e = f.s0 + len * (i + 1) / n;
         if (pitSide(a, side) || pitSide(e, side)) continue;
         const float la = barrier(a, side) + back, le = barrier(e, side) + back;
         if (!clear(a, side, la, 1.0f) || !clear(a, side, la + w, 1.0f) || !clear(e, side, le + w, 1.0f)) continue;
+        if (std::fabs(la - le) > 2.5f) continue;  // the barrier steps sideways
+        left[i] = 99;
+    }
+    if (len < L - 1.0f) left[0] = std::min(left[0], 1);
+    for (int i = 1; i < n; ++i) left[i] = std::min(left[i], left[i - 1] + 1);
+    for (int i = n - 1; i >= 0; --i) left[i] = std::min(left[i], left[i + 1] + 1);
+    for (int i = 0; i < n; ++i) {
+        if (!left[i]) continue;
+        const float a = f.s0 + len * i / n, e = f.s0 + len * (i + 1) / n;
+        const float la = barrier(a, side) + back, le = barrier(e, side) + back;
+        // tarmac gives way to a dirt track that thins out in the grass over some 25 m
+        auto worn = [&](int k) { return std::clamp((float)std::min(k > 0 ? left[k - 1] : 0, left[k]) / 9.0f, 0.0f, 1.0f); };
+        const float wa = worn(i), we = worn(i + 1);
+        const Col dirt{0.150f, 0.122f, 0.075f};
+        auto shade = [&](float t) { t = std::clamp(t * 1.7f - 0.5f, 0.0f, 1.0f); return Col{dirt.r + (kTarmac.r - dirt.r) * t, dirt.g + (kTarmac.g - dirt.g) * t, dirt.b + (kTarmac.b - dirt.b) * t}; };
+        const Col ca = shade(wa), ce = shade(we);
+        const float oa = std::min(1.0f, wa * 1.5f), oe = std::min(1.0f, we * 1.5f);
         at(a);
         for (int q = 0; q < 2; ++q) {
             const float z0 = w * q * 0.5f, z1 = w * (q + 1) * 0.5f;
@@ -1027,10 +1119,10 @@ void Kit::serviceroad(const Feature& f, int side) {
             gfx::MeshBuilder& mb = c_->paint;
             mb.reserve(4);
             const float edge0 = q == 0 ? 0.75f : 0.97f, edge1 = q == 0 ? 0.97f : 0.75f;
-            const int k = mb.add(vtx(p[0], nn, {a, z0}, kTarmac, edge0));
-            mb.add(vtx(p[1], nn, {e, z0}, kTarmac, edge0));
-            mb.add(vtx(p[2], nn, {e, z1}, kTarmac, edge1));
-            mb.add(vtx(p[3], nn, {a, z1}, kTarmac, edge1));
+            const int k = mb.add(vtx(p[0], nn, {a, z0}, ca, edge0 * oa));
+            mb.add(vtx(p[1], nn, {e, z0}, ce, edge0 * oe));
+            mb.add(vtx(p[2], nn, {e, z1}, ce, edge1 * oe));
+            mb.add(vtx(p[3], nn, {a, z1}, ca, edge1 * oa));
             if (side > 0) { mb.tri(k, k + 1, k + 2); mb.tri(k, k + 2, k + 3); }
             else { mb.tri(k, k + 2, k + 1); mb.tri(k, k + 3, k + 2); }
         }
