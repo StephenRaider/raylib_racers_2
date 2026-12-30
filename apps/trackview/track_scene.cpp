@@ -15,6 +15,7 @@
 #include <sstream>
 
 #include "mini_json.hpp"
+#include "parallel.hpp"
 
 #include "raymath.h"
 #include "rlgl.h"
@@ -168,12 +169,15 @@ int TrackScene::nearest(Vec2 p, float maxDist, float* dist) const {
     int best = -1;
     float bestD2 = maxDist * maxDist;
     int rings = (int)std::ceil(maxDist / cell_) + 1;
-    for (int r = 0; r <= rings; ++r) {
+    for (int r = cx >= 0 && cy >= 0 && cx < hw_ && cy < hh_ ? hashGap_[(size_t)cy * hw_ + cx] : 0; r <= rings; ++r) {
         if (best >= 0 && (r - 1) * cell_ > std::sqrt(bestD2)) break;
         for (int y = cy - r; y <= cy + r; ++y)
-            for (int x = cx - r; x <= cx + r; ++x) {
-                if (std::max(std::abs(x - cx), std::abs(y - cy)) != r) continue;  // ring only
-                if (x < 0 || y < 0 || x >= hw_ || y >= hh_) continue;
+            for (int x = cx - r; x <= cx + r; x += r > 0 && std::abs(y - cy) < r ? 2 * r : 1) {  // the ring only
+                if (x < 0 || y < 0 || x >= hw_ || y >= hh_ || hashGap_[(size_t)y * hw_ + x]) continue;
+                // (a cell that is all further off than the best so far)
+                const float dx = std::max({hx0_ + x * cell_ - p.x, 0.0f, p.x - hx0_ - (x + 1) * cell_});
+                const float dy = std::max({hy0_ + y * cell_ - p.y, 0.0f, p.y - hy0_ - (y + 1) * cell_});
+                if (dx * dx + dy * dy > bestD2 * 1.001f + 0.1f) continue;
                 for (int i : hash_[(size_t)y * hw_ + x]) {
                     Vec2 d = tr_->at(i).p - p;
                     float d2 = rr::dot(d, d);
@@ -192,15 +196,16 @@ Vector3 TrackScene::roadPoint(float s, float lateral, float up) const {
 
 // ---------------------------------------------------------------- build
 
-bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err) {
+bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err, const std::function<void()>& placed) {
     own_ = track;
     tr_ = &own_;
     const std::string m = assetsDir + "/materials/";
     struct { gfx::TextureSet* set; const char* name; } sets[] = {
         {&tarmac_, "tarmac"}, {&asphaltWorn_, "asphalt_worn"}, {&concrete_, "concrete"}, {&turf_, "turf"},
         {&gravel_, "gravel_trap"}, {&earth_, "earth"}, {&metal_, "metal"}, {&rubber_, "rubber"}};
-    for (auto& s : sets)
-        if (!gfx::loadTextureSet(m + s.name, s.set, err)) return false;
+    std::vector<std::pair<std::string, gfx::TextureSet*>> files;
+    for (auto& s : sets) files.push_back({m + s.name, s.set});
+    if (!gfx::loadTextureSets(files, err)) return false;
 
     // spatial hash of the centreline samples
     float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
@@ -218,6 +223,18 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
         Vec2 p = track.at(i).p;
         hash_[(size_t)((int)((p.y - hy0_) / cell_)) * hw_ + (int)((p.x - hx0_) / cell_)].push_back(i);
     }
+    // how many rings round each cell are empty
+    hashGap_.assign(hash_.size(), 10000);
+    for (size_t k = 0; k < hash_.size(); ++k)
+        if (!hash_[k].empty()) hashGap_[k] = 0;
+    for (int pass = 0; pass < 2; ++pass)  // (two sweeps give the exact distance in steps to any of the eight neighbours)
+        for (int k = 0; k < hw_ * hh_; ++k) {
+            const int c = pass ? hw_ * hh_ - 1 - k : k, x = c % hw_, y = c / hw_, d = pass ? 1 : -1;
+            auto from = [&](int xx, int yy) {
+                if (xx >= 0 && yy >= 0 && xx < hw_ && yy < hh_) hashGap_[c] = std::min(hashGap_[c], hashGap_[yy * hw_ + xx] + 1);
+            };
+            from(x + d, y), from(x - 1, y + d), from(x, y + d), from(x + 1, y + d);
+        }
     centre_ = {(minX + maxX) / 2, 0, -(minY + maxY) / 2};
     extent_ = std::max(maxX - minX, maxY - minY);
     float zsum = 0;
@@ -270,6 +287,7 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
     buildFeatures(assetsDir);
     buildVenue(assetsDir);
     findOccluders();
+    if (placed) placed();
     for (Part& p : parts_) finishPart(p);
     return true;
 }
@@ -293,6 +311,7 @@ void TrackScene::findOccluders() {
             if (!m.vertices) continue;
             const auto* v = (const Vector3*)m.vertices;
             const int n = m.triangleCount;
+            if (p.mat.ground == 1 && m.vertexCount > 0 && &p - parts_.data() < 2) continue;
             for (int t = 0; t < n; ++t) {
                 const Vector3 &a = v[m.indices ? m.indices[t * 3] : t * 3], &b = v[m.indices ? m.indices[t * 3 + 1] : t * 3 + 1],
                               &c = v[m.indices ? m.indices[t * 3 + 2] : t * 3 + 2];
@@ -833,15 +852,14 @@ void TrackScene::buildTerrain(unsigned seed) {
     F.x0 = centre_.x - farHalf;
     F.z0 = centre_.z - farHalf;
     F.h.assign((size_t)F.nx * F.nz, 0.0f);
-    std::vector<float> farDist(F.h.size());
-    for (int iz = 0; iz < F.nz; ++iz)
+    parallelFor(F.nz, [&](int iz) {
         for (int ix = 0; ix < F.nx; ++ix) {
             Vec2 p{F.x0 + ix * F.step, -(F.z0 + iz * F.step)};
             float d;
             float b = baseAndDist(p, &d);
             F.h[(size_t)iz * F.nx + ix] = natural(p, b, d);
-            farDist[(size_t)iz * F.nx + ix] = d;
         }
+    });
 
     // --- near grid: 2 m around the track
     Grid& G = nearGrid_;
@@ -860,10 +878,9 @@ void TrackScene::buildTerrain(unsigned seed) {
     G.h.assign((size_t)G.nx * G.nz, 0.0f);
     std::vector<unsigned char> wDirt(G.h.size(), 0), wGravel(G.h.size(), 0), wWide(G.h.size(), 0), cover(G.h.size(), 0);
     std::vector<Vector2> where(G.h.size(), Vector2{300, 300});  // metres beyond the tarmac's edge, and beyond the barrier
-    std::vector<int> hint(G.h.size(), -1);
     // a natural field without the near-track blend, from the far grid's
     Grid natF = F;
-    for (int iz = 0; iz < G.nz; ++iz)
+    parallelFor(G.nz, [&](int iz) {
         for (int ix = 0; ix < G.nx; ++ix) {
             float x = G.x0 + ix * G.step, z = G.z0 + iz * G.step;
             Vec2 p{x, -z};
@@ -928,11 +945,13 @@ void TrackScene::buildTerrain(unsigned seed) {
             wDirt[k] = (unsigned char)(std::clamp(dirt, 0.0f, 1.0f) * 255);
             wGravel[k] = (unsigned char)(std::clamp(0.5f + gravel / 8.0f, 0.0f, 1.0f) * 255 + 0.5f);
         }
+    });
     // Where two stretches of the track, or a corner's two sides, meet, the blend above leaves a step in the land:
     // smooth the ground there, away from the track (nothing within a few metres of a barrier moves).
     for (int pass = 0; pass < 24; ++pass) {
         std::vector<float> prev = G.h;
-        for (int iz = 1; iz < G.nz - 1; ++iz)
+        parallelFor(G.nz - 2, [&](int row) {
+            const int iz = row + 1;
             for (int ix = 1; ix < G.nx - 1; ++ix) {
                 const size_t k = (size_t)iz * G.nx + ix;
                 const float w = smoothstepf(4.0f, 14.0f, std::min(where[k].x - 6.0f, where[k].y));
@@ -940,6 +959,7 @@ void TrackScene::buildTerrain(unsigned seed) {
                 const float mean = 0.25f * (prev[k - 1] + prev[k + 1] + prev[k - G.nx] + prev[k + G.nx]);
                 G.h[k] = prev[k] + (mean - prev[k]) * w * 0.9f;
             }
+        });
     }
     // Baked sky occlusion: how much of the sky each point sees past the hills around it
     // (horizon angles in 12 directions), and darker ground under the plantations.
@@ -947,7 +967,7 @@ void TrackScene::buildTerrain(unsigned seed) {
     {
         const int dirs = 12;
         const float dist[] = {4, 8, 14, 24, 40, 64, 100, 160};
-        for (int iz = 0; iz < G.nz; ++iz)
+        parallelFor(G.nz, [&](int iz) {
             for (int ix = 0; ix < G.nx; ++ix) {
                 float x = G.x0 + ix * G.step, z = G.z0 + iz * G.step;
                 size_t k = (size_t)iz * G.nx + ix;
@@ -965,6 +985,7 @@ void TrackScene::buildTerrain(unsigned seed) {
                 vis *= 1.0f - 0.45f * cover[k] / 255.0f;
                 aoNear[k] = (unsigned char)(std::clamp(vis, 0.0f, 1.0f) * 255);
             }
+        });
     }
 
     // the far grid hides under the near one
@@ -977,67 +998,128 @@ void TrackScene::buildTerrain(unsigned seed) {
             F.h[(size_t)iz * F.nx + ix] = G.at(x, z) - (border ? 0.0f : 3.0f);
         }
 
+    // Both grids are drawn with as few triangles as look the same: right triangles that halve (RTIN), as long as
+    // leaving a vertex out would show. off(k, a, b): how wrong it is (1: just too much) to have the middle of vertices a and b
+    // in the place of vertex k. The result holds for each vertex the most of that for itself and all that is only there when
+    // it is, so that neighbours always agree and no cracks open. `chunk` > 0: every
+    // vertex on the chunks' borders stays. whole: blocks that stay as they are, an even grid.
+    const int kBlock = 16;  // cells: the largest triangles' sides
+    auto errorsOf = [&](const Grid& g, int chunk, const std::vector<char>* whole, auto off) {
+        const int nx = g.nx, nz = g.nz, bx = (nx - 1) / kBlock * kBlock, bz = (nz - 1) / kBlock * kBlock;
+        std::vector<float> err(g.h.size(), 0.0f);
+        for (int iz = 0; iz < nz; ++iz)
+            for (int ix = 0; ix < nx; ++ix)
+                // (beyond bx, bz: a strip narrower than a block, an even grid)
+                if ((bx < nx - 1 && ix == bx) || (bz < nz - 1 && iz == bz) || (chunk && (ix % chunk == 0 || iz % chunk == 0 || ix == nx - 1 || iz == nz - 1)))
+                    err[(size_t)iz * nx + ix] = 1e9f;
+        if (whole)
+            for (int bz0 = 0; bz0 < bz; bz0 += kBlock)
+                for (int bx0 = 0; bx0 < bx; bx0 += kBlock)
+                    if ((*whole)[(size_t)(bz0 / kBlock) * (nx / kBlock + 1) + bx0 / kBlock])
+                        for (int iz = bz0; iz <= bz0 + kBlock; ++iz) std::fill_n(err.begin() + ((size_t)iz * nx + bx0), kBlock + 1, 1e9f);
+        for (int q = 1; 2 * q <= kBlock; q *= 2) {
+            for (int iz = 0; iz <= bz; iz += q)     // middles of sides 2q long
+                for (int ix = 0; ix <= bx; ix += q) {
+                    const bool ox = (ix / q) & 1, oz = (iz / q) & 1;
+                    if (ox == oz) continue;
+                    const int k = iz * nx + ix, d = ox ? q : q * nx;
+                    float e = std::max(err[k], off(k, k - d, k + d));
+                    if (const int h = q / 2)
+                        for (int sx : {-h, h})
+                            for (int sz : {-h, h})
+                                if (ix + sx >= 0 && ix + sx <= bx && iz + sz >= 0 && iz + sz <= bz) e = std::max(e, err[k + sz * nx + sx]);
+                    err[k] = e;
+                }
+            for (int iz = q; iz < bz; iz += 2 * q)  // middles of squares 2q wide
+                for (int ix = q; ix < bx; ix += 2 * q) {
+                    const int k = iz * nx + ix, d = q * nx;
+                    err[k] = std::max({err[k], off(k, k - d - q, k + d + q), off(k, k - d + q, k + d - q), err[k - q], err[k + q], err[k - d], err[k + d]});
+                }
+        }
+        return err;
+    };
     // Chunks of chunk x chunk cells, each its own mesh; stride > 1 keeps every stride-th
-    // vertex (a coarser level of detail). Skirts hang 3 m down from the chunk edges to
-    // hide the cracks where chunks of different detail meet.
+    // vertex (a coarser level of detail), err (see above) those that count. Skirts hang 3 m down from the chunk edges to
+    // hide the cracks where chunks of different detail meet. under: vertices out of sight, no triangles between them.
     auto emitGrid = [&](const Grid& g, int chunk, const std::vector<unsigned char>* dirtW,
-                        const std::vector<unsigned char>* gravelW, const std::vector<unsigned char>* aoW, bool skipNear,
-                        int stride = 1, bool skirts = false) {
+                        const std::vector<unsigned char>* gravelW, const std::vector<unsigned char>* aoW,
+                        int stride, bool skirts, const std::vector<float>* err = nullptr, const std::vector<char>* whole = nullptr,
+                        const std::vector<char>* under = nullptr) {
+        const int nx = g.nx, bx = (g.nx - 1) / kBlock * kBlock, bz = (g.nz - 1) / kBlock * kBlock;
         gfx::MeshBuilder mb;
+        std::vector<int> idx(g.h.size(), -1), used;
+        auto make = [&](int k) {
+            const int ix = k % nx, iz = k / nx;
+            auto H = [&](int xx, int zz) {
+                xx = std::clamp(xx, 0, g.nx - 1);
+                zz = std::clamp(zz, 0, g.nz - 1);
+                return g.h[(size_t)zz * g.nx + xx];
+            };
+            Vector3 nn = Vector3Normalize({H(ix - stride, iz) - H(ix + stride, iz), 2 * g.step * stride,
+                                           H(ix, iz - stride) - H(ix, iz + stride)});
+            float dirt = dirtW ? (*dirtW)[k] / 255.0f : 0.0f;
+            dirt = std::max(dirt, smoothstepf(0.93f, 0.80f, nn.y));  // steep ground is bare
+            // what groundLand reads: how far from the track, wear, earth, distance into gravel
+            Vertex v = vert({g.x0 + ix * g.step, g.h[k], g.z0 + iz * g.step}, nn, gravelW ? where[k] : Vector2{300, 300}, gravelW ? wWide[k] : 0,
+                            (unsigned char)(dirt * 255), gravelW ? (*gravelW)[k] : 0);
+            v.t = {nn.y, -nn.x, 0, 1};  // the ground's textures lie along world x and z
+            if (aoW) v.c[3] = (*aoW)[k];
+            return v;
+        };
+        auto vertex = [&](int k) {
+            if (idx[k] < 0) idx[k] = mb.add(make(k)), used.push_back(k);
+            return idx[k];
+        };
+        auto tri = [&](int a, int b, int c) {
+            if (under && (*under)[a] && (*under)[b] && (*under)[c]) return;
+            const int i = vertex(a), j = vertex(b);
+            mb.tri(i, j, vertex(c));
+        };
+        // a triangle with its right angle at c
+        auto split = [&](auto& self, int a, int b, int c) -> void {
+            const int sx = a % nx + b % nx, sz = a / nx + b / nx, m = sz / 2 * nx + sx / 2;
+            // (half a cell has no vertex in the middle of its long side)
+            if (!(sx & 1) && !(sz & 1) && (*err)[m] > 1.0f) self(self, c, a, m), self(self, b, c, m);
+            else tri(a, b, c);
+        };
         for (int cz = 0; cz < g.nz - 1; cz += chunk)
             for (int cx = 0; cx < g.nx - 1; cx += chunk) {
                 int ex = std::min(cx + chunk, g.nx - 1), ez = std::min(cz + chunk, g.nz - 1);
-                if (skipNear) {  // a far chunk entirely under the near grid
-                    float x0 = g.x0 + cx * g.step, z0 = g.z0 + cz * g.step;
-                    float x1 = g.x0 + ex * g.step, z1 = g.z0 + ez * g.step;
-                    if (nearGrid_.inside(x0 - g.step, z0 - g.step) && nearGrid_.inside(x1 + g.step, z1 + g.step)) continue;
-                }
+                mb.reserve(65535);  // one chunk per mesh, so whole meshes cull together later
                 std::vector<int> xs, zs;
                 for (int v = cx; v < ex; v += stride) xs.push_back(v);
                 xs.push_back(ex);
                 for (int v = cz; v < ez; v += stride) zs.push_back(v);
                 zs.push_back(ez);
-                int w = (int)xs.size(), hgt = (int)zs.size();
-                mb.reserve(65535);  // one chunk per mesh, so whole meshes cull together later
-                std::vector<int> idx((size_t)w * hgt);
-                std::vector<Vertex> verts((size_t)w * hgt);
-                for (int jz = 0; jz < hgt; ++jz)
-                    for (int jx = 0; jx < w; ++jx) {
-                        const int ix = xs[jx], iz = zs[jz];
-                        size_t k = (size_t)iz * g.nx + ix;
-                        float x = g.x0 + ix * g.step, z = g.z0 + iz * g.step;
-                        auto H = [&](int xx, int zz) {
-                            xx = std::clamp(xx, 0, g.nx - 1);
-                            zz = std::clamp(zz, 0, g.nz - 1);
-                            return g.h[(size_t)zz * g.nx + xx];
-                        };
-                        Vector3 nn = Vector3Normalize({H(ix - stride, iz) - H(ix + stride, iz), 2 * g.step * stride,
-                                                       H(ix, iz - stride) - H(ix, iz + stride)});
-                        float dirt = dirtW ? (*dirtW)[k] / 255.0f : 0.0f;
-                        dirt = std::max(dirt, smoothstepf(0.93f, 0.80f, nn.y));  // steep ground is bare
-                        // what groundLand reads: how far from the track, wear, earth, distance into gravel
-                        Vertex v = vert({x, g.h[k], z}, nn, gravelW ? where[k] : Vector2{300, 300}, gravelW ? wWide[k] : 0,
-                                        (unsigned char)(dirt * 255), gravelW ? (*gravelW)[k] : 0);
-                        v.t = {nn.y, -nn.x, 0, 1};  // the ground's textures lie along world x and z
-                        if (aoW) v.c[3] = (*aoW)[k];
-                        verts[(size_t)jz * w + jx] = v;
-                        idx[(size_t)jz * w + jx] = mb.add(v);
-                    }
-                for (int iz = 0; iz < hgt - 1; ++iz)
-                    for (int ix = 0; ix < w - 1; ++ix) {
-                        int v00 = idx[(size_t)iz * w + ix], v10 = idx[(size_t)iz * w + ix + 1];
-                        int v01 = idx[(size_t)(iz + 1) * w + ix], v11 = idx[(size_t)(iz + 1) * w + ix + 1];
-                        mb.tri(v00, v01, v11);
-                        mb.tri(v00, v11, v10);
-                    }
+                auto cell = [&](int ix, int iz, int jx, int jz) {
+                    const int v00 = iz * nx + ix, v10 = iz * nx + jx, v01 = jz * nx + ix, v11 = jz * nx + jx;
+                    tri(v00, v01, v11);
+                    tri(v00, v11, v10);
+                };
+                if (err) {
+                    for (int iz = cz; iz < ez; iz += kBlock)
+                        for (int ix = cx; ix < ex; ix += kBlock) {
+                            if (ix < bx && iz < bz && !(whole && (*whole)[(size_t)(iz / kBlock) * (nx / kBlock + 1) + ix / kBlock])) {
+                                const int v00 = iz * nx + ix, v11 = v00 + kBlock * nx + kBlock;
+                                split(split, v11, v00, v00 + kBlock * nx);
+                                split(split, v00, v11, v00 + kBlock);
+                                continue;
+                            }
+                            for (int jz = iz; jz < std::min(iz + kBlock, ez); ++jz)
+                                for (int jx = ix; jx < std::min(ix + kBlock, ex); ++jx) cell(jx, jz, jx + 1, jz + 1);
+                        }
+                } else {
+                    for (size_t j = 0; j + 1 < zs.size(); ++j)
+                        for (size_t i = 0; i + 1 < xs.size(); ++i) cell(xs[i], zs[j], xs[i + 1], zs[j + 1]);
+                }
                 if (skirts) {
-                    auto edge = [&](int j0, int step, int count) {
+                    auto edge = [&](const std::vector<int>& along, int fixed, bool alongX) {
                         int prevTop = -1, prevBot = -1;
-                        for (int q = 0; q < count; ++q) {
-                            int j = j0 + q * step;
-                            Vertex low = verts[j];
+                        for (int q : along) {
+                            const int k = alongX ? fixed * nx + q : q * nx + fixed;
+                            Vertex low = make(k);
                             low.p.y -= 3.0f;
-                            int top = idx[j], bot = mb.add(low);
+                            int top = vertex(k), bot = mb.add(low);
                             if (prevTop >= 0) {  // both windings: the skirt shows from either side
                                 mb.tri(prevTop, prevBot, bot);
                                 mb.tri(prevTop, bot, top);
@@ -1048,14 +1130,65 @@ void TrackScene::buildTerrain(unsigned seed) {
                             prevBot = bot;
                         }
                     };
-                    edge(0, 1, w);                    // z = first row
-                    edge((hgt - 1) * w, 1, w);        // last row
-                    edge(0, w, hgt);                  // x = first column
-                    edge(w - 1, w, hgt);              // last column
+                    edge(xs, cz, true);
+                    edge(xs, ez, true);
+                    edge(zs, cx, false);
+                    edge(zs, ex, false);
                 }
+                for (int k : used) idx[k] = -1;
+                used.clear();
             }
         return mb.build();
     };
+    auto normals = [](const Grid& g) {
+        std::vector<Vector2> n(g.h.size());  // x and z
+        for (int iz = 0; iz < g.nz; ++iz)
+            for (int ix = 0; ix < g.nx; ++ix) {
+                auto H = [&](int xx, int zz) { return g.h[(size_t)std::clamp(zz, 0, g.nz - 1) * g.nx + std::clamp(xx, 0, g.nx - 1)]; };
+                const Vector3 v = Vector3Normalize({H(ix - 1, iz) - H(ix + 1, iz), 2 * g.step, H(ix, iz - 1) - H(ix, iz + 1)});
+                n[(size_t)iz * g.nx + ix] = {v.x, v.z};
+            }
+        return n;
+    };
+    auto slopeOff = [](const std::vector<Vector2>& n, int k, int a, int b) {
+        return std::hypot(n[k].x - 0.5f * (n[a].x + n[b].x), n[k].y - 0.5f * (n[a].y + n[b].y));
+    };
+    std::vector<float> nearErr, farErr;
+    std::vector<char> farUnder(F.h.size());
+    // (near the track the land keeps every vertex: its borders and wear are in them)
+    std::vector<char> nearWhole((size_t)(G.nx / kBlock + 1) * (G.nz / kBlock + 1), 0);
+    for (int iz = 0; iz < G.nz; ++iz)
+        for (int ix = 0; ix < G.nx; ++ix)
+            if (where[(size_t)iz * G.nx + ix].y < 20.0f) nearWhole[(size_t)(iz / kBlock) * (G.nx / kBlock + 1) + ix / kBlock] = 1;
+    {
+        const std::vector<Vector2> nn = normals(G);
+        nearErr = errorsOf(G, 128, &nearWhole, [&](int k, int a, int b) {
+            const auto mid = [&](const std::vector<unsigned char>& w) { return std::fabs(w[k] - 0.5f * (w[a] + w[b])); };
+            const Vector2 w = where[k];
+            const float away = std::max(std::min({w.y, where[a].y, where[b].y}), 0.0f);  // m from anywhere a camera stands or a car runs
+            float e = std::max(std::fabs(G.h[k] - 0.5f * (G.h[a] + G.h[b])) / (0.015f + 2.5e-4f * away), slopeOff(nn, k, a, b) / (0.02f + 3e-4f * away));
+            e = std::max({e, mid(wDirt) / (8.0f + 0.1f * away), mid(aoNear) / (6.0f + 0.05f * away), mid(wWide) / 6.0f, mid(wGravel) / 3.0f});
+            // (the mown bands and the wear are drawn by these; far from the track they only say "far")
+            if (std::min({w.x, where[a].x, where[b].x}) < 40.0f) e = std::max(e, std::fabs(w.x - 0.5f * (where[a].x + where[b].x)) / 0.12f);
+            if (away < 90.0f) e = std::max(e, std::fabs(w.y - 0.5f * (where[a].y + where[b].y)) / (0.12f + 0.02f * away));
+            return e;
+        });
+        // the far land: looser with the distance from the near grid, where the cameras are, and with the haze over it
+        const std::vector<Vector2> fn = normals(F);
+        const float x1 = G.x0 + (G.nx - 1) * G.step, z1 = G.z0 + (G.nz - 1) * G.step;
+        std::vector<Vector2> tol(F.h.size());  // height (m), slope
+        for (int iz = 0; iz < F.nz; ++iz)
+            for (int ix = 0; ix < F.nx; ++ix) {
+                const float x = F.x0 + ix * F.step, z = F.z0 + iz * F.step;
+                const float d = std::hypot(std::max({G.x0 - x, 0.0f, x - x1}), std::max({G.z0 - z, 0.0f, z - z1}));
+                const size_t k = (size_t)iz * F.nx + ix;
+                tol[k] = {std::max(0.05f, 5e-4f * d), 0.08f * std::exp(3e-4f * d)};
+                farUnder[k] = x >= G.x0 + F.step && z >= G.z0 + F.step && x <= x1 - F.step && z <= z1 - F.step;  // (lowered, see above)
+            }
+        farErr = errorsOf(F, 0, nullptr, [&](int k, int a, int b) {
+            return std::max(std::fabs(F.h[k] - 0.5f * (F.h[a] + F.h[b])) / tol[k].x, slopeOff(fn, k, a, b) / tol[k].y);
+        });
+    }
 
     gfx::Material mTerrain = groundMaterial(1, turf_, 1.7f, {0.074f, 0.104f, 0.028f});
     mTerrain.layer[1] = &earth_;
@@ -1118,14 +1251,14 @@ void TrackScene::buildTerrain(unsigned seed) {
         farMat = far;
     }
     Part nearP;
-    nearP.meshes = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, false, 1, true);
-    nearP.lod = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, false, 4, true);
+    nearP.meshes = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, 1, true, &nearErr, &nearWhole);
+    nearP.lod = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, 4, true);
     nearP.lodDist = 300.0f;
     nearP.mat = nearMat;
     nearP.shadows = true;
     parts_.push_back(std::move(nearP));
     Part farP;
-    farP.meshes = emitGrid(F, 128, nullptr, nullptr, nullptr, true);
+    farP.meshes = emitGrid(F, 128, nullptr, nullptr, nullptr, 1, false, &farErr, nullptr, &farUnder);
     farP.mat = farMat;
     farP.shadows = false;
     parts_.push_back(std::move(farP));
@@ -1348,7 +1481,11 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
         tiles[{(int)std::floor(in.base.x / tile), (int)std::floor(in.base.z / tile)}].push_back(in);
         ++count;
     };
-    for (float y = G.z0 + 10; y < G.z0 + (G.nz - 1) * G.step - 10; y += cellSize)
+    std::vector<float> rowY;
+    for (float y = G.z0 + 10; y < G.z0 + (G.nz - 1) * G.step - 10; y += cellSize) rowY.push_back(y);
+    std::vector<std::vector<Inst>> rows(rowY.size());
+    parallelFor((int)rowY.size(), [&](int row) {
+        const float y = rowY[row];
         for (float x = G.x0 + 10; x < G.x0 + (G.nx - 1) * G.step - 10; x += cellSize) {
             int cx = (int)std::floor(x / cellSize), cy = (int)std::floor(y / cellSize);
             float wx = x + (hashf(cx, cy, sd) - 0.5f) * cellSize * 0.9f;
@@ -1416,8 +1553,11 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             const float hue = 0.8f * (hashf(cx, cy, sd + 6) - 0.5f) + 0.9f * stand + (hashf(cx, cy, sd + 13) < 0.07f ? 0.6f : 0.0f);
             const float light = 0.72f + 0.42f * hashf(cx, cy, sd + 7) + 0.25f * stand;
             const Vector3 tint = {light * (1.0f + 0.42f * hue), light * (1.0f + 0.06f * hue), light * (1.0f - 0.34f * hue)};
-            put({m, {wx, std::min({h0, h1, h2, h3}) - 0.1f, wz}, hashf(cx, cy, sd + 8) * 2 * PI, height, tint, 0.86f + 0.30f * hashf(cx, cy, sd + 14)});
+            rows[row].push_back({m, {wx, std::min({h0, h1, h2, h3}) - 0.1f, wz}, hashf(cx, cy, sd + 8) * 2 * PI, height, tint, 0.86f + 0.30f * hashf(cx, cy, sd + 14)});
         }
+    });
+    for (const auto& row : rows)
+        for (const Inst& in : row) put(in);
     if (const int hk = kindOf("hedge"); hk >= 0)
         for (const Hedge& h : hedges) {
             const float len = h.s1 >= h.s0 ? h.s1 - h.s0 : h.s1 - h.s0 + tr.length();

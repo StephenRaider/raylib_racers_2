@@ -1,6 +1,7 @@
 #pragma once
 // The 3D track: road, kerbs, paint, barriers, pit lane and the terrain around them,
 // built from an rr::Track (its heights and banking) and drawn with gfx::Renderer.
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -10,7 +11,8 @@
 
 class TrackScene {
 public:
-    bool build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err);
+    // placed: called when the ground and occluders() are final, before the meshes have gone to the graphics card.
+    bool build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err, const std::function<void()>& placed = {});
     void unload();
 
     // slice of slices: the far cascade is drawn a part at a time (gfx::Renderer::beginFarShadows)
@@ -121,6 +123,7 @@ private:
     float hx0_ = 0, hy0_ = 0;
     int hw_ = 0, hh_ = 0;
     std::vector<std::vector<int>> hash_;
+    std::vector<int> hashGap_;  // how many rings of cells round each one are empty
     int nearest(rr::Vec2 p, float maxDist, float* dist) const;
 
     // Where the rubber lies, for the picture only: a racing line worked out from the track's shape (the smoothest path

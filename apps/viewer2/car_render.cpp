@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "mini_json.hpp"
+#include "parallel.hpp"
 #include "raymath.h"
 #include "track_scene.hpp"
 
@@ -274,7 +275,6 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
     const std::vector<Part>* const from[kSolids] = {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1]};
     for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_}) makeCoarse(*list);
     for (int k = 0; k < kSolids; ++k) solid_[k] = solidOf(*from[k], false), solidCoarse_[k] = solidOf(*from[k], true);
-    // (every car's shadow has its driver's head in it)
     for (Mesh& m : solidOf(driver_parts_, false)) solid_[kBody].push_back(m);
     for (Mesh& m : solidOf(driver_parts_, true)) solidCoarse_[kBody].push_back(m);
     ++sidewallUsers;
@@ -316,30 +316,32 @@ Color CarRender::secondColour(Color c) {
     return {240, 240, 240, 255};
 }
 
-// Fills the scheme in (see tools/make_liveries.py for its channels) over the whole sheet.
-bool CarRender::bakeScheme(Image& onto, Color c, int scheme, int number) {
+Image CarRender::loadDesign(int scheme) const {
     char name[64];
-    if (designOf_ != scheme) {
-        std::snprintf(name, sizeof name, "/livery_design_%02d.png", scheme);
-        if (!FileExists((dir_ + name).c_str())) return false;
-        UnloadImage(design_);
-        design_ = LoadImage((dir_ + name).c_str());
-        designOf_ = scheme;
-        if (design_.data) ImageFormat(&design_, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-    }
-    if (!design_.data || design_.width != onto.width || design_.height != onto.height) return false;
-    if (!numberMap_.data) {
-        numberMap_ = LoadImage((dir_ + "/livery_number.png").c_str());
-        digits_ = LoadImage((dir_ + "/livery_digits.png").c_str());
-        if (numberMap_.data) ImageFormat(&numberMap_, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
-        if (digits_.data) ImageFormat(&digits_, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
-    }
+    std::snprintf(name, sizeof name, "/livery_design_%02d.png", scheme);
+    Image im{};
+    if (FileExists((dir_ + name).c_str())) im = LoadImage((dir_ + name).c_str());
+    if (im.data) ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    return im;
+}
+
+void CarRender::loadNumbers() {
+    if (numberMap_.data) return;
+    numberMap_ = LoadImage((dir_ + "/livery_number.png").c_str());
+    digits_ = LoadImage((dir_ + "/livery_digits.png").c_str());
+    if (numberMap_.data) ImageFormat(&numberMap_, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+    if (digits_.data) ImageFormat(&digits_, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+}
+
+// Fills the scheme in (see tools/make_liveries.py for its channels) over the whole sheet.
+bool CarRender::bakeScheme(Image& onto, const Image& design, Color c, int number) const {
+    if (!design.data || design.width != onto.width || design.height != onto.height) return false;
     const Color c2 = secondColour(c);
     const bool light = 0.30f * c.r + 0.59f * c.g + 0.11f * c.b > 140;
     const int first[3] = {c.r, c.g, c.b}, second[3] = {c2.r, c2.g, c2.b}, bare[3] = {20, 20, 22};
     const int ink = light ? 16 : 245, back = light ? 245 : 16;
     unsigned char* px = (unsigned char*)onto.data;
-    const unsigned char* d = (const unsigned char*)design_.data;
+    const unsigned char* d = (const unsigned char*)design.data;
     const int n = onto.width * onto.height;
     for (int i = 0; i < n; ++i, d += 4, px += 3) {
         const int white = 255 - d[3], team = std::max(0, 255 - d[0] - d[1] - d[2] - white);
@@ -381,22 +383,77 @@ bool CarRender::bakeScheme(Image& onto, Color c, int scheme, int number) {
     return true;
 }
 
+Image CarRender::bakePaint(const Image& design, Color c, int number) const {
+    Image img = ImageCopy(paintBase_);
+    if (bakeScheme(img, design, c, number)) return img;
+    unsigned char* px = (unsigned char*)img.data;
+    const unsigned char* mk = (const unsigned char*)paintMask_.data;
+    const unsigned char col[3] = {c.r, c.g, c.b};
+    const unsigned char black[3] = {18, 18, 20};
+    for (int i = 0, n = img.width * img.height; i < n; ++i) {
+        const int team = mk[3 * i], plain = mk[3 * i + 1];   // red: the team colour; green: plain black
+        if (!team && !plain) continue;
+        for (int k = 0; k < 3; ++k) px[3 * i + k] = plain ? black[k] : col[k];
+    }
+    return img;
+}
+
+uint64_t CarRender::paintKey(Color c, int scheme, int number) {
+    return (uint64_t)1 << 63 | (uint64_t)(scheme & 255) << 48 | (uint64_t)(number & 0xffff) << 24 | (uint64_t)c.r << 16 | (uint64_t)c.g << 8 | c.b;
+}
+
+void CarRender::prepare(const std::vector<Wish>& wishes) {
+    // the pictures first (each scheme's and each model's once), then the work on them; textures are made in setPaint and setDriver
+    struct Sheet { CarRender* from; int scheme; Image design; };
+    struct Bake { CarRender* from; size_t sheet; uint64_t key; Color c; int number; Image out; };
+    std::vector<Sheet> sheets;  // (scheme -1: the number's map and figures)
+    std::vector<Bake> bakes;
+    for (const Wish& w : wishes) {
+        CarRender* o = w.car->origin_;
+        const uint64_t key = paintKey(w.paint, w.scheme, w.number);
+        if (!w.painted || !o->paintBase_.data || o->paintSets_.count(key) || o->baked_.count(key)) continue;
+        if (std::any_of(bakes.begin(), bakes.end(), [&](const Bake& b) { return b.from == o && b.key == key; })) continue;
+        size_t at = sheets.size();
+        bool numbers = false;
+        for (size_t i = 0; i < sheets.size(); ++i)
+            if (sheets[i].from == o) {
+                if (sheets[i].scheme == w.scheme) at = i;
+                numbers |= sheets[i].scheme == -1;
+            }
+        if (at == sheets.size()) sheets.push_back({o, w.scheme, {}});
+        if (!numbers) sheets.push_back({o, -1, {}});
+        bakes.push_back({o, at, key, w.paint, w.number, {}});
+    }
+    parallelFor((int)sheets.size(), [&](int i) {
+        if (sheets[i].scheme < 0) sheets[i].from->loadNumbers();
+        else sheets[i].design = sheets[i].from->loadDesign(sheets[i].scheme);
+    });
+    const int n = (int)bakes.size();
+    parallelFor(n + (int)wishes.size(), [&](int i) {
+        if (i < n) bakes[i].out = bakes[i].from->bakePaint(sheets[bakes[i].sheet].design, bakes[i].c, bakes[i].number);
+        else wishes[i - n].car->drawDriver(wishes[i - n].team, wishes[i - n].number);
+    });
+    for (Bake& b : bakes) b.from->baked_[b.key] = b.out;
+    for (Sheet& s : sheets) UnloadImage(s.design);
+}
+
 gfx::TextureSet* CarRender::paintSet(uint64_t key, Color c, int scheme, int number) {
     if (!paintBase_.data) return nullptr;
     Paint& paint = paintSets_[key];
     ++paint.users;
     if (paint.set) return paint.set;
-    Image img = ImageCopy(paintBase_);
-    if (!bakeScheme(img, c, scheme, number)) {
-        unsigned char* px = (unsigned char*)img.data;
-        const unsigned char* mk = (const unsigned char*)paintMask_.data;
-        const unsigned char col[3] = {c.r, c.g, c.b};
-        const unsigned char black[3] = {18, 18, 20};
-        for (int i = 0, n = img.width * img.height; i < n; ++i) {
-            const int team = mk[3 * i], plain = mk[3 * i + 1];   // red: the team colour; green: plain black
-            if (!team && !plain) continue;
-            for (int k = 0; k < 3; ++k) px[3 * i + k] = plain ? black[k] : col[k];
+    Image img{};
+    if (auto it = baked_.find(key); it != baked_.end()) {
+        img = it->second;
+        baked_.erase(it);
+    } else {
+        loadNumbers();
+        if (designOf_ != scheme) {
+            UnloadImage(design_);
+            design_ = loadDesign(scheme);
+            designOf_ = scheme;
         }
+        img = bakePaint(design_, c, number);
     }
     Texture2D t = LoadTextureFromImage(img);
     UnloadImage(img);
@@ -418,7 +475,7 @@ void CarRender::dropPaint() {
 }
 
 void CarRender::setPaint(Color c, int scheme, int number) {
-    const uint64_t key = (uint64_t)1 << 63 | (uint64_t)(scheme & 255) << 48 | (uint64_t)(number & 0xffff) << 24 | (uint64_t)c.r << 16 | (uint64_t)c.g << 8 | c.b;
+    const uint64_t key = paintKey(c, scheme, number);
     if (key == paintKey_) return;
     gfx::TextureSet* s = origin_->paintSet(key, c, scheme, number);
     if (!s) return;
@@ -567,8 +624,8 @@ void CarRender::buildDriver(Vector3 lo, Vector3 hi) {
     }
 }
 
-void CarRender::setDriver(Color team, int number) {
-    if (driver_parts_.empty()) return;
+void CarRender::drawDriver(Color team, int number) {
+    if (driver_parts_.empty() || driverPic_.data) return;
     const Color second = secondColour(team);
     const auto rgb = [](Color c) { return Vector3{(float)c.r, (float)c.g, (float)c.b}; };
     const Vector3 white = {238, 238, 236}, black = {17, 17, 19}, accents[4] = {{240, 240, 238}, {214, 236, 40}, {238, 70, 30}, {60, 190, 235}};
@@ -628,14 +685,22 @@ void CarRender::setDriver(Color team, int number) {
             unsigned char* o = ox + 4 * (y * W + x);
             o[0] = 255, o[1] = (unsigned char)(255 * rough), o[2] = 0;
         }
+    driverPic_ = img;
+    driverOrm_ = orm;
+}
+
+void CarRender::setDriver(Color team, int number) {
+    if (driver_parts_.empty()) return;
+    drawDriver(team, number);  // (unless prepare() has)
     gfx::unloadTextureSet(driverSet_);
     Image flat = GenImageColor(1, 1, Color{128, 128, 255, 255});
     driverSet_.normal = LoadTextureFromImage(flat);
     UnloadImage(flat);
-    driverSet_.albedo = LoadTextureFromImage(img);
-    driverSet_.orm = LoadTextureFromImage(orm);
-    UnloadImage(img);
-    UnloadImage(orm);
+    driverSet_.albedo = LoadTextureFromImage(driverPic_);
+    driverSet_.orm = LoadTextureFromImage(driverOrm_);
+    UnloadImage(driverPic_);
+    UnloadImage(driverOrm_);
+    driverPic_ = driverOrm_ = {};
     for (Texture2D* t : {&driverSet_.albedo, &driverSet_.orm}) {
         GenTextureMipmaps(t);
         SetTextureFilter(*t, TEXTURE_FILTER_ANISOTROPIC_8X);
@@ -827,8 +892,10 @@ void CarRender::unload() {
         delete kv.second.set;
     }
     paintSets_.clear();
-    for (Image* im : {&design_, &numberMap_, &digits_}) UnloadImage(*im), *im = {};
+    for (Image* im : {&design_, &numberMap_, &digits_, &driverPic_, &driverOrm_}) UnloadImage(*im), *im = {};
     designOf_ = -1;
+    for (auto& kv : baked_) UnloadImage(kv.second);
+    baked_.clear();
     UnloadImage(paintBase_);
     UnloadImage(paintMask_);
     paintBase_ = paintMask_ = {};

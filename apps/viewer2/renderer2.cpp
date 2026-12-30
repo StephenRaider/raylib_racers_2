@@ -165,7 +165,7 @@ struct Renderer::Impl {
 
     // The car's team (0, 1, ... in the livery table's order) picks its paint scheme, its number goes on it, and the
     // driver wears the colours.
-    void applyPaint(int i) {
+    CarRender::Wish paintOf(int i) const {
         const auto& t = liveryTable();
         const int slot = t.empty() ? 0 : carLivery(i);
         int team = i;
@@ -177,11 +177,14 @@ struct Renderer::Impl {
             }
             team = (int)seen.size() - 1;
         }
-        const int number = t.empty() ? i + 1 : t[slot].number;
-        if (carPaint[i].a) cars[i]->setPaint(carPaint[i], team % 10, number);
+        return {cars[i].get(), carPaint[i].a != 0, carPaint[i], team % 10, teamColor(i), t.empty() ? i + 1 : t[slot].number};
+    }
+    void applyPaint(int i) {
+        const CarRender::Wish w = paintOf(i);
+        if (w.painted) cars[i]->setPaint(w.paint, w.scheme, w.number);
         else cars[i]->clearPaint();
-        cars[i]->setDriver(teamColor(i), number);
-        carSlot[i] = slot;
+        cars[i]->setDriver(w.team, w.number);
+        carSlot[i] = liveryTable().empty() ? 0 : carLivery(i);
     }
 
     // Glossy lacquer on every car; chrome on the McLaren and metallic silver on the Mercedes in their
@@ -257,9 +260,15 @@ struct Renderer::Impl {
                 cars[i].reset();
             }
         }
+        std::vector<CarRender::Wish> wishes;
         for (int i = 0; i < n; ++i)
             if (cars[i]) {
                 carPaint[i] = ownColour(i) ? teamColor(i) : Color{0, 0, 0, 0};
+                wishes.push_back(paintOf(i));
+            }
+        CarRender::prepare(wishes);
+        for (int i = 0; i < n; ++i)
+            if (cars[i]) {
                 applyPaint(i);
                 applyFinish(i);
             }
@@ -313,8 +322,7 @@ bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& as
     gImpl = p_.get();
     if (!p_->gr.init(std::max(2, GetScreenWidth()), std::max(2, GetScreenHeight()), err, 4)) return false;
     if (!p_->gr.loadSky(assetsDir + "/sky", "kloofendal_partly_cloudy", err)) return false;
-    if (!p_->scene.build(track, assetsDir, seed ? seed : 1, err)) return false;
-    p_->findCameras();
+    if (!p_->scene.build(track, assetsDir, seed ? seed : 1, err, [this] { p_->findCameras(); })) return false;
     return true;
 }
 

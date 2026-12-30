@@ -31,6 +31,7 @@ struct TextureSet {
     bool ok() const { return albedo.id != 0; }
 };
 bool loadTextureSet(const std::string& dir, TextureSet* out, std::string* err);
+bool loadTextureSets(const std::vector<std::pair<std::string, TextureSet*>>& sets, std::string* err);  // (their pictures are unpacked side by side)
 // A set from one albedo texture (with alpha), with a flat normal map and constant roughness.
 TextureSet flatTextureSet(Texture2D albedo, float roughness, float metalness = 0.0f);
 void unloadTextureSet(TextureSet& t);

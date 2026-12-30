@@ -5,11 +5,14 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "occluders.hpp"
+#include "parallel.hpp"
 #include "raylib.h"
 #include "raymath.h"
 #include "track.hpp"
@@ -104,6 +107,7 @@ public:
                 }
             }
         clean_ = 0.05f, reach_ = 0.75f;
+        trials_.clear();
         plan();
     }
 
@@ -209,8 +213,8 @@ private:
     // above the road; keeps the one with the best picture for the longest. With `mustS` it has to film a car there, for
     // more than `mustSecs` from then on.
     bool place(Kind kind, const std::vector<float>& at, int side, const std::vector<float>& heights, float mustS = -1, float mustSecs = 0) {
-        Spot best;
-        float bestScore = 0;
+        struct Candidate { Trial* t; float weight; Spot c; float score; };
+        std::vector<Candidate> list;
         float order = 1.0f;
         for (float s0 : at) {
             order *= 0.96f;
@@ -234,36 +238,63 @@ private:
                         bool twin = false;  // as good as a camera that is already there
                         for (const Spot& o : spots)
                             if (Vector3Distance(o.pos, c.pos) < 18.0f && (mustS < 0 || covers(o, mustS))) twin = true;
-                        if (twin || !standable(c.pos) || (mustS >= 0 && !films(c, mustS))) continue;
-                        stretch(c, mustS);
-                        const float weight = order * high * (back > 4 ? 0.97f : 1.0f);
-                        auto worth = [&]() {
-                            if (c.len < 55.0f) return 0.0f;
-                            const float all = std::min(secs(c.from, c.len), 6.0f);
-                            return (mustS < 0 ? all : 0.15f * all + std::min(secs(mustS, remaining(c, mustS)), 5.0f)) * weight;
-                        };
-                        if (worth() * 1.35f <= bestScore) continue;
-                        if (mustS >= 0 && (!covers(c, mustS) || secs(mustS, remaining(c, mustS)) <= mustSecs)) continue;
-                        look(c, mustS);
-                        if (mustS >= 0 && (!covers(c, mustS) || secs(mustS, remaining(c, mustS)) <= mustSecs)) continue;
-                        const float score = worth() * c.quality;
-                        if (score > bestScore) bestScore = score, best = c;
+                        if (!twin) list.push_back({&trials_[{(int)kind, s, sd, back, h}], order * high * (back > 4 ? 0.97f : 1.0f), c, 0.0f});
                     }
                 }
             }
         }
-        if (bestScore <= 0) return false;
-        spots.push_back(best);
+        // All of them side by side. One that cannot beat the best so far is dropped early (quality is never above 1.2), so
+        // neither the order they are tried in nor the number of threads changes which one wins.
+        std::atomic<float> sofar{0.0f};
+        parallelFor((int)list.size(), [&](int i) {
+            Trial& t = *list[i].t;
+            Spot& c = list[i].c;
+            if (t.stands < 0) t.stands = standable(c.pos);
+            if (!t.stands || (mustS >= 0 && !films(c, mustS, t))) return;
+            stretch(c, mustS, t);
+            auto worth = [&]() {
+                if (c.len < 55.0f) return 0.0f;
+                const float all = std::min(secs(c.from, c.len), 6.0f);
+                return (mustS < 0 ? all : 0.15f * all + std::min(secs(mustS, remaining(c, mustS)), 5.0f)) * list[i].weight;
+            };
+            if (worth() * 1.35f <= sofar) return;
+            if (mustS >= 0 && (!covers(c, mustS) || secs(mustS, remaining(c, mustS)) <= mustSecs)) return;
+            look(c, mustS, t);
+            if (mustS >= 0 && (!covers(c, mustS) || secs(mustS, remaining(c, mustS)) <= mustSecs)) return;
+            const float score = list[i].score = worth() * c.quality;
+            for (float was = sofar; score > was && !sofar.compare_exchange_weak(was, score);) {}
+        });
+        const Candidate* best = nullptr;
+        for (const Candidate& c : list)
+            if (c.score > (best ? best->score : 0.0f)) best = &c;
+        if (!best) return false;
+        spots.push_back(best->c);
         return true;
+    }
+
+    // What has been found out about a place to stand: the same ones come up again and again while the gaps are filled.
+    struct Trial {
+        int stands = -1;  // (not known yet)
+        std::vector<std::pair<float, bool>> films[2];  // by track distance, for either reach_
+        struct Picture { float s; int lane, hits, seen; float behind, down; };
+        std::vector<Picture> pictures;
+    };
+    std::map<std::tuple<int, float, int, float, float>, Trial> trials_;  // by kind, track distance, side, how far back, height
+    bool films(const Spot& c, float s, Trial& t) const {
+        auto& known = t.films[reach_ > 0.7f];
+        for (const auto& [at, yes] : known)
+            if (at == s) return yes;
+        known.push_back({s, films(c, s)});
+        return known.back().second;
     }
 
     static constexpr float kStep = 10.0f;
     // The longest unbroken stretch of track the camera can film, or the one with `must` in it.
-    void stretch(Spot& c, float must) const {
+    void stretch(Spot& c, float must, Trial& t) const {
         float runFrom = 0, run = -1;
         c.len = 0;
         for (float d = -340.0f; d <= 150.0f; d += kStep) {
-            if (films(c, wrapped(c.s + d))) {
+            if (films(c, wrapped(c.s + d), t)) {
                 if (run < 0) runFrom = d, run = 0;
                 else run += kStep;
                 if (run > c.len) c.len = run, c.from = wrapped(c.s + runFrom);
@@ -274,52 +305,61 @@ private:
             }
         }
     }
+    static constexpr int kNx = 8, kNy = 5;
+    static constexpr float kLoose = 1.6f;  // (the lens may open up for a group)
+    // The view of a car at s, `lane` (-1, 0, 1) of the road: what is in front of it and behind it.
+    Trial::Picture picture(const Spot& c, float s, int lane, Trial& t) const {
+        for (const Trial::Picture& p : t.pictures)
+            if (p.s == s && p.lane == lane) return p;
+        // (cars on either side of the road in turn: through a long lens they are different pictures)
+        const float lat = (float)lane * 0.65f * tr_->at(tr_->indexAt(s)).halfWidth;
+        const Vector3 p = Vector3Add(carPoint(s, lat), {0, 0.3f, 0}), rel = Vector3Subtract(p, c.pos);
+        const float dist = Vector3Length(rel);
+        const Vector3 f = Vector3Scale(rel, 1 / dist), r = Vector3Normalize(Vector3CrossProduct(f, {0, 1, 0})), u = Vector3CrossProduct(r, f);
+        const rr::Vec2 along = tr_->dirAt(s);
+        const float tw = kLoose * std::tan(0.5f * lens(c.kind, dist, std::fabs(along.x * r.x - along.y * r.z), -f.y)), th = tw * 9 / 16;
+        Trial::Picture out{s, lane, 0, 0, 0, -f.y};
+        for (int j = 0; j < kNy; ++j)
+            for (int i = 0; i < kNx; ++i) {
+                const Vector3 dir = Vector3Normalize(Vector3Add(f, Vector3Add(Vector3Scale(r, ((i + 0.5f) / kNx * 2 - 1) * tw),
+                                                                              Vector3Scale(u, ((j + 0.5f) / kNy * 2 - 0.9f) * th))));
+                const float near = std::max(0.8f * dist, dist - 10.0f);
+                float x = 0.3f;
+                bool stop = false;
+                for (; x < near && !stop; x += 1.0f) {
+                    const Vector3 q = Vector3Add(c.pos, Vector3Scale(dir, x));
+                    if (occ_->solid(q)) ++out.hits, stop = true;
+                    else if (dir.y < 0 && q.y < ground_(q.x, q.z)) stop = true;
+                }
+                if (j < kNy - 2) continue;
+                ++out.seen;
+                for (; x < dist + 130 && !stop; x += 1.4f) {
+                    const Vector3 q = Vector3Add(c.pos, Vector3Scale(dir, x));
+                    const float g = ground_(q.x, q.z);
+                    if (q.y < g) stop = true;
+                    else if (q.y > g + 2.0f && occ_->solid(q)) ++out.behind, stop = true;
+                }
+            }
+        t.pictures.push_back(out);
+        return out;
+    }
     // The picture along that stretch, through the lens it will have: what stands between the lens and the road,
     // and whether there is anything behind the car. Shortens the stretch to its longest part with a clean foreground.
-    void look(Spot& c, float must) const {
-        constexpr int kNx = 8, kNy = 5;
-        constexpr float kLoose = 1.6f;  // (the lens may open up for a group)
+    void look(Spot& c, float must, Trial& t) const {
         float runFrom = 0, run = -1, len = 0, from = 0, behind = 0, fore = 0;
         int n = 0, nb = 0;
         float dip = 0;
         const float step = kStep;
         for (float d = 0; d <= c.len; d += step) {
             const float s = wrapped(c.from + d);
-            // (cars on either side of the road in turn: through a long lens they are different pictures)
-            const float lat = (float)((int)(d / step) % 3 - 1) * 0.65f * tr_->at(tr_->indexAt(s)).halfWidth;
-            const Vector3 p = Vector3Add(carPoint(s, lat), {0, 0.3f, 0}), rel = Vector3Subtract(p, c.pos);
-            const float dist = Vector3Length(rel);
-            const Vector3 f = Vector3Scale(rel, 1 / dist), r = Vector3Normalize(Vector3CrossProduct(f, {0, 1, 0})), u = Vector3CrossProduct(r, f);
-            const rr::Vec2 t = tr_->dirAt(s);
-            const float tw = kLoose * std::tan(0.5f * lens(c.kind, dist, std::fabs(t.x * r.x - t.y * r.z), -f.y)), th = tw * 9 / 16;
-            int hits = 0;
-            for (int j = 0; j < kNy; ++j)
-                for (int i = 0; i < kNx; ++i) {
-                    const Vector3 dir = Vector3Normalize(Vector3Add(f, Vector3Add(Vector3Scale(r, ((i + 0.5f) / kNx * 2 - 1) * tw),
-                                                                                  Vector3Scale(u, ((j + 0.5f) / kNy * 2 - 0.9f) * th))));
-                    const float near = std::max(0.8f * dist, dist - 10.0f);
-                    float x = 0.3f;
-                    bool stop = false;
-                    for (; x < near && !stop; x += 1.0f) {
-                        const Vector3 q = Vector3Add(c.pos, Vector3Scale(dir, x));
-                        if (occ_->solid(q)) ++hits, stop = true;
-                        else if (dir.y < 0 && q.y < ground_(q.x, q.z)) stop = true;
-                    }
-                    if (j < kNy - 2) continue;
-                    ++nb;
-                    for (; x < dist + 130 && !stop; x += 1.4f) {
-                        const Vector3 q = Vector3Add(c.pos, Vector3Scale(dir, x));
-                        const float g = ground_(q.x, q.z);
-                        if (q.y < g) stop = true;
-                        else if (q.y > g + 2.0f && occ_->solid(q)) ++behind, stop = true;
-                    }
-                }
-            const float share = (float)hits / (kNx * kNy);
+            const Trial::Picture p = picture(c, s, (int)(d / step) % 3 - 1, t);
+            nb += p.seen, behind += p.behind;
+            const float share = (float)p.hits / (kNx * kNy);
             if (share <= (c.kind == WIDE ? std::max(clean_, 0.075f) : clean_)) {  // (looking down over a fence is no harm)
                 if (run < 0) runFrom = d, run = 0;
                 else run += step;
                 if (run > len) len = run, from = runFrom;
-                fore += share, dip -= f.y, ++n;
+                fore += share, dip += p.down, ++n;
             } else {
                 if (must >= 0 && len > 0 && wrapped(must - c.from - from) <= len) break;
                 if (must >= 0) len = 0;

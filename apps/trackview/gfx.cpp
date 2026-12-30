@@ -10,6 +10,7 @@
 #include <sstream>
 
 #include "mini_json.hpp"
+#include "parallel.hpp"
 #include "raymath.h"
 #include "rlgl.h"
 
@@ -361,6 +362,7 @@ float V_Smith(float NoV, float NoL, float a) {
     float k = a * 0.5;
     return 0.25 / ((NoV * (1.0 - k) + k) * (NoL * (1.0 - k) + k));
 }
+// (with the sun right behind the camera VoH rounds to more than 1; without the clamp that is NaN: black squares on cars)
 vec3 F_Schlick(vec3 f0, float VoH) { return f0 + (1.0 - f0) * pow(clamp(1.0 - VoH, 0.0, 1.0), 5.0); }
 
 // Each tap is a hardware 2x2 comparison (linear-filtered depth compare), so a 3x3
@@ -1404,8 +1406,10 @@ Texture2D floatTexture(const std::vector<float>& rgb, int w, int h, bool repeatU
     return t;
 }
 
-Texture2D loadTex(const std::string& path) {
-    Texture2D t = LoadTexture(path.c_str());
+Texture2D loadTex(Image im) {
+    Texture2D t{};
+    if (im.data) t = LoadTextureFromImage(im);
+    UnloadImage(im);
     if (t.id) {
         GenTextureMipmaps(&t);
         SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_16X);
@@ -1621,17 +1625,24 @@ void report() {
 
 // ---------------------------------------------------------------- textures
 
-bool loadTextureSet(const std::string& dir, TextureSet* out, std::string* err) {
-    out->albedo = loadTex(dir + "/albedo.jpg");
-    out->normal = loadTex(dir + "/normal.jpg");
-    out->orm = loadTex(dir + "/orm.jpg");
-    if (!out->albedo.id || !out->normal.id || !out->orm.id) {
-        if (err) *err = "missing textures in " + dir;
-        unloadTextureSet(*out);
-        return false;
+bool loadTextureSets(const std::vector<std::pair<std::string, TextureSet*>>& sets, std::string* err) {
+    static const char* const names[3] = {"/albedo.jpg", "/normal.jpg", "/orm.jpg"};
+    std::vector<Image> pics(sets.size() * 3);
+    parallelFor((int)pics.size(), [&](int i) { pics[i] = LoadImage((sets[i / 3].first + names[i % 3]).c_str()); });
+    bool ok = true;
+    for (size_t i = 0; i < sets.size(); ++i) {
+        TextureSet& t = *sets[i].second;
+        t.albedo = loadTex(pics[i * 3]);
+        t.normal = loadTex(pics[i * 3 + 1]);
+        t.orm = loadTex(pics[i * 3 + 2]);
+        if (t.albedo.id && t.normal.id && t.orm.id) continue;
+        if (err && ok) *err = "missing textures in " + sets[i].first;
+        unloadTextureSet(t);
+        ok = false;
     }
-    return true;
+    return ok;
 }
+bool loadTextureSet(const std::string& dir, TextureSet* out, std::string* err) { return loadTextureSets({{dir, out}}, err); }
 
 TextureSet flatTextureSet(Texture2D albedo, float roughness, float metalness) {
     TextureSet t;

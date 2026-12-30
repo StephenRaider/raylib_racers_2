@@ -42,6 +42,10 @@ public:
     static Color secondColour(Color team);   // what goes with a team colour: white, black, navy or gold
     // The driver's helmet, overalls and gloves in the team's colours; the number picks the helmet's pattern.
     void setDriver(Color team, int number);
+    // Paints the pictures for many cars at once, on all the processor's cores, for the setPaint() and setDriver() calls
+    // that follow with the same arguments. (Without it those do it themselves, one after the other.)
+    struct Wish { CarRender* car; bool painted; Color paint; int scheme; Color team; int number; };
+    static void prepare(const std::vector<Wish>& wishes);
     // The tyre compound fitted (RR_TIRE_*, update() follows the car's): the lettering on the sidewall is
     // red on the softs, yellow on the mediums, white on the hards, green on intermediates (4) and blue
     // on wets (5), which also have a grooved tread.
@@ -99,7 +103,12 @@ private:
     Image design_{}, numberMap_{}, digits_{};  // the scheme used last, where the race numbers go, and their figures
     int designOf_ = -1;
     gfx::TextureSet* paintSet(uint64_t key, Color c, int scheme, int number);
-    bool bakeScheme(Image& onto, Color c, int scheme, int number);
+    static uint64_t paintKey(Color c, int scheme, int number);
+    Image loadDesign(int scheme) const;
+    void loadNumbers();
+    bool bakeScheme(Image& onto, const Image& design, Color c, int number) const;
+    Image bakePaint(const Image& design, Color c, int number) const;
+    std::map<uint64_t, Image> baked_;   // by prepare(), waiting for setPaint()
     void dropPaint();
     // the driver: head and body in one mesh with a small picture of its own per car, the hands on the wheel,
     // a forearm that follows each hand
@@ -108,6 +117,8 @@ private:
     Matrix armM_[2]{};
     Vector3 head_{-0.028f, 0.715f, 0.21f};
     gfx::TextureSet driverSet_{};
+    Image driverPic_{}, driverOrm_{};   // drawn, not yet textures
+    void drawDriver(Color team, int number);
     void buildDriver(Vector3 lo, Vector3 hi);
     // tyre looks: 0 as modelled (yellow lettering), 1 soft, 2 hard, 3 inter, 4 wet
     int look_ = -1;
