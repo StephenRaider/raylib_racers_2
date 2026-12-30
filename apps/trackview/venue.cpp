@@ -71,7 +71,8 @@ Col colourOf(float i) { return kColours[std::clamp((int)i, 0, kNumColours - 1)].
 
 const char* const kKinds[] = {"grandstand", "hoarding", "billboard", "fence", "tyrewall", "tecpro", "marshal", "crowd", "bridge", "gantry", "poles",
                               "screen", "tvtower", "timingtower", "serviceroad", "parking", "trucks", "tents", "containers", "cones", "crane", "flags",
-                              "brakeboards", "paint", "banking", "paddock", "building", "skyline", "forest", "clearing", "bank", "concrete", "nodefaults"};
+                              "brakeboards", "paint", "banking", "paddock", "building", "skyline", "forest", "clearing", "bank", "concrete", "nodefaults",
+                              "palms", "vines", "village", "offices", "leafroof", "floodlight", "flagstand", "drain"};  // (venue_b.cpp)
 
 struct Region { float x = 0, y = 0, w = 1, h = 1; };  // of the atlas, 0..1
 using Atlas = std::map<std::string, Region>;
@@ -1464,6 +1465,9 @@ bool TrackScene::featureFootprint(const Feature& f, float* from, float* to) {
     if (f.kind == "tvtower") return band(arg(0, 3.5f) - 3.0f, arg(0, 3.5f) + 3.0f);
     if (f.kind == "bridge" || f.kind == "gantry") return band(0.0f, 7.0f);
     if (f.kind == "timingtower") return band(arg(0, 6) - 4.0f, arg(0, 6) + 4.0f);
+    if (f.kind == "village" || f.kind == "offices") return band(arg(0, 60) - 4.0f, arg(0, 60) + arg(1, 50) + 16.0f);
+    if (f.kind == "vines" || f.kind == "palms") return band(arg(0, 16) - 3.0f, arg(0, 16) + arg(1, 30) + 3.0f);
+    if (f.kind == "floodlight") return band(arg(0, 26) - 3.0f, arg(0, 26) + 3.0f);
     return false;
 }
 
@@ -1614,6 +1618,7 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     mesh.doubleSided = true;
     mesh.normalStrength = 0.0f;
     part(&Cell::fence, mesh, false, true, 600.0f);
+    buildVenueB();
     std::printf("venue: %d features, %d meshes, %ld k triangles\n", (int)features_.size(), meshes, tris / 1000);
     if (stats) std::printf("venue: %ld vertices inside a barrier\n", inside);
 }

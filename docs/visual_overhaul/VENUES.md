@@ -57,6 +57,14 @@ Arguments in order, defaults in brackets. *Setback* is metres beyond the barrier
 | `skyline` | distance (900), height (60), style | |
 | `forest` | density (1), setback, share of park trees (0) | with a setback: mown grass up to it, thinner 50 m behind it |
 | `clearing` | | no trees; later `forest`/`clearing` lines win |
+| `palms` | setback (14), depth (30), spacing (9) | oil-palm plantation in rows (`venue_b.cpp`, as the next seven) |
+| `vines` | setback (20), depth (30) | vineyard rows along the road |
+| `village` | setback (60), depth (50), spacing (16) | houses with tiled roofs, now and then a church |
+| `offices` | setback (70), depth (40), spacing (55) | flat-roofed blocks with window bands |
+| `leafroof` | setback (6), rows (14) | leaf-shaped membranes on masts over a `grandstand` given the same numbers |
+| `floodlight` | setback (26), height (34), spacing (180) | lattice light towers |
+| `flagstand` | | the starter's stand at S0 |
+| `drain` | setback (5) | open concrete drainage channel |
 | `bank`, `concrete` | height (8) / - | raised land; concrete wall instead of armco |
 
 ## Keeping clear of the road
