@@ -7,14 +7,14 @@ CACHE_DIR keeps the downloaded .blend files (about 1.4 GB, md5 checked) and the 
 Blender as a module (`pip install bpy`); no GPU. The species are the calls at the bottom of species().
 
 For every species the high-poly tree is photographed (orthographic, colour x some occlusion, no light) into one atlas:
-two side views and a top view, which make the far level of detail (two crossed planes and a lid), and close-ups of its
-foliage ("sprays"), which are strewn over the crown's real shape to make the near one. Written files:
+its side and top (which tell the crown's shape, and make the shadow) and close-ups of its foliage: "sprays", which are strewn
+over that shape to make the near mesh, and "lumps" composed of them, which make the far one. Written files:
 
     atlas.png      RGBA, colour carried on under the clear texels
     trees.json     {"species": [{"name", "file", "height": [lo, hi] m, "radius", "kind", "tris": [near, far, shadow]}]}
-    <name>.txt     the meshes, 1 m tall, foot at the origin, y up: "mesh near|far|shadow", then "v x y z nx ny nz u v shade ao"
-                   and "f a b c" lines. Cards have both faces, each with normals of its own that point away from the
-                   crown, so back-face culling stays on and a tree shades as one round mass.
+    <name>.txt     the meshes, 1 m tall, foot at the origin, y up: "mesh near|far|shadow", then
+                   "v x y z nx ny nz u v shade ao tx ty tz how" and "f a b c" lines (see facing_meshes). Normals
+                   point away from the crown, so that a tree shades as one round mass.
 """
 import hashlib
 import json
@@ -275,7 +275,7 @@ class Tree:
         d = math.sqrt((p[0] / r) ** 2 + (p[2] / r) ** 2 + ((p[1] - cy) / ry) ** 2)
         up = np.clip((p[1] - cy + ry) / (2 * ry), 0, 1)
         out = np.clip(d, 0.25, 1.0)
-        return 0.74 + 0.26 * out, (0.72 + 0.28 * up) * (0.72 + 0.28 * out)
+        return 0.60 + 0.20 * out + 0.16 * up, (0.60 + 0.40 * up) * (0.60 + 0.40 * out)
 
     def poly(self, mesh, pts, uv, key, two=True, facing=0.5, normals=None):
         """A flat convex polygon; pts counter-clockwise seen from its front."""
@@ -694,6 +694,211 @@ def make_hedge(st, flat_all, LEAF):
     return t
 
 
+# ---------------------------------------------------------------- cards that turn to the camera
+
+# Seen from any side a crown is a heap of soft lumps, never a plate on edge: every card but the trunk's is turned
+# to the camera by the viewer's vertex shader (kPbrInstVS), told by four extra numbers per vertex, "tx ty tz how":
+#   2  a lump: x, y, z is its middle, (tx, ty) the corner's offset across and up the screen
+#   3  upright: x, y, z is a spot on the trunk's axis, tx the offset across; it leans back a little seen from above
+#   4  a branch: x, y, z lies on its axis, (tx, ty, tz) is the axis times half its width, on the + side; 5: the - side
+#   0  as it stands
+def composite(stamps, px):
+    """Pictures laid over each other, the later on top: (RGBA, centre x, y in 0..1, size, turn, brightness, mirrored)."""
+    out = np.zeros((px, px, 4), np.float32)
+    for im, cx, cy, size, turn, light, mirrored in stamps:
+        a = bleed(im).copy()
+        if mirrored: a = a[:, ::-1]
+        a[..., :3] *= light
+        w = max(4, round(size * px))
+        h = max(4, round(w * a.shape[0] / a.shape[1]))
+        s = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8), "RGBA").resize((w, h), Image.LANCZOS).rotate(math.degrees(turn), Image.BICUBIC, expand=True)
+        s = np.asarray(s, np.float32) / 255
+        x, y = round(cx * px - s.shape[1] / 2), round((1 - cy) * px - s.shape[0] / 2)
+        x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + s.shape[1], px), min(y + s.shape[0], px)
+        if x1 <= x0 or y1 <= y0: continue
+        q = s[y0 - y:y1 - y, x0 - x:x1 - x]
+        al = q[..., 3:]
+        t = out[y0:y1, x0:x1]
+        t[..., :3] = q[..., :3] * al + t[..., :3] * (1 - al)
+        t[..., 3:] = al + t[..., 3:] * (1 - al)
+    out[..., :3] /= np.maximum(out[..., 3:], 1e-4)
+    return out
+
+
+def lump(t, seed, px):
+    """A rounded mass of the tree's foliage: many small sprays, the deep and low ones in shade, the top ones lit."""
+    rng = np.random.default_rng(seed)
+    stamps = []
+    if t.kind == "conifer":
+        # branches that fan out and down from the stem, tier over tier, the upper ones on top
+        for l in range(6):
+            y = 0.36 + 0.48 * l / 5
+            for j in range(7):
+                a = math.radians(-168 + 156 * (j + rng.uniform(0.1, 0.9)) / 7)
+                size = rng.uniform(0.32, 0.44) * (1.0 - 0.35 * l / 5)
+                im = t.pics["bough%d" % rng.integers(3)]
+                left = math.cos(a) < 0
+                turn = a + math.pi if left else a
+                c = np.array([0.5 + math.cos(a) * size * 0.42, y + math.sin(a) * size * 0.22])
+                stamps.append((im, c[0], c[1], size, turn * 0.6 if not left else (turn if turn < math.pi else turn - 2 * math.pi) * 0.6, 0.62 + 0.40 * l / 5 + 0.22 * abs(math.sin(a)) * rng.uniform(0, 1), left))
+        return composite(stamps, px)
+    n = 46
+    for k in range(n):
+        layer = k / n                              # 0 deep inside .. 1 nearest
+        r, a = (0.33 - 0.10 * layer) * math.sqrt(rng.random()) ** (0.5 + 0.8 * layer), rng.uniform(0, 2 * math.pi)
+        x, y = 0.5 + r * math.cos(a), 0.5 + 0.92 * r * math.sin(a) + 0.03 * layer
+        light = (0.58 + 0.34 * layer) * (1.0 + 0.60 * (y - 0.5)) * rng.uniform(0.86, 1.14)
+        stamps.append((t.pics["spray%d" % (k % 2)], x, y, rng.uniform(0.20, 0.31), rng.uniform(0, 6.28), light * 1.12, k % 3 == 0))
+    # a loose fringe behind them, so that a lump has no smooth edge
+    for k in range(30):
+        a = 2 * math.pi * (k + rng.uniform(-0.4, 0.4)) / 30
+        r = rng.uniform(0.30, 0.42)
+        y = 0.5 + r * math.sin(a)
+        stamps.insert(0, (t.pics["spray%d" % (k % 2)], 0.5 + r * math.cos(a), y, rng.uniform(0.10, 0.19), rng.uniform(0, 6.28), (0.80 + 0.45 * (y - 0.5)) * rng.uniform(0.85, 1.15), k % 3 == 0))
+    return composite(stamps, px)
+
+
+def hull_points(t, n, seed, inset, inner, low=0.0):
+    """n points spread evenly through the crown as its side and top pictures outline it, `inset` inside the outline."""
+    rng = np.random.default_rng(seed)
+    w, (cy, ry, r) = t.radius, t.crown
+    def solid(im, cut):  # the crown's outline without its small holes
+        a = Image.fromarray((im[..., 3] * 255).astype(np.uint8)).resize((64, 64), Image.BOX).filter(ImageFilter.GaussianBlur(1.6))
+        return np.asarray(a) > cut
+    s0, s1, top = solid(t.side0, 90), solid(t.side1, 90), solid(t.top, 80)
+    P = np.stack([rng.uniform(-w, w, 90000), rng.uniform(0, 1, 90000), rng.uniform(-w, w, 90000)], 1)
+    ok = P[:, 1] > cy - ry + low * 2 * ry
+    k = 1 + inset
+    for im, u, v in ((s0, P[:, 0] / w, P[:, 1]), (s1, -P[:, 2] / w, P[:, 1]), (top, P[:, 0] / w, 0.5 - P[:, 2] / w / 2)):
+        for grow in (1.0, k):
+            uu = np.clip((u * grow * 0.5 + 0.5) * 64, 0, 63).astype(int)
+            vv = v if im is not top else (v - 0.5) * grow + 0.5
+            vv = vv if im is top else np.clip((vv - cy) * grow + cy, 0, 1)
+            ok &= im[np.clip((1 - vv) * 64, 0, 63).astype(int), uu]
+    P = P[ok]
+    d = np.linalg.norm((P - [0, cy, 0]) / [r, ry, r], axis=1)
+    if (d > inner).sum() > 5 * n: P = P[d > inner]
+    P = P[rng.permutation(len(P))[:5000]]
+    chosen, dist = [], np.full(len(P), 1e9)
+    i = 0
+    for _ in range(n):
+        chosen.append(P[i])
+        dist = np.minimum(dist, np.linalg.norm(P - P[i], axis=1))
+        i = int(np.argmax(dist))
+    return np.array(chosen)
+
+
+def facing_meshes(t, seed):
+    """Remakes the meshes with cards that face the camera, from the tree's pictures and its first near mesh."""
+    rng = np.random.default_rng(seed)
+    cy, ry, r = t.crown
+    w = t.radius
+    t.side0, t.side1, t.top = t.pics["side0"], t.pics["side1"], t.pics["top"]
+    V0, F0 = t.mesh["near"]
+    old = [V0[i:i + 4] for i in range(0, len(V0), 4)] if t.kind != "conifer" and t.name != "palm" else None
+    t.mesh = {"near": ([], []), "far": ([], []), "shadow": ([], [])}
+
+    def quad(mesh, pts, uv, key, ext, normal, light):
+        V, F = t.mesh[mesh]
+        b = len(V)
+        for p, q, e in zip(pts, uv, ext): V.append((*p, *normal, key, *q, *e, light))
+        for i in range(1, len(pts) - 1): F.append((b, b + i, b + i + 1))
+
+    def out(p):
+        n = np.array([p[0] / r ** 2, (p[1] - cy + 0.35 * ry) / ry ** 2, p[2] / r ** 2])
+        return n / max(np.linalg.norm(n), 1e-6)
+
+    def puff(mesh, c, half, key, roll, tall=1.0):
+        q, uv = [], [(0, 0), (1, 0), (1, 1), (0, 1)]
+        if rng.random() < 0.5: uv = [(1, 0), (0, 0), (0, 1), (1, 1)]
+        for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            q.append(((x * math.cos(roll) - y * math.sin(roll)) * half, (x * math.sin(roll) + y * math.cos(roll)) * half * tall, 0, 2))
+        quad(mesh, [c] * 4, uv, key, q, out(c), rng.uniform(0.88, 1.12))
+
+    def upright(mesh, poly, key, light):
+        quad(mesh, [(0, v, 0) for _, v in poly], poly, key, [((2 * u - 1) * w, 0, 0, 3) for u, v in poly], (0, 1, 0), light)
+
+    def bark():
+        n, m = t.mesh["near"]
+        for i in range(0, len(V0), 4):
+            q = V0[i:i + 4]
+            if q[0][6] != "bark": continue
+            quad("near", [v[:3] for v in q], [v[7:9] for v in q], "bark", [(0, 0, 0, 0)] * 4, q[0][3:6], 1.0)
+            for k in range(4): n[-4 + k] = (*q[k][:9], 0, 0, 0, 0, 1.0)
+
+    box = lambda im, lo, hi: [(max(np.nonzero(im[..., 3].max(0) > 0.35)[0][0] / im.shape[1] - 0.01, 0), lo), (min(np.nonzero(im[..., 3].max(0) > 0.35)[0][-1] / im.shape[1] + 0.01, 1), lo),
+                              (min(np.nonzero(im[..., 3].max(0) > 0.35)[0][-1] / im.shape[1] + 0.01, 1), hi), (max(np.nonzero(im[..., 3].max(0) > 0.35)[0][0] / im.shape[1] - 0.01, 0), hi)]
+    def stack():
+        # lumps that go round the stem, as wide as the crown is there: for conifers and columns
+        rows = (t.side0[..., 3] > 0.4).sum(1)[::-1] / t.side0.shape[1] * w
+        for k in range(6):
+            y = cy - ry + 2 * ry * (0.06, 0.20, 0.34, 0.48, 0.61, 0.73)[k]
+            rad = float(np.interp(y, np.linspace(0, 1, len(rows)), rows))
+            a = k * 2.39996
+            puff("far", np.array([math.cos(a) * rad * 0.32, y, math.sin(a) * rad * 0.32]), max(rad, 0.02) * (0.88 if t.kind == "conifer" else 1.1), "lump0", rng.uniform(-0.12, 0.12), 1.15 if t.kind == "conifer" else 1.5)
+
+    if t.name == "palm":
+        for i in range(0, len(V0), 4):   # the fronds as they are, but one face each (the viewer shows both sides)
+            q = V0[i:i + 4]
+            if q[0][6] == "frond" and (i // 4) % 2 == 0 and (i // 64) % 3 != 1:   # 16 quads a frond; two fronds in three
+                quad("near", [v[:3] for v in q], [v[7:9] for v in q], "frond", [(0, 0, 0, 0)] * 4, q[0][3:6], 1.0)
+                for k in range(4): t.mesh["near"][0][-4 + k] = (*q[k][:9], 0, 0, 0, 0, 1.0)
+        bark_faces = [V0[i:i + 4] for i in range(0, len(V0), 4) if V0[i][6] == "bark"]
+        for q in bark_faces:
+            quad("near", [v[:3] for v in q], [v[7:9] for v in q], "bark", [(0, 0, 0, 0)] * 4, q[0][3:6], 1.0)
+            for k in range(4): t.mesh["near"][0][-4 + k] = (*q[k][:9], 0, 0, 0, 0, 1.0)
+        upright("far", box(t.side0, 0, 1), "side0", 1.0)
+        y0 = cy + 0.15 * ry
+        for k in range(6):
+            a = k * math.pi / 3 + 0.3
+            d, s = np.array([math.cos(a), 0, math.sin(a)]), np.array([math.sin(a), 0, -math.cos(a)]) * 0.075
+            foot, tip = np.array([0, y0 + 0.02, 0]), d * 0.31 + [0, y0 - (0.02, 0.09)[k % 2], 0]
+            quad("far", [foot - s, tip - s, tip + s, foot + s], [(0, 0), (1, 0), (1, 1), (0, 1)], "frond", [(0, 0, 0, 0)] * 4, (0.25 * d[0], 0.95, 0.25 * d[2]), 1.0)
+    elif t.kind == "conifer":
+        t.pics["lump0"] = lump(t, seed, 224)
+        bark_n = 0
+        for i in range(0, len(V0), 4):
+            q = V0[i:i + 4]
+            if q[0][6] == "bark":
+                quad("near", [v[:3] for v in q], [v[7:9] for v in q], "bark", [(0, 0, 0, 0)] * 4, q[0][3:6], 1.0)
+                for k in range(4): t.mesh["near"][0][-4 + k] = (*q[k][:9], 0, 0, 0, 0, 1.0)
+                bark_n += 1
+            elif ((i // 4) - bark_n) % 2 == 0:   # (the front face of each branch)
+                p = [np.array(v[:3]) for v in q]
+                a, b = (p[0] + p[3]) / 2, (p[1] + p[2]) / 2
+                ax = (b - a) / np.linalg.norm(b - a) * np.linalg.norm(p[3] - p[0]) / 2
+                n = out((a + 2 * b) / 3)
+                quad("near", [a, b, b, a], [v[7:9] for v in q], q[0][6], [(*ax, 5), (*ax, 5), (*ax, 4), (*ax, 4)], n, rng.uniform(0.86, 1.12))
+        upright("far", box(t.side0, 0, 1), "side0", 0.9)
+        stack()
+    else:
+        for k in range(2): t.pics["lump%d" % k] = lump(t, seed + 7 * k, 224)
+        cards = [q for q in old if q[0][6].startswith("spray")]
+        size = float(np.median([np.linalg.norm(np.array(q[1][:3]) - q[0][:3]) for q in cards])) if cards else 0.25
+        bark()
+        if t.kind != "bush": upright("near", clip_poly(box(t.side0, 0, 1), (0, 1), cy + 0.2 * ry), "side0", 0.8)
+        n = len(cards) // 2
+        n = min(150, round(n * 1.35)) if t.kind != "bush" else n
+        for k, c in enumerate(hull_points(t, n, seed, 0.16, 0.42)):
+            if k % 5 < 2: puff("near", c * [0.94, 1, 0.94], 0.5 * size * rng.uniform(0.95, 1.3), "lump%d" % (k % 2), rng.uniform(-0.5, 0.5))
+            else: puff("near", c, 0.5 * size * 0.86 * rng.uniform(0.75, 1.2), "spray%d" % (k % 2), rng.uniform(-3.1, 3.1))
+        upright("far", box(t.side0, 0, 1), "side0", 0.86)
+        half = 0.64 * min(r, ry)
+        if ry > 1.8 * r: stack()
+        else:
+            for k, c in enumerate(hull_points(t, 6, seed + 1, 0.45, 0.35)):
+                puff("far", c, half * rng.uniform(0.86, 1.14), "lump%d" % (k % 2), rng.uniform(-0.4, 0.4))
+    # the shadow: two crossed pictures and a lid
+    for k in range(2):
+        b = box(t.side0, 0, 1)
+        quad("shadow", [((2 * u - 1) * w, v, 0) if k == 0 else (0, v, -(2 * u - 1) * w) for u, v in b], b, "side0", [(0, 0, 0, 0)] * 4, (0, 1, 0), 1.0)
+    y, key = cy + 0.15 * ry, "top"
+    q = [(-1, 1), (1, 1), (1, -1), (-1, -1)]
+    quad("shadow", [(a * w, y, b * w) for a, b in q], [(0, 0), (1, 0), (1, 1), (0, 1)], key, [(0, 0, 0, 0)] * 4, (0, 1, 0), 1.0)
+    t.pics["top"] = np.stack([np.asarray(Image.fromarray(t.top[..., c]).resize((72, 72), Image.BOX)) for c in range(4)], 2)
+    for k in ("side1",): t.pics.pop(k)
+
+
 # ---------------------------------------------------------------- the atlas
 
 def bleed(im):
@@ -769,12 +974,14 @@ def main():
         p = os.path.join(work, name + ".pickle")   # (written by this tool only)
         if os.path.exists(p) and not (only and name in only):
             trees.append(pickle.load(open(p, "rb")))
-            if trees[-1].kind != "hedge": simple_meshes(trees[-1], trees[-1].radius, False)
         else:
             t = make()
             pickle.dump(t, open(p, "wb"))
             trees.append(t)
         print(name, {k: len(v[1]) for k, v in trees[-1].mesh.items()}, flush=True)
+    for i, t in enumerate(trees):
+        if t.kind != "hedge": facing_meshes(t, 100 + i)
+        print(t.name, {k: len(v[1]) for k, v in t.mesh.items()}, flush=True)
     scale = 1.0
     while True:
         dims = {(t.name, k): (max(4, round(im.shape[1] * scale)), max(4, round(im.shape[0] * scale))) for t in trees for k, im in t.pics.items()}
@@ -799,11 +1006,14 @@ def main():
             f.write("# generated by tools/bake_trees.py\n")
             for mesh, (V, F) in t.mesh.items():
                 f.write("mesh %s\n" % mesh)
-                for x, y, z, nx, ny, nz, key, u, v in (q[:9] for q in V):
+                for q in V:
+                    x, y, z, nx, ny, nz, key, u, v = q[:9]
+                    tx, ty, tz, how, light = q[9:14] if len(q) > 11 else (0, 0, 0, 0, 1.0)
                     sh, ao = t.shade((x, y, z))
+                    sh = min(sh * light, 1.0)
                     w, h = dims[t.name, key]
                     px, py = where[t.name, key]
-                    f.write("v %.4f %.4f %.4f %.3f %.3f %.3f %.5f %.5f %.3f %.3f\n" % (x, y, z, nx, ny, nz, (px + u * w) / ATLAS, (py + (1 - v) * h) / ATLAS, sh, ao))
+                    f.write("v %.4f %.4f %.4f %.3f %.3f %.3f %.5f %.5f %.3f %.3f %.4f %.4f %.4f %d\n" % (x, y, z, nx, ny, nz, (px + u * w) / ATLAS, (py + (1 - v) * h) / ATLAS, sh, ao, tx, ty, tz, how))
                 for a in F: f.write("f %d %d %d\n" % a)
         info.append({"name": t.name, "file": t.name + ".txt", "kind": t.kind, "height": list(t.height), "radius": round(float(t.radius), 3), "tris": [len(t.mesh[m][1]) for m in ("near", "far", "shadow")]})
     with open(os.path.join(out, "trees.json"), "w") as f:

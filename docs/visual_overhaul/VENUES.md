@@ -33,8 +33,8 @@ Arguments in order, defaults in brackets. *Setback* is metres beyond the barrier
 
 | Kind | Arguments | What |
 |---|---|---|
-| `grandstand` | rows (8), setback (6), style (1 from 6 rows, else 0), fill (0.93), share of red (0.35), brand (mixed) | style 0 open, 1 roofed, 2 scaffold; 0.82 m a row plus 1.3 m |
-| `crowd` | from (6), to (16), people a m2 (0.5), share of red (0.35) | standing on the ground between two setbacks |
+| `grandstand` | rows (8), setback (6), style (1 from 6 rows, else 0), fill (0.93), unused (the shirt colours follow the circuit: `Kit::following` in venue.cpp), brand (mixed) | style 0 open, 1 roofed, 2 scaffold; 0.82 m a row plus 1.3 m |
+| `crowd` | from (6), to (16), people a m2 (0.5), unused (the shirt colours follow the circuit: `Kit::following` in venue.cpp) | standing on the ground between two setbacks |
 | `hoarding` | brand (mixed), mount (0), height (1), pool of brands... | mount 0 on the barrier's face, 1 standing behind and above it; `mixed` changes brand every 8 to 16 boards |
 | `fence` | height (4) | posts every 4 m, leaning top, blended wire mesh |
 | `tyrewall` | rows (2), height (1.05), belt (0 white/red, 1 white/blue, 2 black) | takes the barrier's place, outwards from its face |
@@ -57,7 +57,7 @@ Arguments in order, defaults in brackets. *Setback* is metres beyond the barrier
 | `skyline` | distance (900), height (60), style | |
 | `forest` | density (1), setback, share of park trees (0) | with a setback: mown grass up to it, thinner 50 m behind it |
 | `clearing` | | no trees; later `forest`/`clearing` lines win |
-| `palms` | setback (14), depth (30), spacing (9) | oil-palm plantation in rows (`venue_b.cpp`, as the next seven) |
+| `palms` | setback (14), depth (30), spacing (9) | oil-palm plantation in rows (`TrackScene::buildTrees`; the next seven are in `venue_b.cpp`) |
 | `vines` | setback (20), depth (30) | vineyard rows along the road |
 | `village` | setback (60), depth (50), spacing (16) | houses with tiled roofs, now and then a church |
 | `offices` | setback (70), depth (40), spacing (55) | flat-roofed blocks with window bands |
