@@ -352,7 +352,8 @@ void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3
     // the lens: a lone car fills its share of the width, a group is framed whole
     const float side = std::fabs(Vector3DotProduct(fwd, right));  // how much of the car's length shows
     const float apparent = std::max(2.6f, 5.3f * side + 2.0f * std::sqrt(std::max(0.0f, 1 - side * side)));
-    float hfov = 2.0f * std::atan(apparent / tv::fill(spot.kind) * 0.5f / d);
+    // (close to, a looser frame: the road and what lines it stay in the picture)
+    float hfov = 2.0f * std::atan(apparent / (tv::fill(spot.kind) * std::clamp(d / 90.0f, 0.65f, 1.0f)) * 0.5f / d);
     float x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // the group, in angles from the followed car
     for (const Member& m : group) {
         if (m.i == focus) continue;
