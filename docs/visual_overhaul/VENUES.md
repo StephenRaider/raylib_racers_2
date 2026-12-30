@@ -6,6 +6,7 @@ behind them) is built by the viewer from `feature` lines. They are drawing only:
 Code: `apps/trackview/venue.cpp` (the kit), `track_features.cpp` (buildings, skylines), `track_scene.cpp` (trees, see [Trees](#trees)).
 Pictures: `assets/venues/kit/`, drawn by `tools/make_venue_atlas.py FONT_DIR OUT_DIR` (brands are invented; the fonts are
 OFL families from Google Fonts, rendered only, not shipped).
+The advertising boards can be replaced one by one with the PNGs in `assets/branding/` (see its README).
 
 ## Venue files
 

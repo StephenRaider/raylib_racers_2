@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <sstream>
@@ -1631,18 +1632,44 @@ bool TrackScene::clearOf(Vec2 p, float margin) const {
 
 // ---------------------------------------------------------------- build
 
+// The advertising boards are pictures anyone can replace: assets/branding/<slug>/NAME.png for one circuit, else
+// assets/branding/NAME.png, is put over that board of the atlas (whose own picture shows when there is no
+// file). A picture of another shape is fitted whole, on its own top left pixel's colour.
+static void rebrand(Image& atlas, const std::string& region, Rectangle r, const std::string& dir, const std::string& slug) {
+    const std::string board = region == "ad_banca_n" ? "aurelia_n" : region.substr(3);  // (as venue files call it)
+    std::string file = dir + slug + "/" + board + ".png";
+    if (!FileExists(file.c_str())) file = dir + board + ".png";
+    if (!FileExists(file.c_str())) return;
+    Image im = LoadImage(file.c_str());
+    if (!im.data) return;
+    ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    Color bg = GetImageColor(im, 0, 0);
+    if (bg.a < 255) bg = WHITE;
+    const float k = std::min(r.width / im.width, r.height / im.height);
+    int w = std::max(1, (int)std::lround(im.width * k)), h = std::max(1, (int)std::lround(im.height * k));
+    if (w > r.width * 0.98f) w = (int)r.width;  // (nearly the right shape: fill the board)
+    if (h > r.height * 0.98f) h = (int)r.height;
+    // halving first keeps large pictures smooth
+    while (im.width > 2 * w && im.height > 2 * h) ImageResize(&im, im.width / 2, im.height / 2);
+    ImageResize(&im, w, h);
+    const int gutter = 8;  // the space between the atlas's pictures: mipmaps must not mix in the neighbours
+    ImageDrawRectangle(&atlas, (int)r.x - gutter, (int)r.y - gutter, (int)r.width + 2 * gutter, (int)r.height + 2 * gutter, bg);
+    ImageDraw(&atlas, im, {0, 0, (float)w, (float)h}, {r.x + (int)((r.width - w) / 2), r.y + (int)((r.height - h) / 2), (float)w, (float)h}, WHITE);
+    UnloadImage(im);
+}
+
 void TrackScene::buildVenue(const std::string& assetsDir) {
     const rr::Track& tr = *tr_;
     const std::string dir = assetsDir + "/venues/kit/";
     // the atlas and where things are in it
     Atlas atlas;
     char* text = FileExists((dir + "atlas.txt").c_str()) ? LoadFileText((dir + "atlas.txt").c_str()) : nullptr;
-    Texture2D at = FileExists((dir + "atlas.png").c_str()) ? LoadTexture((dir + "atlas.png").c_str()) : Texture2D{};
+    Image pic = FileExists((dir + "atlas.png").c_str()) ? LoadImage((dir + "atlas.png").c_str()) : Image{};
     Texture2D ft = FileExists((dir + "fence.png").c_str()) ? LoadTexture((dir + "fence.png").c_str()) : Texture2D{};
-    if (!text || !at.id || !ft.id) {
+    if (!text || !pic.data || !ft.id) {
         std::fprintf(stderr, "venue: %s is incomplete, nothing built beside the track\n", dir.c_str());
         UnloadFileText(text);
-        if (at.id) UnloadTexture(at);
+        if (pic.data) UnloadImage(pic);
         if (ft.id) UnloadTexture(ft);
         return;
     }
@@ -1652,11 +1679,15 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
         while (std::getline(in, line)) {
             char name[64];
             float x, y, w, h;
-            if (line[0] != '#' && std::sscanf(line.c_str(), "%63s %f %f %f %f", name, &x, &y, &w, &h) == 5)
-                atlas[name] = {x / at.width, y / at.height, w / at.width, h / at.height};
+            if (line[0] != '#' && std::sscanf(line.c_str(), "%63s %f %f %f %f", name, &x, &y, &w, &h) == 5) {
+                atlas[name] = {x / pic.width, y / pic.height, w / pic.width, h / pic.height};
+                if (std::strncmp(name, "ad_", 3) == 0) rebrand(pic, name, {x, y, w, h}, assetsDir + "/branding/", slugOf(tr.name()));
+            }
         }
         UnloadFileText(text);
     }
+    Texture2D at = LoadTextureFromImage(pic);
+    UnloadImage(pic);
     for (Texture2D* t : {&at, &ft}) {
         GenTextureMipmaps(t);
         SetTextureFilter(*t, TEXTURE_FILTER_TRILINEAR);

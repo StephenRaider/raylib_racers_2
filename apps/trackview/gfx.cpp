@@ -1699,14 +1699,15 @@ void Renderer::lookUp(Shader& s, Locs& l) {
 int Renderer::checkShaders() {
     const std::string post = std::string("#version 330\n") + kPostCommon;
     auto withPost = [&](const char* fs) { return std::string(fs).replace(0, 13, post); };
+    const std::string plain = std::string(kCardVS) + kPbrVS, instanced = std::string(kCardVS) + kPbrInstVS;
     struct Program { const char* name; const char* vs; std::string fs; const char* needs; };  // `needs`: a uniform it cannot work without
     const Program all[] = {
-        {"scene", kPbrVS, sceneShader(false, false), "albedo0"},
-        {"scene, cut out", kPbrVS, sceneShader(false, true), "alphaCut"},
-        {"scene, instanced", kPbrInstVS, sceneShader(false, true), "alphaCut"},
-        {"scene, weather", kPbrVS, sceneShader(true, false), "trackMap"},
-        {"scene, cut out, weather", kPbrVS, sceneShader(true, true), "trackMap"},
-        {"scene, instanced, weather", kPbrInstVS, sceneShader(true, true), "trackMap"},
+        {"scene", plain.c_str(), sceneShader(false, false), "albedo0"},
+        {"scene, cut out", plain.c_str(), sceneShader(false, true), "alphaCut"},
+        {"scene, instanced", instanced.c_str(), sceneShader(false, true), "alphaCut"},
+        {"scene, weather", plain.c_str(), sceneShader(true, false), "trackMap"},
+        {"scene, cut out, weather", plain.c_str(), sceneShader(true, true), "trackMap"},
+        {"scene, instanced, weather", instanced.c_str(), sceneShader(true, true), "trackMap"},
         {"depth", kDepthVS, kDepthFS, "mvp"},
         {"depth, cut out", kDepthCutVS, kDepthCutFS, "alphaCut"},
         {"depth, instanced", kDepthInstVS, kDepthCutFS, "alphaCut"},
