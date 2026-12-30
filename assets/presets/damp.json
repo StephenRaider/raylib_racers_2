@@ -1,0 +1,11 @@
+{
+  "title": "Damp, drying line",
+  "sky": ["overcast_day", "overcast_soil"],
+  "exposure": 1.05,
+  "sky_intensity": 0.95,
+  "fog": {"density": 0.0005, "mist": 0.05},
+  "grade": {"vignette": 0.12, "bloom": 0.12, "bloom_threshold": 1.1},
+  "blur": {"lens": 5, "haze": 0.9},
+  "wet": {"wetness": 0.7, "dry_line": 0.9, "puddles": 0.25},
+  "spray": 0.18
+}

@@ -1,0 +1,258 @@
+// What the night and rain presets need from the track: the floodlight masts and the ground map, a picture of the
+// circuit from above that says how much floodlight falls where, which line dries first and where water stands.
+// Drawing only; nothing here is built until a preset asks for it, so a dry day costs nothing.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+
+#include "track_scene.hpp"
+
+#include "raymath.h"
+#include "rlgl.h"
+
+using gfx::Vertex;
+using rr::Vec2;
+
+namespace {
+
+float smooth(float e0, float e1, float x) {
+    const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+
+// A box round `o` with half extents along three axes, open at none of its sides.
+void box(gfx::MeshBuilder& mb, Vector3 o, Vector3 ax, Vector3 ay, Vector3 az, float grey) {
+    const Vector3 a[3] = {ax, ay, az};
+    const unsigned char g = (unsigned char)(std::clamp(grey, 0.0f, 1.0f) * 255);
+    for (int k = 0; k < 3; ++k)
+        for (float s : {1.0f, -1.0f}) {
+            const Vector3 c = o + a[k] * s, n = Vector3Normalize(a[k] * s), u = a[(k + 1) % 3], v = a[(k + 2) % 3] * s;
+            const Vector3 p[4] = {c + u * -1.0f + v * -1.0f, c + u + v * -1.0f, c + u + v, c + u * -1.0f + v};
+            const Vector2 uv[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+            mb.reserve(4);
+            int i[4];
+            for (int j = 0; j < 4; ++j) {
+                Vertex w{};
+                w.p = p[j];
+                w.n = n;
+                w.uv = uv[j];
+                w.c[0] = w.c[1] = w.c[2] = g;
+                w.c[3] = 255;
+                i[j] = mb.add(w);
+            }
+            mb.tri(i[0], i[1], i[2]);
+            mb.tri(i[0], i[2], i[3]);
+        }
+}
+
+}  // namespace
+
+void TrackScene::drawCutouts(gfx::Renderer& r) const {
+    const Vector3 cam = r.cameraPosition();
+    for (const Part& p : parts_)
+        if (p.cutout)
+            for (size_t i = 0; i < p.meshes.size(); ++i) {
+                const BoundingBox& b = p.boxes[i];
+                const float dx = std::max({b.min.x - cam.x, 0.0f, cam.x - b.max.x}), dz = std::max({b.min.z - cam.z, 0.0f, cam.z - b.max.z});
+                if (r.inView(b) && (p.maxDist <= 0 || dx * dx + dz * dz < p.maxDist * p.maxDist)) r.draw(p.meshes[i], p.mat, MatrixIdentity());
+            }
+}
+
+void TrackScene::setLamps(bool on) {
+    lampsOn_ = on;
+    if (on && !lampsBuilt_) buildLamps();
+}
+
+// Masts of six floodlights every 45 m on alternate sides, wherever the venue has no lamp posts of its own within
+// 90 m, and a lit face under every lamp head.
+void TrackScene::buildLamps() {
+    lampsBuilt_ = true;
+    const rr::Track& tr = *tr_;
+    const float L = tr.length();
+    const std::vector<Vector3> venue = lampHeads_;
+    gfx::MeshBuilder steel, light;
+    for (const Vector3& p : venue) box(light, p, {0.15f, 0, 0}, {0, 0.02f, 0}, {0, 0, 0.15f}, 1.0f);
+    int masts = 0;
+    const int n = std::max(8, (int)std::lround(L / 45.0f));
+    for (int k = 0; k < n; ++k) {
+        const float s = (k + 0.5f) * L / n, hw = tr.at(tr.indexAt(s)).halfWidth;
+        const int side = (k & 1) ? 1 : -1;
+        for (float back : {4.0f, 2.5f, 7.0f, 1.6f}) {
+            const float lat = side * (tr.barrierOffset(s, side, hw) + back);
+            const Vec2 q = tr.pointAt(s, lat);
+            if (!clearOf(q, 1.2f) || (tr.hasPit() && side == tr.pit().side && tr.inPitArea(s))) continue;
+            if (builtUpon(s, side, back)) continue;
+            const float g = groundHeight(q.x, -q.y), top = std::max(g, tr.heightAt(s, 0)) + 15.0f;
+            bool near = false;
+            for (const Vector3& v : venue)
+                if (std::hypot(v.x - q.x, v.z + q.y) < 90.0f) near = true;
+            if (near) break;
+            const Vec2 d = tr.dirAt(s);
+            const Vector3 along = {d.x, 0, -d.y}, in = Vector3{-d.y, 0, -d.x} * (float)-side;  // in: towards the road
+            const Vector3 foot = {q.x, g, -q.y}, up = {0, 1, 0};
+            const float h = top - g;
+            box(steel, foot + up * (h * 0.5f - 0.3f), along * 0.13f, up * (h * 0.5f + 0.3f), in * 0.13f, 0.30f);
+            box(steel, foot + up * h + in * 0.25f, along * 1.7f, up * 0.06f, in * 0.06f, 0.30f);
+            box(steel, foot + up * (h + 0.75f) + in * 0.25f, along * 1.7f, up * 0.06f, in * 0.06f, 0.30f);
+            const Vector3 face = Vector3Normalize(in * 0.62f + up * -0.78f), tilt = Vector3Normalize(Vector3CrossProduct(face, along));
+            for (int row = 0; row < 2; ++row)
+                for (int c = 0; c < 3; ++c) {
+                    const Vector3 o = foot + up * (h + 0.75f * row) + in * 0.45f + along * ((c - 1) * 1.15f);
+                    box(steel, o + face * -0.10f, along * 0.34f, tilt * 0.26f, face * 0.09f, 0.12f);
+                    box(light, o, along * 0.30f, tilt * 0.22f, face * 0.012f, 1.0f);
+                }
+            lampHeads_.push_back(foot + up * (h + 0.4f) + in * 0.5f);
+            ++masts;
+            break;
+        }
+    }
+    auto part = [&](gfx::MeshBuilder& mb, const gfx::Material& mat) {
+        Part p;
+        p.meshes = mb.build();
+        p.mat = mat;
+        p.shadows = false;  // (a mast's own shadow by its own light: none)
+        p.night = true;
+        finishPart(p);
+        if (!p.meshes.empty()) parts_.push_back(std::move(p));
+    };
+    gfx::Material m;
+    m.layer[0] = &concrete_;
+    m.scale[0] = 5.0f;
+    m.tint = {1.62f, 1.60f, 2.02f};
+    m.vertexTint = true;
+    m.normalStrength = 0.0f;
+    m.roughness = 0.8f;
+    part(steel, m);
+    m.glow = 34.0f;
+    m.tint = {1.62f, 1.68f, 2.30f};
+    m.doubleSided = true;
+    part(light, m);
+    std::printf("lamps: %d posts of the venue, %d masts\n", (int)venue.size(), masts);
+}
+
+// The line the cars take, near enough: the path of least curvature inside the tarmac, relaxed at 32, 16, 8 and 4 m.
+std::vector<float> TrackScene::racingLine() const {
+    const rr::Track& tr = *tr_;
+    const float L = tr.length();
+    std::vector<float> off;
+    for (float step : {32.0f, 16.0f, 8.0f, 4.0f}) {
+        const int n = std::max(16, (int)std::lround(L / step));
+        std::vector<float> o(n, 0.0f), room(n);
+        std::vector<Vec2> c(n), nr(n), p(n);
+        for (int i = 0; i < n; ++i) {
+            const float s = L * i / n;
+            c[i] = tr.pointAt(s, 0);
+            nr[i] = tr.pointAt(s, 1) - c[i];
+            room[i] = std::max(0.5f, tr.at(tr.indexAt(s)).halfWidth - 1.1f);
+            if (!off.empty()) {
+                const float x = (float)off.size() * i / n;
+                const int k = (int)x;
+                o[i] = off[k % off.size()] * (1 - (x - k)) + off[(k + 1) % off.size()] * (x - k);
+            }
+            p[i] = c[i] + nr[i] * o[i];
+        }
+        for (int it = 0; it < 260; ++it)
+            for (int i = 0; i < n; ++i) {
+                const Vec2 &a = p[(i + n - 2) % n], &b = p[(i + n - 1) % n], &d = p[(i + 1) % n], &e = p[(i + 2) % n];
+                const Vec2 m = ((b + d) * 4.0f - a - e) * (1.0f / 6.0f) - c[i];
+                o[i] = std::clamp(m.x * nr[i].x + m.y * nr[i].y, -room[i], room[i]);
+                p[i] = c[i] + nr[i] * o[i];
+            }
+        off = o;
+    }
+    std::vector<float> out(tr.size());
+    for (int i = 0; i < tr.size(); ++i) {
+        const float x = tr.at(i).s / L * off.size();
+        const int k = (int)x;
+        out[i] = off[k % off.size()] * (1 - (x - k)) + off[(k + 1) % off.size()] * (x - k);
+    }
+    return out;
+}
+
+float TrackScene::GroundMap::floodAt(float x, float z) const {
+    const int i = (int)((x - rect.x) * rect.z * w), k = (int)((z - rect.y) * rect.w * h);
+    return i < 0 || k < 0 || i >= w || k >= h || flood.empty() ? 0.0f : flood[(size_t)k * w + i] / 255.0f;
+}
+
+const TrackScene::GroundMap& TrackScene::groundMap() {
+    if (groundMap_.tex) return groundMap_;
+    const rr::Track& tr = *tr_;
+    GroundMap& g = groundMap_;
+    const float margin = 150.0f, size = extent_ + 2 * margin, texel = std::max(0.8f, size / 2048.0f);
+    const int n = std::min(2048, (int)std::ceil(size / texel));
+    g.w = g.h = n;
+    const float x0 = centre_.x - 0.5f * size, z0 = centre_.z - 0.5f * size;
+    g.rect = {x0, z0, 1.0f / (n * texel), 1.0f / (n * texel)};
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < tr.size(); ++i) lo = std::min(lo, tr.at(i).z), hi = std::max(hi, tr.at(i).z);
+    lo -= 2, hi += 2;
+    g.y = {lo, hi - lo};
+
+    // paint the road and the ground out to the barriers, half a texel at a time
+    const std::vector<float> line = racingLine();
+    const size_t cells = (size_t)n * n;
+    std::vector<float> dist(cells, 1e9f), across(cells, 1e9f), inside(cells, 0.0f);
+    std::vector<unsigned char> px(cells * 4, 0);
+    const float L = tr.length(), ds = 0.5f * texel;
+    for (float s = 0; s < L; s += ds) {
+        const int i = tr.indexAt(s);
+        const auto& a = tr.at(i);
+        const float left = tr.barrierOffset(s, 1, a.halfWidth), right = -tr.barrierOffset(s, -1, a.halfWidth);
+        const Vec2 c = tr.pointAt(s, 0), nr = tr.pointAt(s, 1) - c;
+        const float sag = std::clamp(a.vcurv / 0.0025f, 0.0f, 1.0f) * (1.0f - smooth(0.0f, 0.03f, std::fabs(a.grade)));
+        const unsigned char height = (unsigned char)std::clamp((a.z - lo) / (hi - lo) * 255 + 0.5f, 0.0f, 255.0f);
+        for (float l = right; l <= left; l += 0.5f * texel) {
+            const Vec2 q = c + nr * l;
+            const int ix = (int)((q.x - x0) / texel), iz = (int)((-q.y - z0) / texel);
+            if (ix < 0 || iz < 0 || ix >= n || iz >= n) continue;
+            const size_t k = (size_t)iz * n + ix;
+            // (where two stretches overlap, or the spoke fans cross inside a bend, the nearer to its centreline wins)
+            if (std::fabs(l) >= across[k]) continue;
+            across[k] = std::fabs(l);
+            dist[k] = 0;
+            inside[k] = 1.0f - 0.5f * smooth(0.5f, 13.0f, std::fabs(l) - a.halfWidth);  // aimed at the road
+            const float u = l / a.halfWidth;
+            const float dl = (l - line[i]) / 1.7f;
+            const float drier = std::fabs(l) < a.halfWidth ? std::exp(-dl * dl) : 0.0f;
+            // water runs to the lower side of a banked road, to both edges of a flat one, and stands in dips
+            const float low = std::clamp(0.5f - 14.0f * a.bank * (u > 0 ? 1.0f : -1.0f), 0.0f, 1.0f);
+            const float hold = std::fabs(u) < 1.0f ? 0.25f + 0.55f * low * smooth(0.45f, 0.95f, std::fabs(u)) + 0.4f * sag : 0.45f;
+            px[k * 4 + 1] = (unsigned char)(drier * 255);
+            px[k * 4 + 2] = (unsigned char)(std::clamp(hold, 0.0f, 1.0f) * 255);
+            px[k * 4 + 3] = height;
+        }
+    }
+    // distance to the nearest barrier outside them (two sweeps), carrying the road's height and water along
+    auto relax = [&](size_t k, size_t from, float d) {
+        if (dist[from] + d >= dist[k]) return;
+        dist[k] = dist[from] + d;
+        inside[k] = inside[from];
+        px[k * 4 + 2] = px[from * 4 + 2];
+        px[k * 4 + 3] = px[from * 4 + 3];
+    };
+    const float d1 = texel, d2 = 1.4142f * texel;
+    for (int z = 1; z < n - 1; ++z)
+        for (int x = 1; x < n - 1; ++x) {
+            const size_t k = (size_t)z * n + x;
+            relax(k, k - 1, d1), relax(k, k - n, d1), relax(k, k - n - 1, d2), relax(k, k - n + 1, d2);
+        }
+    for (int z = n - 2; z > 0; --z)
+        for (int x = n - 2; x > 0; --x) {
+            const size_t k = (size_t)z * n + x;
+            relax(k, k + 1, d1), relax(k, k + n, d1), relax(k, k + n + 1, d2), relax(k, k + n - 1, d2);
+        }
+    // even light between the barriers, falling off quickly behind them
+    g.flood.assign(cells, 0);
+    for (size_t k = 0; k < cells; ++k) {
+        const float d = std::max(0.0f, dist[k] - 2.0f) / 12.0f;
+        const float f = dist[k] > 140.0f ? 0.0f : inside[k] * (1.0f / (1.0f + d * d)) * (1.0f - smooth(70.0f, 140.0f, dist[k]));
+        px[k * 4] = g.flood[k] = (unsigned char)(f * 255 + 0.5f);
+    }
+    g.tex = rlLoadTexture(px.data(), n, n, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+    rlTextureParameters(g.tex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
+    rlTextureParameters(g.tex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
+    rlTextureParameters(g.tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
+    rlTextureParameters(g.tex, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+    return g;
+}

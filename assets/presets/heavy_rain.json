@@ -1,0 +1,12 @@
+{
+  "title": "Heavy rain",
+  "sky": ["overcast_day", "overcast_soil"],
+  "exposure": 1.1,
+  "sky_intensity": 0.62,
+  "fog": {"density": 0.0024, "mist": 0.95},
+  "grade": {"vignette": 0.16, "bloom": 0.18, "bloom_threshold": 0.9},
+  "blur": {"lens": 5, "haze": 2.2},
+  "wet": {"wetness": 1.0, "dry_line": 0.0, "puddles": 1.0},
+  "rain": 1.0,
+  "spray": 1.0
+}

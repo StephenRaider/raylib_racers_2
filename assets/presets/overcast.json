@@ -1,0 +1,8 @@
+{
+  "title": "Overcast",
+  "sky": ["overcast_day", "overcast_soil"],
+  "exposure": 1.0,
+  "fog": {"density": 0.00035},
+  "grade": {"vignette": 0.12, "bloom": 0.10, "bloom_threshold": 1.1},
+  "blur": {"lens": 5, "haze": 0.8}
+}

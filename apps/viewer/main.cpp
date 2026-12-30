@@ -430,7 +430,11 @@ int main(int argc, char** argv) {
         if (!renderer->init(race->track(), (unsigned)cfg.seed, paths.assets, &err)) return false;
         hud->init(race->track(), paths.assets);
 #ifdef RR2_RENDERER
-        if (cfg.look) renderer->setLook(cfg.look);
+        // --preset, or else --look, or else what assets/presets/tracks.json names for this track
+        const std::string preset = !cfg.preset.empty() ? cfg.preset : cfg.look < 0 ? renderer->defaultPreset() : "";
+        if (!preset.empty()) {
+            if (!renderer->setPreset(preset) && !cfg.preset.empty()) { err = "unknown --preset " + preset; return false; }
+        } else if (cfg.look > 0) renderer->setLook(cfg.look);
         if (cfg.sunTurn != 0) renderer->adjustLighting(false, cfg.sunTurn * 3.14159265f / 180.0f, 1.0f);
 #endif
         sceneTrack = race->config().track;

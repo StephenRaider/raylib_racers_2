@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -37,8 +38,15 @@ class Cameras {
 public:
     std::vector<Spot> spots;
 
+    // The race's track, which may be a new object of the same circuit. False: the cameras need building.
+    bool follow(const rr::Track& track) {
+        if (spots.empty() || track.name() != name_ || track.size() != size_) return false;
+        tr_ = &track;
+        return true;
+    }
     void build(const rr::Track& track, std::function<float(float, float)> ground) {
         tr_ = &track;
+        name_ = track.name(), size_ = track.size();
         ground_ = std::move(ground);
         hashSamples();
         spots.clear();
@@ -263,6 +271,8 @@ private:
 
     static constexpr float kCell = 48.0f;
     const rr::Track* tr_ = nullptr;
+    std::string name_;
+    int size_ = 0;
     std::function<float(float, float)> ground_;
     float x0_ = 0, y0_ = 0;
     int w_ = 0, h_ = 0;

@@ -1,0 +1,3 @@
+{
+  "_": "track name as in assets/venues (lower case, _ for the rest) -> preset used when neither --look nor --preset is given"
+}
