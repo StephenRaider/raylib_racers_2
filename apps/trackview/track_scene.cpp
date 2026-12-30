@@ -306,6 +306,9 @@ void TrackScene::unload() {
         if (t->id) UnloadTexture(*t), t->id = 0;
     for (gfx::TextureSet* s : {&asphalt_, &asphaltWorn_, &concrete_, &grass_, &gravel_, &dirt_, &metal_, &rubber_, &foliage_, &chain_, &skyline_})
         gfx::unloadTextureSet(*s);  // foliage_ owns the tree atlas
+    for (gfx::TextureSet& b : boards_) gfx::unloadTextureSet(b);
+    boards_.clear();
+    gfx::unloadTextureSet(banner_);
     treeAtlas_ = Texture2D{};
 }
 

@@ -91,6 +91,11 @@ private:
     float forestBias(float s, int side) const;
     Texture2D skylineTex_{};
     gfx::TextureSet skyline_;
+    // Replaceable branding: hoarding pictures (assets/branding/board_1.png, board_2.png, ...) and the footbridge
+    // banner (banner.png). Missing files leave the plain coloured boards.
+    std::vector<gfx::TextureSet> boards_;
+    gfx::TextureSet banner_;
+    void loadBranding(const std::string& assetsDir);
     // The paddock: pit garages along the pit lane, a grandstand across from them.
     bool garagesAt(float s) const;     // pit side, along the pit lane
     bool grandstandAt(float s) const;  // the other side of the pit straight

@@ -248,9 +248,32 @@ float TrackScene::forestBias(float s, int side) const {
 
 // ---------------------------------------------------------------- build
 
+// Branding pictures: assets/branding/board_1.png, board_2.png, ... (hoardings, used in turn) and banner.png (the
+// footbridge banner). Swap the files to rebrand the circuits; with none the boards stay plain colours.
+void TrackScene::loadBranding(const std::string& assetsDir) {
+    auto load = [&](const std::string& file, gfx::TextureSet* out) {
+        if (!FileExists(file.c_str())) return false;
+        Texture2D t = LoadTexture(file.c_str());
+        if (!t.id) return false;
+        GenTextureMipmaps(&t);
+        SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+        SetTextureWrap(t, TEXTURE_WRAP_CLAMP);
+        *out = gfx::flatTextureSet(t, 0.6f);
+        return true;
+    };
+    const std::string dir = assetsDir + "/branding/";
+    for (int i = 1; i <= 16; ++i) {
+        gfx::TextureSet t;
+        if (!load(dir + "board_" + std::to_string(i) + ".png", &t)) break;
+        boards_.push_back(t);
+    }
+    load(dir + "banner.png", &banner_);
+}
+
 void TrackScene::buildFeatures(const std::string& assetsDir) {
     const rr::Track& tr = *tr_;
     if (tr.features().empty()) return;
+    loadBranding(assetsDir);
     const float L = tr.length();
     auto TP = [&](float s, float lat, float h) { return W(tr.pointAt(s, lat), h); };
     auto ground = [&](float s, float lat) {
@@ -266,6 +289,31 @@ void TrackScene::buildFeatures(const std::string& assetsDir) {
     };
     gfx::MeshBuilder wallA, wallB, roofA, roofB, roofW, glassF, steelF, whiteF, tyresF, fenceF, orangeF, seatsA, seatsB, seatsC,
         ad[4], skylineMb;
+    // A picture panel on the plane at lateral offset `lat`, between two track distances and two heights, facing
+    // the side `face` (+1 towards the left of the track, -1 the right) or along the track (`along` +1 / -1).
+    // The picture reads left to right as seen from the front.
+    std::vector<gfx::MeshBuilder> boardMb(boards_.size());
+    gfx::MeshBuilder bannerMb;
+    auto panel = [&](gfx::MeshBuilder& mb, float s0, float s1, float l0, float l1, float h0, float h1, Vector3 out) {
+        // corners in picture order: bottom-left, bottom-right, top-right, top-left (all as seen from the front)
+        Vector3 q[4] = {TP(s0, l0, h0), TP(s1, l1, h0), TP(s1, l1, h1), TP(s0, l0, h1)};
+        Vector3 n = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(q[1], q[0]), Vector3Subtract(q[3], q[0])));
+        if (Vector3DotProduct(n, out) < 0) {
+            n = Vector3Negate(n);
+            std::swap(q[0], q[1]);
+            std::swap(q[2], q[3]);
+        }
+        mb.reserve(4);
+        const Vector2 uv[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+        int id[4];
+        for (int k = 0; k < 4; ++k) {
+            gfx::Vertex v = vert(q[k], n, uv[k]);
+            v.c[3] = 255;
+            id[k] = mb.add(v);
+        }
+        mb.tri(id[0], id[1], id[2]);
+        mb.tri(id[0], id[2], id[3]);
+    };
     auto spanOf = [&](const rr::Track::Feature& f) {
         float d = std::fmod(f.s1 - f.s0, L);
         return d < 0 ? d + L : d;
@@ -409,6 +457,9 @@ void TrackScene::buildFeatures(const std::string& assetsDir) {
                 // railings and a banner
                 for (float so : {-hw, hw - 0.12f}) blk(steelF, s + so, s + so + 0.12f, -rw - 0.8f, lw + 0.8f, deckY + 0.7f, deckY + 1.5f);
                 blk(orangeF, s - hw - 0.1f, s - hw + 0.02f, -rw - 0.8f, lw + 0.8f, deckY + 1.5f, deckY + 3.3f);
+                if (banner_.ok())  // the banner picture (assets/branding/banner.png), facing the oncoming cars
+                    panel(bannerMb, s - hw - 0.11f, s - hw - 0.11f, lw + 0.8f, -rw - 0.8f, deckY + 1.55f, deckY + 3.25f,
+                          Vector3Subtract(TP(s - 1, 0, deckY), TP(s, 0, deckY)));
                 blk(whiteF, s + hw - 0.02f, s + hw + 0.1f, -rw - 0.8f, lw + 0.8f, deckY + 1.5f, deckY + 3.3f);
             }
             // ---- hoardings: advertising boards along the fence, a few colours
@@ -420,7 +471,12 @@ void TrackScene::buildFeatures(const std::string& assetsDir) {
                     const float lat = side * (tr.barrierOffset(st, side, tr.at(tr.indexAt(st)).halfWidth) + 0.9f);
                     const float g = ground(st, lat);
                     blk(ad[(k + (int)std::floor(f.s0 / 37.0f)) % 4], st, st + bl, lat - 0.05f, lat + 0.05f, g + 0.5f, g + 2.0f);
-                    blk(whiteF, st + bl * 0.1f, st + bl * 0.9f, lat - side * 0.056f, lat - side * 0.06f, g + 0.95f, g + 1.1f);
+                    if (boardMb.empty())
+                        blk(whiteF, st + bl * 0.1f, st + bl * 0.9f, lat - side * 0.056f, lat - side * 0.06f, g + 0.95f, g + 1.1f);
+                    else  // the picture (assets/branding/board_N.png), face-on to the track
+                        panel(boardMb[(k + (int)std::floor(f.s0 / 37.0f)) % boardMb.size()], st + bl * 0.04f, st + bl * 0.96f,
+                              lat - side * 0.056f, lat - side * 0.056f, g + 0.55f, g + 1.95f,
+                              Vector3Subtract(TP(st, lat - side, g), TP(st, lat, g)));
                     blk(steelF, st + 0.3f, st + 0.4f, lat - 0.04f, lat + 0.04f, g - 0.2f, g + 0.5f);
                     blk(steelF, st + bl - 0.4f, st + bl - 0.3f, lat - 0.04f, lat + 0.04f, g - 0.2f, g + 0.5f);
                 }
@@ -561,6 +617,21 @@ void TrackScene::buildFeatures(const std::string& assetsDir) {
         m.vertexTint = true;
         m.tint = {0.35f, 0.35f, 0.35f};
         part(tyresF, m, true);
+    }
+    // branding pictures: one lit, double-sided panel material per picture
+    {
+        auto pictureMat = [&](const gfx::TextureSet* t) {
+            gfx::Material m;
+            m.layer[0] = t;
+            m.scale[0] = 1.0f;
+            m.doubleSided = true;
+            m.metalness = 0.0f;
+            m.roughness = 0.6f;
+            m.normalStrength = 0.0f;
+            return m;
+        };
+        for (size_t i = 0; i < boardMb.size(); ++i) part(boardMb[i], pictureMat(&boards_[i]), true);
+        if (banner_.ok()) part(bannerMb, pictureMat(&banner_), true);
     }
     if (fenceF.vertexCount() > 0) {
         if (!chain_.ok()) {

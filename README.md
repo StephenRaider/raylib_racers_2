@@ -449,6 +449,10 @@ slower corners), `bank` (the land rises beside the track, height), `forest` and 
 density, or none) and `skyline` (a flat cut-out village or row of towers far off, to fake a town beyond the hills:
 distance, height, style 0 village or 1 towers). The tarmac and run-off `surface` strips are drawn too.
 
+The hoardings (`billboard`) and the footbridge banner show pictures from `assets/branding/` (`board_1.png`,
+`board_2.png`, ... and `banner.png`; see the README there). Replace the placeholders to rebrand every circuit
+without touching code; delete them and those spots fall back to plain coloured boards.
+
 Besides Circuit Raylib, the oval and Highmoor Ridge there are seven circuits inspired by real
 ones (shape kept, details changed): Autodromo Monzetta (Monza), Ardennes Ring
 (Spa), Silverfield (Silverstone), Magyar Park (Hungaroring), Brands Lane (Brands
