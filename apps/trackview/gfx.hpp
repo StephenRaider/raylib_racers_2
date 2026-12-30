@@ -153,6 +153,7 @@ public:
     float sunIntensity = 1.0f;
     float fogDensity = 0.00022f;
     float haze = 0.0f;          // 0..1: the "sunny haze" look: low warm sun, thicker warm fog, a halo round the sun
+    Vector3 shadeColour = {0.86f, 0.94f, 1.1f};  // the tint of that shade
     float shadowDeepen = 0.5f;  // 0..1: how much darker (and cooler) the sky light is inside a shadow, in a sunny sky
     // Contact shadows under cars: up to kBlobs footprints (centre x, z, yaw, ground height),
     // darkening the ground under and around each car and the car's own underside. Set each frame.
@@ -350,7 +351,7 @@ private:
         int layerScale, tint, layerTint, depthBias, alphaCut, translucency, vertexTint, roughMul, metalMul, normalStrength, clearcoat, ccRough, ground, layerMean, landParams, layers, decal, shadowDeepen;
         int tex[9], shadow[kCascades], spec, skyMap, blob, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap;
         int carShadow;
-        int trackMap, trackMapRect, trackMapY, wet, weatherTime, floodFill, glow, glowRect, glowGain, lightPos, lightCol, lightCount, blobTint;
+        int trackMap, trackMapRect, trackMapY, wet, weatherTime, floodFill, glow, glowRect, glowGain, shadeColour, lightPos, lightCol, lightCount, blobTint;
     } L_[3]{}, Lw_[3]{};  // by Prog, then the same with weather
     // The scene's programs. Only cut-outs may discard: without that the depth test can run (and write) before the shader.
     enum Prog { kSolid, kInstanced, kCut };

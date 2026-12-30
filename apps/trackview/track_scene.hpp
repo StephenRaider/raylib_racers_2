@@ -25,7 +25,7 @@ public:
 
     // ---- night and rain (atmosphere.cpp); nothing here is built until it is first asked for
     // Floodlights on or off: their masts (beside stretches the venue has no lamp posts on) and lit heads.
-    void setLamps(bool on);
+    void setLamps(bool on, const std::function<bool(Vector3 foot, float top)>& inTheWay = {});
     const std::vector<Vector3>& lampHeads() const { return lampHeads_; }  // after setLamps(true)
     // The ground from above: r floodlight, g racing line, b where water collects, a road height.
     struct GroundMap {
@@ -71,7 +71,7 @@ private:
     gfx::TextureSet tarmac_, asphaltWorn_, concrete_, turf_, gravel_, earth_, metal_;
     bool lampsOn_ = false, lampsBuilt_ = false;
     std::vector<Vector3> lampHeads_;     // the venue's lamp posts, then the masts of buildLamps()
-    void buildLamps();
+    void buildLamps(const std::function<bool(Vector3 foot, float top)>& inTheWay);
     GroundMap groundMap_;
     std::vector<float> racingLine() const;  // lateral offset at each centreline sample
     static void finishPart(Part& p);     // boxes for culling; drops the CPU copies

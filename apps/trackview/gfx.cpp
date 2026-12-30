@@ -254,6 +254,7 @@ uniform vec3 landParams;      // how dry it is, how much farmland, how long the 
 uniform sampler2D noiseMap;
 uniform float grime;
 uniform float shadowDeepen;
+uniform vec3 shadeColour;
 uniform vec3 viewPos;
 uniform mat4 lightVP[3];
 uniform vec3 sunDir;      // towards the sun
@@ -725,7 +726,7 @@ void main() {
     // light down a bit and towards blue (an overcast sky has no sun to contrast with)
     float sunStrength = clamp((sunColor.g - 0.8) / 2.5, 0.0, 1.0);
     float inShade = clamp(1.0 - sh, 0.0, 1.0) * sunStrength;
-    vec3 shadeTint = mix(vec3(1.0), vec3(0.86, 0.94, 1.1), inShade);
+    vec3 shadeTint = mix(vec3(1.0), shadeColour, inShade);
     vec3 amb = diffuseColor * E / PI * ao * (1.0 - shadowDeepen * inShade) * shadeTint + envSpec * specAO;
     if (clearcoat > 0.0) {
         // (never quite a mirror at a glancing angle, and not as blue as the sky: the team colour has to stay itself)
@@ -755,6 +756,7 @@ void main() {
     float fogDepth = dist * fogDensity;
 #ifdef WEATHER
     fogDepth *= fogDepth / (fogDepth + 0.35);  // thin nearby, closing in further off
+    fogDepth *= mix(1.0, 0.05 + 0.95 * smoothstep(100.0, 480.0, dist), wet.w);  // in rain it is depth that hides things: the cars close by stay clear
 #endif
     float fog = 1.0 - exp(-fogDepth);
     vec3 fogCol = fogColor + sunC * 0.03 * pow(max(dot(-V, L), 0.0), 8.0);
@@ -844,7 +846,7 @@ vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light)
     // the skyline: noise at the point the ray reaches some way off, so that it keeps its place beside the road
     float line = 0.015 + 0.13 * texture(noiseMap, (fragPos.xz + R.xz * 70.0) * 0.0047).g;
     float blur = 0.012 + 0.16 * rough;
-    vec3 c = sky * mix(1.0, mix(0.26, 1.0, smoothstep(line - blur, line + blur, R.y)), film);
+    vec3 c = sky * mix(1.0, mix(0.26, 1.0, smoothstep(line - blur, line + blur, R.y)), film) * (1.0 - 0.35 * wet.w * film);
     for (int i = 0; i < blobCount; ++i) {
         vec4 b = blob[i];
         vec2 d = fragPos.xz - b.xy;
@@ -857,10 +859,22 @@ vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light)
         vec3 a = min(t0, t1), e = max(t0, t1);
         float tn = max(max(a.x, a.y), a.z), tf = min(min(e.x, e.y), e.z);
         // (soft at the edges, the more so the further the ray went: the film is not a mirror)
-        float k = 0.15 + (0.06 + 0.5 * rough) * max(tn, 0.0);
-        float hit = smoothstep(-k, k, tf - max(tn, 0.0)) * (1.0 - smoothstep(5.0, 18.0, tn)) * step(0.0, tf);
-        hit *= 1.0 - smoothstep(0.30, 0.85, o.y + r.y * max(tn, 0.0));  // a car is lower and thinner towards its top
-        c = mix(c, blobTint[i] * (irradianceSH(vec3(0.0, 1.0, 0.0)) * 0.5 + light) / PI * spec, hit * film * 0.85);
+        float go = max(tn, 0.0);
+        float k = 0.35 + (0.12 + 0.6 * rough) * go;
+        float hit = smoothstep(-k, k, tf - go) * step(0.0, tf);
+        // the flanks: how near the ray passes to the middle of the car, seen along the ray, with a wide soft edge
+        vec2 q = o.xz + r.xz * 0.5 * (go + max(tf, go)), rd = normalize(r.xz);
+        float side = abs(dot(q, vec2(-rd.y, rd.x))), wide = 0.85 * abs(rd.x) + 2.3 * abs(rd.y);
+        hit *= 1.0 - smoothstep(0.35 * wide, wide + 0.25 + 0.12 * go, side);
+        // gone a few metres from the car, and torn into flecks where the water is thin
+        float up = o.y + r.y * go;
+        hit *= exp(-0.17 * go) * (1.0 - smoothstep(0.25, 0.85, up));
+        vec2 along = normalize(R.xz);  // (measured from the car: far from the origin the turning of R would tear it into dots)
+        float torn = 0.65 * vnoise(vec2(dot(d, vec2(-along.y, along.x)) * 2.6, dot(d, along) * 0.45)) + 0.35 * vnoise(fragPos.xz * 1.7);
+        hit *= mix(0.40, 1.0, smoothstep(0.30, 0.66, torn));
+        // tyres and floor are what stands lowest, the paint comes above them
+        vec3 body = mix(vec3(0.025), blobTint[i], 0.25 + 0.75 * smoothstep(0.05, 0.38, up));
+        c = mix(c, body * (irradianceSH(vec3(0.0, 1.0, 0.0)) * 0.5 + light) / PI * spec, hit * film * 0.85);
     }
     return c;
 }
@@ -1175,8 +1189,10 @@ void main() {
     if (R < 0.5) { finalColor = vec4(c0, 1.0); return; }
     float zc = linZ(texture(depthTex, uv).r);
     float cc = coc(zc);
-    vec3 acc = c0;
-    float ws = 1.0;
+    // (a glint of the sun on a car is one pixel many times brighter than white: weighted by brightness, it does not
+    // turn up as a white dot in every circle that happens to hit it)
+    float ws = 1.0 / (1.0 + 0.6 * dot(c0, vec3(0.333)));
+    vec3 acc = c0 * ws;
     float rot = ign(gl_FragCoord.xy) * 6.2831853;
     for (int i = 0; i < taps; ++i) {
         float r = sqrt((float(i) + 0.5) / float(taps)) * R;
@@ -1187,7 +1203,9 @@ void main() {
         float cu = zs > zc ? min(cs, cc) : cs;  // what is behind cannot blur over what is sharper in front
         float w = smoothstep(r - 1.0, r + 1.0, cu) * step(0.6, cu);
         if (w <= 0.0) continue;
-        acc += min(texture(texture0, suv).rgb, vec3(24.0)) * w;
+        vec3 cs3 = min(texture(texture0, suv).rgb, vec3(6.0));
+        w /= 1.0 + 0.6 * dot(cs3, vec3(0.333));
+        acc += cs3 * w;
         ws += w;
     }
     finalColor = vec4(acc / ws, 1.0);
@@ -1670,7 +1688,7 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     l.skyYaw = U("skyYaw"); l.fog = U("fogDensity"); l.specMax = U("specScale");
     l.layerScale = U("layerScale"); l.tint = U("tint"); l.layerTint = U("layerTint"); l.roughMul = U("roughMul"); l.metalMul = U("metalMul");
     l.normalStrength = U("normalStrength"); l.clearcoat = U("clearcoat"); l.ccRough = U("ccRough");
-    l.grime = U("grime"); l.shadowDeepen = U("shadowDeepen");
+    l.grime = U("grime"); l.shadowDeepen = U("shadowDeepen"); l.shadeColour = U("shadeColour");
     l.layers = U("layers"); l.decal = U("decal"); l.depthBias = U("depthBias");
     l.alphaCut = U("alphaCut"); l.translucency = U("translucency"); l.vertexTint = U("vertexTint");
     l.a2c = U("alphaToCoverage");
@@ -2290,6 +2308,7 @@ void Renderer::frameUniforms(const Locs& L) {
     rlSetUniform(L.fogColor, &fc, RL_SHADER_UNIFORM_VEC3, 1);
     rlSetUniform(L.specMax, &skyIntensity, RL_SHADER_UNIFORM_FLOAT, 1);
     rlSetUniform(L.shadowDeepen, &shadowDeepen, RL_SHADER_UNIFORM_FLOAT, 1);
+    rlSetUniform(L.shadeColour, &shadeColour, RL_SHADER_UNIFORM_VEC3, 1);
     const unsigned shared[5] = {shadowTex_[0], shadowTex_[1], shadowTex_[2], specTex_.id, skyTex_.id};
     for (int i = 0; i < 5; ++i) {
         rlActiveTextureSlot(9 + i);

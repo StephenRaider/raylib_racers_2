@@ -112,6 +112,24 @@ public:
     }
 
     float lapTime() const { return time_.back(); }  // of the lap the running order is planned for
+    // Whether a mast at `foot`, as high as `top`, would stand before a car some camera is filming, or close beside it.
+    bool inTheWay(Vector3 foot, float top) const {
+        const float L = tr_ ? tr_->length() : 0.0f;
+        for (const Spot& c : spots) {
+            const float mx = foot.x - c.pos.x, mz = foot.z - c.pos.z;
+            if (mx * mx + mz * mz > 400.0f * 400.0f) continue;
+            if (mx * mx + mz * mz < 4.0f) return true;
+            for (float a = 0; a <= c.len + 10.0f; a += 4.0f) {
+                const float s = std::fmod(c.from + a + L, L);
+                const rr::Vec2 p = tr_->pointAt(s, 0);
+                const float dx = p.x - c.pos.x, dz = -p.y - c.pos.z, dd = std::max(dx * dx + dz * dz, 1.0f);
+                const float t = (mx * dx + mz * dz) / dd;
+                if (t <= 0 || t > 0.97f || c.pos.y + (tr_->heightAt(s, 0) - c.pos.y) * t > top + 1.0f) continue;
+                if (std::fabs(mx * dz - mz * dx) / std::sqrt(dd) < 0.5f + 5.0f * t) return true;
+            }
+        }
+        return false;
+    }
     // Track distance left before the car leaves this camera's stretch, or -1 if it is not in it.
     float remaining(const Spot& c, float s) const {
         const float d = wrapped(s - c.from);

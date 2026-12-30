@@ -22,7 +22,7 @@ struct Preset {
     bool hasFogColor = false;        // (else the sky's own at the horizon, bluer as `tv` goes up)
     Vector3 fogColor{0, 0, 0};
     float neutral = 1, grade = 1, tv = 0, vignette = 0.12f, bloom = 0.15f, bloomThreshold = 1.0f;
-    float lensBlur = 5.0f, hazeBlur = 0.8f;  // px at 1080 lines
+    float lensBlur = 8.0f, hazeBlur = 0.8f;  // px at 1080 lines
     float wetness = 0, dryLine = 0, puddles = 0, rain = 0, spray = 0;
     bool lamps = false;
     float floodKey = 0;              // how much of the sun above is really the floodlights: 0 dusk, 1 night

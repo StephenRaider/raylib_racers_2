@@ -64,6 +64,9 @@ std::vector<float> loadExhaustImpulse(const std::string& assetsDir) {
     return ir;
 }
 
+// Shade as a TV camera balanced for daylight shows it: near neutral, so the blue of the sky light is taken back.
+static const Vector3 kTvShade = {1.12f, 1.03f, 0.90f};
+
 struct Renderer::Impl {
     gfx::Renderer gr;
     TrackScene scene;
@@ -348,6 +351,7 @@ void Renderer::setLook(int look) {
         p.gr.weather = fresh.weather;
         p.gr.skyIntensity = fresh.skyIntensity, p.gr.sunIntensity = fresh.sunIntensity;
         p.gr.fogDensity = fresh.fogDensity, p.gr.shadowDeepen = fresh.shadowDeepen;
+        p.gr.shadeColour = fresh.shadeColour;
         p.scene.setLamps(false);
         p.spray.clear();
     }
@@ -362,7 +366,9 @@ void Renderer::setLook(int look) {
         const gfx::Renderer fresh;
         p.gr.over = fresh.over;
         p.gr.fogDensity = fresh.fogDensity;
+        p.gr.shadowDeepen = fresh.shadowDeepen, p.gr.shadeColour = fresh.shadeColour;
         if (look == 4) {
+            p.gr.shadowDeepen = 0.05f, p.gr.shadeColour = kTvShade;
             p.gr.fogDensity = 0.00042f;
             p.paleHaze(1.0f);
         }
@@ -398,6 +404,7 @@ void Renderer::Impl::applyPreset(int i) {
     gr.skyIntensity = q.skyIntensity;
     gr.fogDensity = q.fogDensity;
     gr.shadowDeepen = q.shadowDeepen;
+    gr.shadeColour = q.tv > 0 && !q.lamps ? kTvShade : gfx::Renderer().shadeColour;
     gr.sunIntensity = q.ownSun ? 1.0f : q.sunIntensity;
     gfx::Renderer::SkyOverride o;
     o.sun = q.ownSun;
@@ -420,7 +427,9 @@ void Renderer::Impl::applyPreset(int i) {
         w.floodKey = q.floodKey, w.floodFill = q.floodFill;
     }
     gr.weather = w;
-    scene.setLamps(q.lamps);
+    // (no floodlight mast between a TV camera and the cars it films)
+    if (q.lamps && tvReady.valid()) tvReady.get();
+    scene.setLamps(q.lamps, [this](Vector3 foot, float top) { return tvCams.inTheWay(foot, top); });
     spray.clear();
     std::printf("preset: %s (picture only)\n", q.title.c_str());
 }
@@ -566,8 +575,14 @@ void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3
     const float omega = speed * heading / d;              // rad/s
     float wantX = 0.5f * (x0 + x1) + 0.04f * h + 0.09f * h * heading - std::clamp(0.10f * omega, -0.09f * h, 0.09f * h);
     float wantY = 0.5f * (y0 + y1) + (tvGroup.empty() ? tv::kLow + 0.02f : 0.09f) * v;  // the car below the middle, what is behind it above
-    wantX = std::clamp(wantX, -0.17f * h, 0.3f * h);  // (the lower right corner is the graphics')
-    wantY = std::clamp(wantY, -0.25f * v, 0.2f * v);
+    // the graphics: the car keeps clear of the timing board, upper left, and the telemetry, lower right (from 0.70 of
+    // the width and 0.67 of the height on). A car whose right end would reach the telemetry is held above it.
+    const float halfW = std::atan(tv::apparent(side) * 0.5f / d);
+    const float down = (0.65f + 2.4f * std::sqrt(std::max(0.0f, 1 - side * side)) * std::fabs(toCar.y)) / d;
+    const float maxX = std::max(0.10f * h, 0.32f * h - halfW);
+    auto lowest = [&](float x) { return std::max(0.0f, 0.155f * v - down) + 3.0f * v * std::max(0.0f, x / h - (halfW / h - 0.19f)); };
+    wantX = std::clamp(wantX, -0.17f * h, maxX);
+    wantY = std::clamp(wantY, -0.18f * v, std::min(0.2f * v, lowest(wantX)));
     if (cut) {
         panX = wantX, panY = wantY, panVX = panVY = 0;
     } else {
@@ -580,7 +595,7 @@ void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3
         tv::damp(panX, panVX, wantX, 0.75f * hand, dt);
         tv::damp(panY, panVY, wantY, 0.75f * hand, dt);
         panX = std::clamp(panX, -0.3f * h, 0.34f * h);  // never lose the car
-        panY = std::clamp(panY, -0.3f * v, 0.25f * v);
+        panY = std::clamp(panY, -0.3f * v, std::min(0.25f * v, lowest(panX) + 0.015f * v));
     }
     drift += dt;
     const float ay = yaw - panX - 0.0015f * h * std::sin(drift * 1.3f);
@@ -871,8 +886,8 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
         constexpr float kHalfCar = 2.7f;  // m: the car stays sharp from nose to tail
         P.focusDist = f;
         P.focusTol = 0.6f * kHalfCar / (f * std::max(f - kHalfCar, 1.0f));
-        P.lensK = 70.0f / tanHalf;  // px per dioptre of defocus: a long lens is shallow
-        P.maxCoc = q ? q->lensBlur : broadcast ? 5.0f : 14.0f;
+        P.lensK = (broadcast ? 95.0f : 70.0f) / tanHalf;  // px per dioptre of defocus: a long lens is shallow
+        P.maxCoc = q ? q->lensBlur : broadcast ? 8.0f : 14.0f;
     }
     P.taps = lens ? (full ? 32 : 16) : (full ? 14 : 8);
 
@@ -1005,7 +1020,7 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
     for (size_t i = 0; i < race.cars().size(); ++i) {
         const rr::Car& c = race.cars()[i];
         const float v = std::hypot(c.state.vx, c.state.vy);
-        const float k = std::clamp((v - 9.0f) / 60.0f, 0.0f, 1.0f) * q->spray;
+        const float k = std::clamp((v - 9.0f + 5.0f * q->rain) / (60.0f - 22.0f * q->rain), 0.0f, 1.0f) * q->spray;
         if (c.dnf || k <= 0.01f) continue;
         // a far-off car makes do with half as many, larger puffs
         const Vector3 here = W2(c.state.pos);
@@ -1030,7 +1045,7 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
             s.life = (1.1f + 1.3f * rnd()) * (0.6f + 0.7f * k);
             s.size0 = 0.9f + 0.4f * rnd();
             s.size1 = (3.2f + 3.2f * k + 1.4f * rnd()) * (gap > 3 ? 1.35f : 1.0f);
-            s.alpha0 = 0.32f * std::sqrt(k) * (0.7f + 0.5f * rnd());
+            s.alpha0 = (0.32f + 0.20f * q->rain) * std::sqrt(k) * (0.7f + 0.5f * rnd());
             s.rot = rnd() * 6.2832f;
             spray.push_back(s);
         }

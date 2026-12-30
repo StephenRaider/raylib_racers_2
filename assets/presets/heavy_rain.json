@@ -3,9 +3,9 @@
   "sky": ["overcast_day", "mud_road"],
   "exposure": 0.95,
   "sky_intensity": 0.68,
-  "fog": {"density": 0.0027, "mist": 0.85, "color": [0.4, 0.43, 0.47]},
-  "grade": {"vignette": 0.16, "bloom": 0.18, "bloom_threshold": 0.9, "neutral": 0.55},
-  "blur": {"lens": 5, "haze": 2.2},
+  "fog": {"density": 0.0034, "mist": 0.85, "color": [0.30, 0.323, 0.35]},
+  "grade": {"tv": 0.45, "vignette": 0.16, "bloom": 0.18, "bloom_threshold": 0.9, "neutral": 0.55},
+  "blur": {"lens": 8, "haze": 1.6},
   "wet": {"wetness": 1.0, "dry_line": 0.0, "puddles": 0.8},
   "rain": 1.0,
   "spray": 1.0

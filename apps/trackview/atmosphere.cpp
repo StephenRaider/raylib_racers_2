@@ -59,26 +59,30 @@ void TrackScene::drawCutouts(gfx::Renderer& r) const {
             }
 }
 
-void TrackScene::setLamps(bool on) {
+void TrackScene::setLamps(bool on, const std::function<bool(Vector3, float)>& inTheWay) {
     lampsOn_ = on;
-    if (on && !lampsBuilt_) buildLamps();
+    if (on && !lampsBuilt_) buildLamps(inTheWay);
 }
 
 // Masts of six floodlights every 45 m on alternate sides, wherever the venue has no lamp posts of its own within
-// 90 m, and a lit face under every lamp head.
-void TrackScene::buildLamps() {
+// 90 m, and a lit face under every lamp head. A mast that would be `inTheWay` of a camera moves back, along or
+// across the road, and is left out where nothing helps.
+void TrackScene::buildLamps(const std::function<bool(Vector3, float)>& inTheWay) {
     lampsBuilt_ = true;
     const rr::Track& tr = *tr_;
     const float L = tr.length();
     const std::vector<Vector3> venue = lampHeads_;
     gfx::MeshBuilder steel, light;
     for (const Vector3& p : venue) box(light, p, {0.15f, 0, 0}, {0, 0.02f, 0}, {0, 0, 0.15f}, 1.0f);
-    int masts = 0;
+    int masts = 0, dropped = 0;
     const int n = std::max(8, (int)std::lround(L / 45.0f));
     for (int k = 0; k < n; ++k) {
-        const float s = (k + 0.5f) * L / n, hw = tr.at(tr.indexAt(s)).halfWidth;
-        const int side = (k & 1) ? 1 : -1;
-        for (float back : {4.0f, 2.5f, 7.0f, 1.6f}) {
+        const int first = (k & 1) ? 1 : -1;
+        bool done = false, blocked = false;
+        for (int t = 0; t < 10 * 6 && !done; ++t) {
+            static constexpr float kAlong[5] = {0, 9, -9, 18, -18}, kBack[6] = {4.0f, 2.5f, 7.0f, 1.6f, 10.0f, 14.0f};
+            const float s = std::fmod((k + 0.5f) * L / n + kAlong[t / 12] + L, L), hw = tr.at(tr.indexAt(s)).halfWidth, back = kBack[t % 6];
+            const int side = t / 6 % 2 ? -first : first;
             const float lat = side * (tr.barrierOffset(s, side, hw) + back);
             const Vec2 q = tr.pointAt(s, lat);
             if (!clearOf(q, 1.2f) || (tr.hasPit() && side == tr.pit().side && tr.inPitArea(s))) continue;
@@ -88,6 +92,10 @@ void TrackScene::buildLamps() {
             for (const Vector3& v : venue)
                 if (std::hypot(v.x - q.x, v.z + q.y) < 90.0f) near = true;
             if (near) break;
+            if (inTheWay && inTheWay({q.x, g, -q.y}, top + 1.2f)) {
+                blocked = true;
+                continue;
+            }
             const Vec2 d = tr.dirAt(s);
             const Vector3 along = {d.x, 0, -d.y}, in = Vector3{-d.y, 0, -d.x} * (float)-side;  // in: towards the road
             const Vector3 foot = {q.x, g, -q.y}, up = {0, 1, 0};
@@ -104,8 +112,9 @@ void TrackScene::buildLamps() {
                 }
             lampHeads_.push_back(foot + up * (h + 0.4f) + in * 0.5f);
             ++masts;
-            break;
+            done = true;
         }
+        dropped += blocked && !done;
     }
     auto part = [&](gfx::MeshBuilder& mb, const gfx::Material& mat) {
         Part p;
@@ -128,7 +137,7 @@ void TrackScene::buildLamps() {
     m.tint = {1.62f, 1.68f, 2.30f};
     m.doubleSided = true;
     part(light, m);
-    std::printf("lamps: %d posts of the venue, %d masts\n", (int)venue.size(), masts);
+    std::printf("lamps: %d posts of the venue, %d masts, %d left out of the cameras' way\n", (int)venue.size(), masts, dropped);
 }
 
 // The line the cars take, near enough: the path of least curvature inside the tarmac, relaxed at 32, 16, 8 and 4 m.
