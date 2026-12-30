@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "gfx.hpp"
+#include "occluders.hpp"
 #include "track.hpp"
 
 class TrackScene {
@@ -38,9 +39,15 @@ public:
     float groundHeight(float x, float z) const;
     Vector3 centre() const { return centre_; }
     float extent() const { return extent_; }
+    const rr::Track& track() const { return own_; }  // the scene's own copy
+    // Everything that stands beside the track, for the cameras' line of sight.
+    const Occluders& occluders() const { return occluders_; }
 
 private:
+    rr::Track own_;  // a copy: the scene outlives the race it was built for (a restart brings a new one)
     const rr::Track* tr_ = nullptr;
+    Occluders occluders_;
+    void findOccluders();
     struct Part {
         std::vector<Mesh> meshes;
         std::vector<BoundingBox> boxes;  // one per mesh, for culling

@@ -472,6 +472,31 @@ int main(int argc, char** argv) {
             race->step();
             if (renderer && n % 4 == 3) renderer->stepEffects(*race, 0.0f);  // lay the rubber and skid marks down
         }
+#ifdef RR2_RENDERER
+    // RR_CAM_STATS=<seconds>: figures on the cameras instead of a picture (cam_stats.hpp)
+    if (const char* secs = std::getenv("RR_CAM_STATS"); secs && shotMode && !inMenu && !cfg.test) {
+        const double t0 = race->time(), end = std::atof(secs);
+        const float dt = 1.0f / 60;
+        for (int n = 0; n * dt < end && !race->cooledDown(); ++n) {
+            while (race->time() < t0 + n * dt && !race->cooledDown()) race->step();
+            int focus = cfg.focus >= 0 && cfg.focus < (int)race->cars().size() ? cfg.focus : race->order()[0];
+            CamMode shot = st.camera;
+            if (shot == CAM_DIRECTOR) {
+                director.angleHeld(renderer->angleHeld());
+                director.update(*race, dt);
+                if (director.focus() >= 0) focus = director.focus();
+                shot = director.shot();
+            }
+            renderer->updateCamera(*race, focus, shot, dt);
+            renderer->sampleCamera(*race, focus, shot, dt);
+        }
+        renderer->reportCamera(cfg.track);
+        hud->shutdown();
+        renderer->shutdown();
+        CloseWindow();
+        return 0;
+    }
+#endif
     // --focus N picks a car; without it the camera follows whoever leads.
     if (cfg.focus >= 0 && cfg.focus < (int)race->cars().size()) {
         st.focus = cfg.focus;
@@ -1515,6 +1540,9 @@ int main(int argc, char** argv) {
             CamMode shot = st.camera;
             if (st.camera == CAM_DIRECTOR && phase == Phase::Race) {
                 if (directorRace != race.get()) director.reset(), directorRace = race.get();
+#ifdef RR2_RENDERER
+                director.angleHeld(renderer->angleHeld());
+#endif
                 director.update(*race, shotMode ? 1.0f / 60 : frameDt);
                 userFocus = st.focus;
                 userFollow = st.followLeader;

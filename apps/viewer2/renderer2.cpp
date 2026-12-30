@@ -15,6 +15,10 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include "track_scene.hpp"
+#include <chrono>
+#include <future>
+
+#include "cam_stats.hpp"
 #include "tv_cameras.hpp"
 
 namespace fs = std::filesystem;
@@ -91,6 +95,11 @@ struct Renderer::Impl {
     int tvSpot = -1;
     float userExposure = 1.0f;  // what , and . made of the look's own exposure
     float tvHeld = 0;  // s the trackside camera on air has been on
+    float tvFrom = 0, tvUntil = 0;  // the track distances where it took the car and where the next one should
+    std::vector<int> tvGroup;       // the cars framed together with the followed one
+    std::future<void> tvReady;      // the placing of the cameras, on its own thread
+    void findCameras();
+    bool camerasFor(const rr::Track& track);
     int tvCuts = 0;
     float lastCarS = 0;
     // the operator's aim and zoom: offsets from the followed car (rad, right and up) and the log of the
@@ -98,12 +107,13 @@ struct Renderer::Impl {
     float panX = 0, panY = 0, panVX = 0, panVY = 0, zoom = 0, zoomV = 0, drift = 0;
     Vector3 lastAim{};
     // helicopter
-    float heliClock = 0, heliHeading = 0;
+    float heliClock = 0, heliScan = 0, heliAz = 0, heliAzV = 0, heliWant = 0, heliR = 40, heliRV = 0;
     Vector3 packOff{}, packVel{}, lastCarPos{};
     void tvCamera(const rr::Race& race, int focus, float dt, Camera3D& c);
     void heliCamera(const rr::Race& race, int focus, float dt, Camera3D& c);
     Vector3 lastCamPos{};
     int lastTvSpot = -1;
+    CamStats stats;
     bool haveCamPos = false;
     bool camCut = true;  // the camera jumped this frame (a new shot, car or camera): no motion blur
 
@@ -274,6 +284,7 @@ bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& as
     if (!p_->gr.init(std::max(2, GetScreenWidth()), std::max(2, GetScreenHeight()), err, 4)) return false;
     if (!p_->gr.loadSky(assetsDir + "/sky", "kloofendal_partly_cloudy", err)) return false;
     if (!p_->scene.build(track, assetsDir, seed ? seed : 1, err)) return false;
+    p_->findCameras();
     return true;
 }
 
@@ -381,6 +392,7 @@ void Renderer::adjustLighting(bool nextSky, float turn, float exposureFactor) {
 
 void Renderer::shutdown() {
     if (gImpl == p_.get()) gImpl = nullptr;
+    if (p_->tvReady.valid()) p_->tvReady.wait();
     p_->unloadCars();
     p_->decals.release();
     if (p_->lightBox.vertexCount) UnloadMesh(p_->lightBox);
@@ -391,15 +403,29 @@ void Renderer::shutdown() {
 
 
 
+// Placing the cameras takes a few seconds of looking around: done beside the game while it loads and starts, and only
+// waited for by the first picture that needs them. The scene's track, ground and occluders do not change meanwhile.
+void Renderer::Impl::findCameras() {
+    tvReady = std::async(std::launch::async, [this] {
+        const auto t0 = std::chrono::steady_clock::now();
+        tvCams.build(scene.track(), [this](float x, float z) { return scene.groundHeight(x, z); }, &scene.occluders());
+        int n[tv::KINDS] = {};
+        for (const tv::Spot& s : tvCams.spots) ++n[s.kind];
+        std::printf("tv cameras: %d (%d long, %d exit, %d wide, %d head, %d side, %d grid) in %.1f s, for a %.0f s lap\n", (int)tvCams.spots.size(), n[0], n[1],
+                    n[2], n[3], n[4], n[5], std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), tvCams.lapTime());
+    });
+}
+
+// The cameras, for this race's track: a restart or the next session brings a Track object of its own.
+bool Renderer::Impl::camerasFor(const rr::Track& track) {
+    if (tvReady.valid()) tvReady.get();
+    return tvCams.follow(track);
+}
+
 // The trackside camera: which one is on air, and how its operator frames the followed car and the
 // cars fighting with it.
 void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3D& c) {
-    // a restart or the next session brings a Track object of its own; the cameras only move for another circuit
-    if (!tvCams.follow(race.track())) {
-        tvCams.build(race.track(), [this](float x, float z) { return scene.groundHeight(x, z); });
-        tvSpot = -1;
-    }
-    if (tvCams.spots.empty()) return;
+    if (!camerasFor(race.track())) return;
     const rr::Track& tr = race.track();
     const rr::Car& me = race.cars()[focus];
     CarRender* cr = car(focus);
@@ -410,37 +436,40 @@ void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3
     lastCarS = s;
     tvHeld += dt;
 
-    // the cars fighting with this one
-    struct Member { int i; Vector3 p; };
-    std::vector<Member> group{{focus, o}};
-    for (int i = 0; i < (int)race.cars().size(); ++i) {
-        const rr::Car& other = race.cars()[i];
-        if (i == focus || !car(i) || other.dnf) continue;
-        const Vector3 p = Vector3Add(car(i)->origin(), {0, 0.6f, 0});
-        if (Vector3Distance(p, o) < 25.0f) group.push_back({i, p});
-    }
-
-    // stay with the camera while it has the car (and at least 2.5 s unless the car is lost)
+    // stay with the camera until the running order's next cut, 2.5 s at the least unless the car is lost
     bool cut = !init || jumped || tvSpot < 0;
     if (!cut) {
         const tv::Spot& t = tvCams.spots[tvSpot];
-        if (!tvCams.covers(t, s)) {
+        const float gone = std::remainder(s - tvFrom, tr.length()), due = tvCams.wrapped(tvUntil - tvFrom);
+        cut = tvHeld >= 2.5f && (gone >= due || (tvHeld > 14.0f && speed > 15.0f));
+        if (!cut && !tvCams.covers(t, s)) {
             const float d = Vector3Distance(t.pos, o);
             const float away = Vector3DotProduct(fwd, Vector3Normalize(Vector3Subtract(t.pos, o)));
-            const bool lost = d > 290.0f || (d > 45.0f && away < -0.5f) || !tvCams.clearLine(t.pos, o);
-            bool trailing = false;  // the rest of the fight is still arriving
-            for (const Member& m : group)
-                if (m.i != focus && tvCams.covers(t, race.cars()[m.i].trackS)) trailing = true;
-            if (lost || (tvHeld >= 2.5f && !(trailing && tvHeld < 8.0f && d < 120.0f))) cut = true;
+            cut = tvHeld >= 3.0f || d > 370.0f || (d > 160.0f && away < -0.5f && t.kind != tv::WIDE) || !tvCams.clearLine(t.pos, o);
         }
     }
+    struct Member { int i; float gap; };
+    std::vector<Member> near;
+    for (int i = 0; i < (int)race.cars().size(); ++i) {
+        if (i == focus || !car(i) || race.cars()[i].dnf) continue;
+        const float gap = Vector3Distance(Vector3Add(car(i)->origin(), {0, 0.6f, 0}), o);
+        if (gap < 90.0f) near.push_back({i, gap});
+    }
+    std::sort(near.begin(), near.end(), [](const Member& a, const Member& b) { return a.gap < b.gap; });
     if (cut) {
-        const int next = tv::choose(tvCams, init && !jumped ? tvSpot : -1, s, speed, o, tvCuts);
+        float until = s;
+        int next = tvCams.choose(init && !jumped ? tvSpot : -1, s, o, near.empty(), tvCuts, &until);
+        // nobody is ready for the car: the camera on air holds it as long as it sees it
+        if (next >= 0 && init && !jumped && tvSpot >= 0 && !tvCams.covers(tvCams.spots[next], s) && tvCams.clearLine(tvCams.spots[tvSpot].pos, o) &&
+            Vector3Distance(tvCams.spots[tvSpot].pos, o) < 300.0f)
+            next = tvSpot, until = tvCams.wrapped(s + 15.0f);
         if (next >= 0 && (next != tvSpot || !init || jumped)) {
             tvSpot = next, tvHeld = 0, ++tvCuts;
+            tvGroup.clear();
         } else {
             cut = false;
         }
+        tvFrom = s, tvUntil = until;
     }
     const tv::Spot& spot = tvCams.spots[tvSpot];
 
@@ -451,39 +480,48 @@ void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3
     const Vector3 toCar = Vector3Scale(rel, 1.0f / d);
     const Vector3 right = Vector3Normalize(Vector3CrossProduct(toCar, {0, 1, 0}));
 
-    // the lens: a lone car fills its share of the width, a group is framed whole
+    // the lens: a lone car fills its share of the width; the cars fighting with it are framed whole, from the nearest
+    // on, as long as that does not make the car small
     const float side = std::fabs(Vector3DotProduct(fwd, right));  // how much of the car's length shows
-    const float apparent = std::max(2.6f, 5.3f * side + 2.0f * std::sqrt(std::max(0.0f, 1 - side * side)));
-    // (close to, a looser frame: the road and what lines it stay in the picture)
-    float hfov = 2.0f * std::atan(apparent / (tv::fill(spot.kind) * std::clamp(d / 90.0f, 0.65f, 1.0f)) * 0.5f / d);
+    const float lone = tv::lens(spot.kind, d, side, -toCar.y);
+    float hfov = lone;
     float x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // the group, in angles from the followed car
-    for (const Member& m : group) {
-        if (m.i == focus) continue;
-        const Vector3 r = Vector3Subtract(m.p, spot.pos);
+    std::vector<int> kept;
+    for (const Member& m : near) {
+        const Vector3 r = Vector3Subtract(Vector3Add(car(m.i)->origin(), {0, 0.6f, 0}), spot.pos);
         const float ax = -std::remainder(std::atan2(r.x, r.z) - yaw, 2 * PI);  // + right
         const float ay = std::atan2(r.y, std::hypot(r.x, r.z)) - pitch;
-        if (std::fabs(ax) > 0.5f) continue;  // beside or behind the camera
-        x0 = std::min(x0, ax), x1 = std::max(x1, ax), y0 = std::min(y0, ay), y1 = std::max(y1, ay);
+        const float half = std::atan(tv::apparent(side) * 0.5f / d);
+        const float a0 = std::min(x0, ax), a1 = std::max(x1, ax), b0 = std::min(y0, ay), b1 = std::max(y1, ay);
+        const float need = std::max(std::max(a1 - a0 + 2 * half, 1.25f * (half - a0)) / 0.80f, (b1 - b0 + 2 * half) * aspect / 0.62f);
+        const bool had = std::find(tvGroup.begin(), tvGroup.end(), m.i) != tvGroup.end();
+        if (std::fabs(ax) > 0.7f || need > lone * ((spot.kind == tv::WIDE ? 1.7f : 1.9f) + (had ? 0.3f : 0.0f))) break;
+        if (!tvCams.clearLine(spot.pos, Vector3Add(spot.pos, r))) break;  // still behind a fence
+        x0 = a0, x1 = a1, y0 = b0, y1 = b1;
+        hfov = std::max(hfov, need);
+        kept.push_back(m.i);
     }
-    const float carHalf = std::atan(apparent * 0.5f / d);
-    if (x1 > x0 || y1 > y0) {
-        hfov = std::max(hfov, (x1 - x0 + 2 * carHalf) / 0.72f);
-        hfov = std::max(hfov, (y1 - y0 + 2 * carHalf) * aspect / 0.6f);
-    }
+    tvGroup = std::move(kept);
     auto toH = [aspect](float vdeg) { return 2.0f * std::atan(std::tan(vdeg * DEG2RAD * 0.5f) * aspect); };
-    hfov = std::clamp(hfov, toH(4.0f), toH(50.0f));
-    if (cut) zoom = std::log(hfov), zoomV = 0;
-    else tv::damp(zoom, zoomV, std::log(hfov), 0.9f, dt);
+    hfov = std::clamp(hfov, toH(1.0f), toH(50.0f));
+    // a car rushing past the lens needs a quick hand on the zoom
+    const float hand = std::clamp(0.7f * d / std::max(speed, 1.0f), 0.30f, 0.9f);
+    if (cut) {
+        zoom = std::log(hfov), zoomV = 0;
+    } else {
+        tv::damp(zoom, zoomV, std::log(hfov), hand, dt);
+        zoom = std::max(zoom, std::log(lone) - 0.22f);
+    }
     const float h = std::exp(zoom);
     const float v = 2.0f * std::atan(std::tan(h * 0.5f) / aspect);
 
     // the aim: the middle of the group, room ahead of the car, trailing a little on a fast pan
     const float heading = Vector3DotProduct(fwd, right);  // + : moving to the right of the picture
     const float omega = speed * heading / d;              // rad/s
-    float wantX = 0.5f * (x0 + x1) + 0.09f * h * heading - std::clamp(0.10f * omega, -0.09f * h, 0.09f * h);
-    float wantY = 0.5f * (y0 + y1) + 0.05f * v;           // the car a touch below the middle
-    wantX = std::clamp(wantX, -0.3f * h, 0.3f * h);
-    wantY = std::clamp(wantY, -0.25f * v, 0.25f * v);
+    float wantX = 0.5f * (x0 + x1) + 0.04f * h + 0.09f * h * heading - std::clamp(0.10f * omega, -0.09f * h, 0.09f * h);
+    float wantY = 0.5f * (y0 + y1) + (tvGroup.empty() ? tv::kLow + 0.02f : 0.09f) * v;  // the car below the middle, what is behind it above
+    wantX = std::clamp(wantX, -0.17f * h, 0.3f * h);  // (the lower right corner is the graphics')
+    wantY = std::clamp(wantY, -0.25f * v, 0.2f * v);
     if (cut) {
         panX = wantX, panY = wantY, panVX = panVY = 0;
     } else {
@@ -493,10 +531,10 @@ void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3
             panY = std::atan2(a.y, std::hypot(a.x, a.z)) - pitch;
             panVX = panVY = 0;
         }
-        tv::damp(panX, panVX, wantX, 0.6f, dt);
-        tv::damp(panY, panVY, wantY, 0.6f, dt);
-        panX = std::clamp(panX, -0.36f * h, 0.36f * h);  // never lose the car
-        panY = std::clamp(panY, -0.3f * v, 0.3f * v);
+        tv::damp(panX, panVX, wantX, 0.75f * hand, dt);
+        tv::damp(panY, panVY, wantY, 0.75f * hand, dt);
+        panX = std::clamp(panX, -0.3f * h, 0.34f * h);  // never lose the car
+        panY = std::clamp(panY, -0.3f * v, 0.25f * v);
     }
     drift += dt;
     const float ay = yaw - panX - 0.0015f * h * std::sin(drift * 1.3f);
@@ -507,38 +545,86 @@ void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3
     lastAim = c.target;
 }
 
-// The helicopter: off to one side and working slowly round from ahead of the pack to behind it,
-// well up, the horizon level.
+// The helicopter: high over the side of the track, looking some 50 degrees down at the followed car, the cars running
+// with it and the road they are about to take. It holds its bearing and drifts to another only for a better view.
 void Renderer::Impl::heliCamera(const rr::Race& race, int focus, float dt, Camera3D& c) {
-    const rr::Car& me = race.cars()[focus];
-    CarRender* cr = car(focus);
-    const Vector3 o = cr->origin(), fwd = cr->forward();
-    Vector3 lo{}, hi{};  // the box round the pack, from the followed car
-    int n = 1;
+    const rr::Track& tr = race.track();
+    const float L = tr.length(), s = race.cars()[focus].trackS;
+    const Vector3 o = car(focus)->origin();
+    // the train of cars this one is in, as track distances from it
+    std::vector<float> at;
     for (int i = 0; i < (int)race.cars().size(); ++i) {
-        if (i == focus || !car(i) || race.cars()[i].dnf) continue;
-        const Vector3 d = Vector3Subtract(car(i)->origin(), o);
-        if (Vector3Length(d) < 45.0f) lo = Vector3Min(lo, d), hi = Vector3Max(hi, d), ++n;
+        if (i == focus || !car(i) || race.cars()[i].dnf || Vector3Distance(car(i)->origin(), o) > 170.0f) continue;
+        at.push_back(std::remainder(race.cars()[i].trackS - s, L));
     }
-    const Vector3 wantOff = Vector3Scale(Vector3Add(lo, hi), 0.5f);
-    const float heading = std::atan2(fwd.x, fwd.z);
+    std::sort(at.begin(), at.end(), [](float a, float b) { return std::fabs(a) < std::fabs(b); });
+    float lo = 0, hi = 0;
+    for (float a : at)
+        if (a > lo - 65.0f && a < hi + 65.0f && std::max(hi, a) - std::min(lo, a) < 170.0f) lo = std::min(lo, a), hi = std::max(hi, a);
+    const bool alone = hi - lo < 1.0f;
+    auto road = [&](float ds) {
+        const float q = std::fmod(s + ds + 2 * L, L);
+        const rr::Vec2 p = tr.pointAt(q, 0);
+        return Vector3{p.x, tr.heightAt(q, 0), -p.y};
+    };
+    lo -= 15.0f, hi += alone ? 110.0f : 45.0f;
+    Vector3 mid{};
+    constexpr int kN = 9;
+    for (int k = 0; k < kN; ++k) mid = Vector3Add(mid, Vector3Scale(road(lo + (hi - lo) * k / (kN - 1)), 1.0f / kN));
+    float radius = 0;
+    for (int k = 0; k < kN; ++k) radius = std::max(radius, Vector3Distance(mid, road(lo + (hi - lo) * k / (kN - 1))));
+    radius = std::clamp(radius, 32.0f, alone ? 46.0f : 62.0f);
+    Vector3 wantOff = Vector3Subtract(mid, o);
+    if (const float l = Vector3Length(wantOff); l > (alone ? 0.5f : 0.75f) * radius)
+        wantOff = Vector3Scale(wantOff, (alone ? 0.5f : 0.75f) * radius / l);
+
+    constexpr float kTilt = 52.0f * DEG2RAD, kFov = 30.0f;
+    auto stand = [&](Vector3 centre, float az, float r) {
+        const float dist = 1.12f * r / std::tan(0.5f * kFov * DEG2RAD) * 0.62f;  // the group across the picture, not up it
+        return Vector3Add(centre, {dist * std::cos(kTilt) * std::sin(az), dist * std::sin(kTilt), dist * std::cos(kTilt) * std::cos(az)});
+    };
+    // the bearing with the clearest view of the next few hundred metres: along the road rather than square across it
+    auto look = [&](bool fresh) {
+        float best = -1e9f, want = heliWant;
+        for (int k = 0; k < 16; ++k) {
+            const float az = 2 * PI * k / 16;
+            float score = fresh ? 0.0f : -0.9f * std::fabs(std::remainder(az - heliAz, 2 * PI));
+            for (int j = 0; j < 8; ++j) {
+                const Vector3 p = road(35.0f * j), q = road(35.0f * j + 6.0f);
+                const Vector3 dir = Vector3Normalize(Vector3Subtract(q, p));
+                const float along = dir.x * std::sin(az) + dir.z * std::cos(az);  // 1: coming towards us
+                score += 0.35f * along * (1.6f - along) * 0.6f;
+                if (!tvCams.clearLine(stand(p, az, radius), Vector3Add(p, {0, 0.8f, 0}))) score -= 0.7f;
+            }
+            if (score > best) best = score, want = az;
+        }
+        heliWant = want;
+    };
+    if (camerasFor(race.track())) {
+        heliScan -= dt;
+        if (!init) look(true), heliScan = 1.0f;
+        else if (heliScan <= 0) look(false), heliScan = 1.0f;
+    }
     if (!init) {
-        packOff = wantOff, packVel = {}, heliHeading = heading, heliClock = 1.7f * (float)(me.position % 4);
+        packOff = wantOff, packVel = {}, heliAz = heliWant, heliAzV = 0, heliR = radius, heliRV = 0, heliClock = 0;
     } else if (focus != lastFocus) {
         packOff = Vector3Add(packOff, Vector3Subtract(lastCarPos, o));  // the same patch of road, then ease over
     }
     lastCarPos = o;
-    tv::damp(packOff.x, packVel.x, wantOff.x, 1.4f, dt);
-    tv::damp(packOff.y, packVel.y, wantOff.y, 1.4f, dt);
-    tv::damp(packOff.z, packVel.z, wantOff.z, 1.4f, dt);
+    tv::damp(packOff.x, packVel.x, wantOff.x, 2.2f, dt);
+    tv::damp(packOff.y, packVel.y, wantOff.y, 2.2f, dt);
+    tv::damp(packOff.z, packVel.z, wantOff.z, 2.2f, dt);
+    tv::damp(heliR, heliRV, radius, 3.0f, dt);
+    tv::damp(heliAz, heliAzV, heliAz + std::remainder(heliWant - heliAz, 2 * PI), 6.0f, dt);
     heliClock += dt;
-    heliHeading += std::remainder(heading - heliHeading, 2 * PI) * (1.0f - std::exp(-dt * 0.6f));
-    const float az = heliHeading + 1.45f + 0.8f * std::sin(heliClock * 0.11f);
     const Vector3 centre = Vector3Add(o, packOff);
-    c.position = Vector3Add(centre, {85.0f * std::sin(az), 45.0f + 4.0f * std::sin(heliClock * 0.17f), 85.0f * std::cos(az)});
-    c.position.y = std::max(c.position.y, scene.groundHeight(c.position.x, c.position.z) + 25.0f);
-    c.target = Vector3Add(centre, Vector3Scale(Vector3Normalize({fwd.x, 0, fwd.z}), 10.0f));
-    c.fovy = std::clamp(25.0f + Vector3Length(packOff) * 0.4f + 1.0f * (n - 1), 25.0f, 34.0f);
+    c.position = stand(centre, heliAz + 0.05f * std::sin(heliClock * 0.3f), heliR);
+    c.position.y = std::max(c.position.y, scene.groundHeight(c.position.x, c.position.z) + 40.0f);
+    // (the group a little left of the middle and up: the lower right corner is the graphics')
+    const Vector3 down = Vector3Normalize(Vector3Subtract(centre, c.position));
+    const Vector3 right = Vector3Normalize(Vector3CrossProduct(down, {0, 1, 0}));
+    c.target = Vector3Add(centre, Vector3Scale(Vector3Subtract(right, Vector3CrossProduct(right, down)), 0.14f * heliR));
+    c.fovy = kFov;
 }
 
 void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float dt) {
@@ -552,7 +638,7 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
     if (mode != p.lastMode || focus != p.lastFocus) {
         // the trackside and helicopter cameras swing across to a car close by; the rest start afresh
         const bool near = mode == p.lastMode && (mode == CAM_TV || mode == CAM_HELI) && p.car(p.lastFocus) &&
-                          Vector3Distance(p.car(p.lastFocus)->origin(), cr->origin()) < 45.0f;
+                          Vector3Distance(p.car(p.lastFocus)->origin(), cr->origin()) < (mode == CAM_HELI ? 110.0f : 45.0f);
         if (!near) p.init = false;
         p.lastMode = mode;
     }
@@ -665,6 +751,23 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
     p.init = true;
     camera = c;
 }
+
+void Renderer::sampleCamera(const rr::Race& race, int focus, CamMode mode, float dt) {
+    Impl& p = *p_;
+    std::vector<CamStats::Car> cars;
+    for (int k = 0; k < (int)race.cars().size(); ++k) {
+        const int i = k == 0 ? focus : k <= focus ? k - 1 : k;  // the followed one first
+        if (const CarRender* c = p.car(i)) cars.push_back({c->origin(), c->forward(), c->left()});
+    }
+    const char* name = mode == CAM_TV && p.tvSpot >= 0 ? tv::kindName(p.tvCams.spots[p.tvSpot].kind) : mode == CAM_HELI ? "HELI" : "ONBOARD";
+    p.stats.sample(race.time(), p.camCut, name, camera, (float)GetScreenWidth() / std::max(GetScreenHeight(), 1), cars, p.scene.occluders(),
+                   [&p](float x, float z) { return p.scene.groundHeight(x, z); }, dt);
+    p.synced = false;
+}
+
+float Renderer::angleHeld() const { return p_->tvHeld; }
+
+void Renderer::reportCamera(const std::string& track) const { p_->stats.report(track); }
 
 // What each camera gets, in the picture's own terms:
 //  - lens depth of field where the shot is a real lens (cinematic, TV): the car in focus, the
