@@ -61,6 +61,9 @@ haze, sun glare, instanced trees with LOD, baked terrain AO, tyre smoke. See `/p
 | spa (Ardennes Ring) | alpine forest, existing detail is the best yet | baseline only |
 | highmoor | moorland/alpine, dramatic elevation | baseline only |
 
+## Benchmarking
+`rr_viewer2 ... --bench 60` runs 60 s (after a 5 s warm-up) with vsync off and no frame cap and prints avg FPS, 1% low and p99 frame time. On hybrid laptops force the exe onto the discrete GPU in Windows Graphics settings first.
+
 ## Decisions
 - D1: Added as a new look (4) instead of retuning looks 0-3, so existing screenshots/README stay reproducible. Default look unchanged.
 - D2: `PostParams` gained `vignette` and `neutral` (defaults reproduce the old picture exactly).

@@ -83,6 +83,7 @@ std::string usage(const char* prog, bool viewer) {
              "  --sun-turn DEG        turn the sky and its sun about the vertical (RR2 viewer; ; and ' turn it live)\n"
              "  --stock N             the followed car (--focus) drives stock car N, 1..11 (2 is the Mercedes in its own livery), the others a mix of the rest\n"
              "  --focus N             follow car N (0 = first --car); default: whoever leads\n"
+             "  --bench SECONDS       vsync off, no frame cap: print average FPS and 1% lows after SECONDS, then exit\n"
              "  --screenshot FILE     save a screenshot at --at seconds of race time, then exit\n"
              "  --at SECONDS\n"
              "  --no-menu             skip the race setup menu\n"
@@ -200,6 +201,7 @@ bool parseArgs(int argc, char** argv, RaceConfig& cfg, bool viewer, bool& wantHe
             else if (viewer && a == "--results") cfg.resultsView = std::stoi(need(i, a)) - 1;
             else if (viewer && a == "--scrub") cfg.scrubAt = std::stof(need(i, a));
             else if (viewer && a == "--page") cfg.page = need(i, a);
+            else if (viewer && a == "--bench") cfg.bench = std::stof(need(i, a));
             else if (viewer && a == "--screenshot") cfg.screenshot = need(i, a);
             else if (viewer && a == "--at") cfg.screenshotAt = std::stof(need(i, a));
             else throw std::runtime_error("unknown option " + a);

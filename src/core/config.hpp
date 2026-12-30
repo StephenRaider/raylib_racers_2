@@ -78,6 +78,7 @@ struct RaceConfig {
     bool fullscreen = false;
     float timeScale = 1.0f;
     std::string screenshot;
+    float bench = 0;           // viewer: run this many seconds with vsync off and no frame cap, print FPS stats, exit
     float screenshotAt = -1;   // race time; the viewer exits after saving
     int camera = 0;
     int quality = 2;           // viewer graphics: 0 low, 1 medium, 2 high

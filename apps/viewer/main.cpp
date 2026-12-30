@@ -397,7 +397,7 @@ int main(int argc, char** argv) {
 
     SetTraceLogLevel(LOG_WARNING);
     unsigned flags = FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE;
-    if (!shotMode) flags |= FLAG_VSYNC_HINT;
+    if (!shotMode && cfg.bench <= 0) flags |= FLAG_VSYNC_HINT;
     SetConfigFlags(flags);
     #ifdef RR2_RENDERER
     InitWindow(cfg.width, cfg.height, "Raylib Racers 2");
@@ -405,7 +405,9 @@ int main(int argc, char** argv) {
     InitWindow(cfg.width, cfg.height, "Raylib Racers");
 #endif
     if (cfg.fullscreen) ToggleFullscreen();
-    SetTargetFPS(shotMode ? 0 : 120);
+    SetTargetFPS(shotMode || cfg.bench > 0 ? 0 : 120);
+    std::vector<double> benchFrames;  // --bench: wall time of each frame after a 5 s warm-up
+    double benchStart = -1, benchLast = 0;
     SetExitKey(KEY_NULL);  // Esc goes back to the menu
 
     // The renderer and HUD are built for one track; a new track gets new ones.
@@ -1568,6 +1570,26 @@ int main(int argc, char** argv) {
             break;
         }
         EndDrawing();
+        if (cfg.bench > 0) {
+            const double now = GetTime();
+            if (benchStart < 0 && now > 5.0) benchStart = benchLast = now;
+            else if (benchStart >= 0) {
+                benchFrames.push_back(now - benchLast);
+                benchLast = now;
+                if (now - benchStart >= cfg.bench) {
+                    std::sort(benchFrames.begin(), benchFrames.end());
+                    double sum = 0;
+                    for (double f : benchFrames) sum += f;
+                    const size_t n = benchFrames.size(), k = std::max<size_t>(1, n / 100);
+                    double worst = 0;
+                    for (size_t i = n - k; i < n; ++i) worst += benchFrames[i];
+                    std::printf("bench: %zu frames in %.1f s, avg %.1f fps (%.2f ms), 1%% low %.1f fps, p99 %.2f ms, max %.2f ms, %dx%d\n",
+                                n, sum, n / sum, 1000 * sum / n, k / worst, 1000 * benchFrames[std::min(n - 1, n * 99 / 100)],
+                                1000 * benchFrames.back(), GetScreenWidth(), GetScreenHeight());
+                    break;
+                }
+            }
+        }
         if (showRecorded) {
             rr::Car& c = race->carsForReplay()[0];
             c.state = liveCar.state;
