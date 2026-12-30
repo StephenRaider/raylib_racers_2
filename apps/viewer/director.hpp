@@ -29,13 +29,14 @@ private:
     void cut(const Story& s);
 
     int focus_ = -1;
-    CamMode shot_ = CAM_CINEMATIC;
+    CamMode shot_ = CAM_TV;
     std::string caption_;
     Story current_;
     float held_ = 0;        // s on the current story
     float shotHeld_ = 0;    // s on the current shot
     float scan_ = 0;        // s until the next look round
-    int shots_ = 0;         // shots taken, to vary the angles
+    float tvRun_ = 0;       // s on the trackside cameras since the last other angle
+    int aux_ = 0;           // helicopter and onboard shots taken, to vary them
     // what the cars were doing at the last look
     std::vector<int> collisions_, pit_;
     std::vector<bool> dnf_;

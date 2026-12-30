@@ -10,7 +10,15 @@ enum { LEADER, BATTLE, PIT, OVERTAKE, INCIDENT };
 
 constexpr float kMinHold = 5.0f;   // s on a story before cutting away (an incident can cut in)
 constexpr float kMaxHold = 14.0f;  // s before looking for something else
-constexpr float kShotLen = 6.0f;   // s per shot of a long story
+constexpr float kMinShot = 2.5f;   // s: never cut sooner than this
+constexpr float kTvLen = 8.0f;     // s on the trackside cameras before the next cut may change angle
+constexpr float kAuxLen = 4.5f;    // s on the helicopter or onboard before going back to them
+
+#ifdef RR2_RENDERER
+constexpr CamMode kOnboard = CAM_TCAM;
+#else
+constexpr CamMode kOnboard = CAM_CHASE;
+#endif
 
 }  // namespace
 
@@ -18,6 +26,9 @@ void Director::reset() {
     focus_ = -1;
     held_ = shotHeld_ = scan_ = 0;
     current_ = Story{};
+    shot_ = CAM_TV;
+    aux_ = 0;
+    tvRun_ = 0;
     collisions_.clear();
     lastTime_ = -1;
 }
@@ -109,28 +120,29 @@ void Director::cut(const Story& s) {
     focus_ = s.car;
     caption_ = s.caption;
     shotHeld_ = 0;
-    ++shots_;
-    // the angle that suits the story, varied from shot to shot
-    static const CamMode battle[] = {CAM_CINEMATIC, CAM_TV, CAM_CHASE, CAM_HELI};
-    static const CamMode calm[] = {CAM_CINEMATIC, CAM_HELI, CAM_TV, CAM_CINEMATIC, CAM_CHASE};
-    switch (s.kind) {
-        case INCIDENT: shot_ = shots_ % 2 ? CAM_TV : CAM_CINEMATIC; break;
-        case OVERTAKE: shot_ = shots_ % 2 ? CAM_CHASE : CAM_CINEMATIC; break;
-        case PIT: shot_ = shots_ % 2 ? CAM_HELI : CAM_CINEMATIC; break;
-        case BATTLE: shot_ = battle[shots_ % 4]; break;
-        default: shot_ = calm[shots_ % 5]; break;
+    // The trackside cameras carry the programme. After a while on them (on one story or several) the next cut
+    // goes to the helicopter or an onboard, and the one after comes back. An incident is shown from trackside.
+    if (shot_ != CAM_TV || tvRun_ < kTvLen || (s.kind == INCIDENT && !sameStory)) {
+        if (shot_ != CAM_TV) tvRun_ = 0;
+        shot_ = CAM_TV;
+        return;
     }
+    ++aux_;
+    // two helicopter shots to one onboard, the other way round when a pass is on
+    shot_ = (aux_ % 3 != 0) != (s.kind == OVERTAKE) ? CAM_HELI : kOnboard;
+    tvRun_ = 0;
 }
 
 void Director::update(const rr::Race& race, float dt) {
     if (race.cars().empty()) return;
     held_ += dt;
     shotHeld_ += dt;
+    if (shot_ == CAM_TV) tvRun_ += dt;
     scan_ -= dt;
     if (focus_ >= (int)race.cars().size()) focus_ = -1;
     if (scan_ > 0 && focus_ >= 0) return;
     scan_ = 0.25f;
-    std::vector<Story> all = stories(race);
+    std::vector<Story> all = stories(race);  // (always looked at: the news is kept even when we cannot cut)
     const Story* best = nullptr;
     const Story* same = nullptr;
     for (const Story& s : all) {
@@ -142,12 +154,20 @@ void Director::update(const rr::Race& race, float dt) {
         cut(*best);
         return;
     }
+    if (shotHeld_ < kMinShot) {
+        if (same) current_ = *same, caption_ = same->caption;
+        return;
+    }
     // The story we are on is over (the cars split up, the stop is done): move on after a short hold.
     if (!same) {
         if (held_ > 2.0f || best->kind == INCIDENT) cut(*best);
         return;
     }
     // Something much bigger: cut in now. Otherwise hold, then look for the next story.
+    if (shot_ == CAM_HELI && shotHeld_ < kAuxLen && best->kind != INCIDENT) {  // let the aerial shot breathe
+        current_ = *same, caption_ = same->caption;
+        return;
+    }
     if (best->score > same->score + 30.0f || (held_ > kMinHold && best->score > same->score + 10.0f)) {
         cut(*best);
         return;
@@ -162,5 +182,6 @@ void Director::update(const rr::Race& race, float dt) {
     }
     current_ = *same;
     caption_ = same->caption;
-    if (shotHeld_ > kShotLen) cut(*same);  // a new angle on the same story
+    // a new angle on the same story
+    if (shot_ == CAM_TV ? tvRun_ > kTvLen + 3.0f : shotHeld_ > kAuxLen) cut(*same);
 }
