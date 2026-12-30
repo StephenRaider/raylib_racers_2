@@ -182,6 +182,14 @@ int runSoundTest(const rr::RaceConfig& cfg, const Paths& paths) {
 
 }  // namespace
 
+#ifdef _WIN32
+// Laptops with two graphics chips: ask the NVIDIA and AMD drivers for the fast one.
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 int main(int argc, char** argv) {
     rr::RaceConfig cfg;
     bool help = false;
@@ -438,7 +446,7 @@ int main(int argc, char** argv) {
         const std::string preset = !cfg.preset.empty() ? cfg.preset : cfg.look < 0 ? renderer->defaultPreset() : "";
         if (!preset.empty()) {
             if (!renderer->setPreset(preset) && !cfg.preset.empty()) { err = "unknown --preset " + preset; return false; }
-        } else if (cfg.look > 0) renderer->setLook(cfg.look);
+        } else if (cfg.look != 0) renderer->setLook(cfg.look > 0 ? cfg.look : 4);  // broadcast unless told otherwise
         if (cfg.sunTurn != 0) renderer->adjustLighting(false, cfg.sunTurn * 3.14159265f / 180.0f, 1.0f);
 #endif
         sceneTrack = race->config().track;
