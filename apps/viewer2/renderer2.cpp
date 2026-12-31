@@ -1745,7 +1745,11 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     if (p.pre() && (weather || !p.smoke.empty() || !p.softWarm)) {
         gfx::prof::mark("spray, halos");
         if (weather) p.updateSpray(race);
+#if defined(RR_ES3)
+        p.gr.holdSoft(true);
+#endif
         p.drawWeather(race, camera);
+        p.gr.holdSoft(false);
     }
     gfx::prof::mark("post");
     p.setPost(camera, opt);

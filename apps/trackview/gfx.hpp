@@ -339,6 +339,8 @@ public:
         float alpha;
         Vector3 color;        // halos: 0..1, times the call's light; spray: x how much sky it sees, y how streaky, z how much sun reaches it
     };
+    // Phones: between holdSoft(true) and holdSoft(false) drawSoft() and drawRain() share one opening of their picture.
+    void holdSoft(bool on);
     // halos: light is theirs. Spray: light is the sky's, sunLight the sun's (or the floodlights'), drift how far the wind has blown.
     void drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos, Vector3 sunLight = {}, Vector3 drift = {});
     // Falling rain (amount 0..1): the drops' velocity and the camera's in m/s, seconds a clock. After the spray.
@@ -387,6 +389,7 @@ private:
     Target softT_;               // spray and halos, on their own: laid over the picture once the lens has blurred it
     Target ldr_;  // the finished picture before upscaling
     bool softLive_ = false;
+    bool softHeld_ = false, softOpen_ = false;
     void beginSoft();
     void endSoft(const Matrix& proj, const Matrix& view);
     Texture2D puffTex_{};
@@ -395,7 +398,7 @@ private:
     bool havePrev_ = false;
     void makeTarget(Target& t, int w, int h);
     void freeTarget(Target& t);
-    void runPass(Target& dst, Shader& s, unsigned tex, const std::vector<std::pair<const char*, unsigned>>& samplers = {});
+    void runPass(Target& dst, Shader& s, unsigned tex, const std::vector<std::pair<const char*, unsigned>>& samplers = {}, unsigned over = 0);  // over: a picture with alpha to lay over the result
     int cascade_ = 0;
     Matrix lightVP_[kCascades] = {}, viewProj_{};
     Shader pbr_{}, pbrCut_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{}, upscale_{}, tvCam_{};

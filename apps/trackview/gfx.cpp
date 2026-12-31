@@ -3154,7 +3154,7 @@ static void forget() {
 
 // One full-screen pass: `src` through `shader` into `dst`. (Render targets are stored bottom-up, hence
 // the flipped source rectangle; every target here has the orientation of the scene's.)
-void Renderer::runPass(Target& dst, Shader& shader, unsigned srcTex, const std::vector<std::pair<const char*, unsigned>>& samplers) {
+void Renderer::runPass(Target& dst, Shader& shader, unsigned srcTex, const std::vector<std::pair<const char*, unsigned>>& samplers, unsigned over) {
     RenderTexture2D rt{};
     rt.id = dst.fbo;
     rt.texture = Texture2D{dst.tex, dst.w, dst.h, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
@@ -3169,6 +3169,11 @@ void Renderer::runPass(Target& dst, Shader& shader, unsigned srcTex, const std::
     covers(true);
     EndShaderMode();  // (which draws it)
     covers(false);
+    if (over) {
+        rlSetBlendMode(RL_BLEND_ALPHA_PREMULTIPLY);
+        DrawTexturePro(Texture2D{over, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}, {0, 0, 1, -1}, {0, 0, (float)dst.w, (float)dst.h}, {0, 0}, 0, WHITE);
+        rlSetBlendMode(RL_BLEND_ALPHA);  // (which draws it)
+    }
     EndTextureMode();
 }
 
@@ -3200,6 +3205,9 @@ void Renderer::present(int x, int y, int width, int height) {
         runPass(dst, aoApply_, cur, {{"depthTex", depth_}, {"aoTex", bloomDown_[0].tex}});
         cur = dst.tex;
     }
+    const float lensCoc = P.focusDist > 0 ? P.maxCoc : 0.0f;
+    const float maxCoc = std::max(lensCoc, P.hazeCoc);
+    const bool lens = maxCoc * pxScale >= 0.5f;
     if (P.shutter > 0 && !P.cut && havePrev_) {
         Target& dst = nextTarget();
         depthTexture(mblur_);
@@ -3214,12 +3222,17 @@ void Renderer::present(int x, int y, int width, int height) {
             SetShaderValueV(mblur_, uloc(mblur_, "moverBlur"), P.moverBlur, SHADER_UNIFORM_VEC4, P.movers);
         }
         set1(mblur_, "keepDepth", P.keepDepth);
+#if defined(RR_ES3)
+        // (the spray, see below, goes on in the same pass if this is the last blur: a pass of its own costs a phone more)
+        const bool last = softLive_ && !lens;
+        runPass(dst, mblur_, cur, {{"depthTex", depth_}}, last ? softT_.tex : 0);
+        if (last) softLive_ = false;
+#else
         runPass(dst, mblur_, cur, {{"depthTex", depth_}});
+#endif
         cur = dst.tex;
     }
-    const float lensCoc = P.focusDist > 0 ? P.maxCoc : 0.0f;
-    const float maxCoc = std::max(lensCoc, P.hazeCoc);
-    if (maxCoc * pxScale >= 0.5f) {
+    if (lens) {
         Target& dst = nextTarget();
         depthTexture(dof_);
         set2(dof_, "texel", 1.0f / w_, 1.0f / h_);
@@ -3510,8 +3523,11 @@ void Renderer::beginSoft() {
 #endif
     if (!softT_.fbo) makeTarget(softT_, std::max(w_ / part, 2), std::max(h_ / part, 2));
     rlDrawRenderBatchActive();
-    rlEnableFramebuffer(softT_.fbo);
-    rlViewport(0, 0, softT_.w, softT_.h);
+    if (!softOpen_) {
+        rlEnableFramebuffer(softT_.fbo);
+        rlViewport(0, 0, softT_.w, softT_.h);
+    }
+    softOpen_ = softHeld_;
     if (!softLive_) {
         rlClearColor(0, 0, 0, 0);
         rlClearScreenBuffers();
@@ -3524,13 +3540,18 @@ void Renderer::beginSoft() {
     rlDisableDepthMask();
 }
 
+void Renderer::holdSoft(bool on) {
+    softHeld_ = on;
+    if (!on && softOpen_) softOpen_ = false, rlDisableFramebuffer();
+}
+
 void Renderer::endSoft(const Matrix& proj, const Matrix& view) {
     rlSetTexture(0);
     EndShaderMode();
     rlSetBlendMode(RL_BLEND_ALPHA);
     rlEnableDepthMask();
     rlEnableBackfaceCulling();
-    rlDisableFramebuffer();
+    if (!softOpen_) rlDisableFramebuffer();
     rlSetMatrixProjection(proj);
     rlSetMatrixModelview(view);
 }
@@ -3627,14 +3648,7 @@ void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float scre
         rlEnd();
         rlDrawRenderBatchActive();
     }
-    rlSetTexture(0);
-    EndShaderMode();
-    rlSetBlendMode(RL_BLEND_ALPHA);
-    rlEnableDepthMask();
-    rlEnableBackfaceCulling();
-    rlDisableFramebuffer();
-    rlSetMatrixProjection(savedProj);
-    rlSetMatrixModelview(savedView);
+    endSoft(savedProj, savedView);
 }
 
 // ---------------------------------------------------------------- meshes
