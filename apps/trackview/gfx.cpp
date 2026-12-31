@@ -2086,6 +2086,17 @@ void unloadTextureSet(TextureSet& t) {
 
 // ---------------------------------------------------------------- renderer
 
+// raylib blends whatever it draws. On phones that is off where nothing is see-through: the chip can then drop what lies
+// behind, and need not read the picture back. (Not while raylib's batch still holds something of its own.)
+static void covers(bool on) {
+#if defined(RR_ES3)
+    if (on) rlDisableColorBlend();
+    else rlEnableColorBlend();
+#else
+    (void)on;
+#endif
+}
+
 void Renderer::lookUp(Shader& s, Locs& l) {
     auto U = [&](const char* n) { return GetShaderLocation(s, n); };
     l.mvp = U("mvp"); l.model = U("matModel"); l.normalMat = U("matNormal"); l.viewPos = U("viewPos");
@@ -2675,6 +2686,7 @@ void Renderer::openShadowMap(int map, Vector3 focus, float radius, bool clear) {
     rlViewport(0, 0, shadowRes_[map], shadowRes_[map]);
     if (clear) rlClearScreenBuffers();
     rlEnableDepthTest();
+    covers(true);
 }
 
 namespace {
@@ -2747,6 +2759,7 @@ void Planes::from(const Matrix& m) {
 }
 
 void Renderer::endShadows() {
+    covers(false);
     rlDisableScissorTest();
     rlDisableShader();
     rlDisableFramebuffer();
@@ -2913,6 +2926,7 @@ void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix
         rlSetBlendMode(RL_BLEND_ALPHA);
         rlDisableDepthMask();
     }
+    if (!mat.decal && mat.alphaCut <= 0) covers(true);
     if (mat.alphaCut > 0 && msFbo_) gl::enable(gl::SAMPLE_ALPHA_TO_COVERAGE);
 
     auto bind = [&](int slot, unsigned id) {
@@ -2935,7 +2949,8 @@ void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix
 void Renderer::unbindMaterial(const Material& mat) {
     if (mat.doubleSided) rlEnableBackfaceCulling();
     if (mat.alphaCut > 0 && msFbo_) gl::disable(gl::SAMPLE_ALPHA_TO_COVERAGE);
-    if (mat.decal) rlEnableDepthMask();  // (blending stays on, as raylib's 2D drawing expects)
+    if (mat.decal) rlEnableDepthMask();
+    if (!mat.decal && mat.alphaCut <= 0) covers(false);  // (blending is on in between, as raylib's 2D drawing expects)
     rlDisableTexture();                  // slot 0, which raylib and the texture loaders use
     rlDisableShader();
 }
@@ -3031,10 +3046,12 @@ void Renderer::drawSky() {
     rlSetUniform(uloc(sky_, "skyTex"), &slot, RL_SHADER_UNIFORM_INT, 1);
     rlDisableBackfaceCulling();
     rlDisableDepthMask();
+    covers(true);
     rlEnableVertexArray(cube_.vaoId);
     if (cube_.indices) rlDrawVertexArrayElements(0, cube_.triangleCount * 3, 0);
     else rlDrawVertexArray(0, cube_.vertexCount);
     rlDisableVertexArray();
+    covers(false);
     rlEnableDepthMask();
     rlEnableBackfaceCulling();
     rlDisableTexture();
@@ -3077,7 +3094,9 @@ void Renderer::runPass(Target& dst, Shader& shader, unsigned srcTex, const std::
     for (const auto& sm : samplers)
         SetShaderValueTexture(shader, uloc(shader, sm.first), Texture2D{sm.second, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
     DrawTexturePro(src, {0, 0, 1, -1}, {0, 0, (float)dst.w, (float)dst.h}, {0, 0}, 0, WHITE);
-    EndShaderMode();
+    covers(true);
+    EndShaderMode();  // (which draws it)
+    covers(false);
     EndTextureMode();
 }
 
@@ -3240,18 +3259,24 @@ void Renderer::present(int x, int y, int width, int height) {
     // render targets are stored bottom-up
     if (!tv) {
         DrawTexturePro(t, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
+        covers(true);
         EndShaderMode();
+        covers(false);
         return;
     }
     DrawTexturePro(t, {0, 0, (float)w_, (float)-h_}, {0, 0, (float)w_, (float)h_}, {0, 0}, 0, WHITE);
+    covers(true);
     EndShaderMode();
+    covers(false);
     EndTextureMode();
     if (up) {
         set2(upscale_, "texel", 1.0f / w_, 1.0f / h_);
         set1(upscale_, "sharp", P.upscale);
         BeginShaderMode(upscale_);
         DrawTexturePro(Texture2D{ldr_.tex, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8}, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
+        covers(true);
         EndShaderMode();
+        covers(false);
         return;
     }
     const float line = 1.0f / std::min(640.0f, (float)h_);
@@ -3261,7 +3286,9 @@ void Renderer::present(int x, int y, int width, int height) {
     BeginShaderMode(tvCam_);
     DrawTexturePro(Texture2D{tv->tex, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}, {0, 0, (float)w_, (float)-h_},
                    {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
+    covers(true);
     EndShaderMode();
+    covers(false);
 }
 
 // The drops are not kept: each has its place in a box of air that repeats for ever, and falls through it. Three boxes, near
