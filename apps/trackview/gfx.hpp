@@ -2,13 +2,28 @@
 // RR2's PBR renderer core: HDR render target, image-based lighting from an HDRI sky,
 // a shadow-casting sun, metallic-roughness materials and ACES tone mapping.
 // Nothing here knows about tracks or cars.
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "raylib.h"
+#include "raymath.h"
 
 namespace gfx {
+
+// Frame profiler for `--bench`: CPU and GPU time, draw calls, material changes, triangles, shaded fragments and
+// bytes uploaded per named section of the frame. mark() ends the running section and starts the next; off (and free) unless enabled.
+namespace prof {
+void enable();
+void frame();                 // at the top of each frame
+void mark(const char* name);  // name must be a string literal
+void reset();                 // forget what was measured so far (after a warm-up)
+void report();                // prints the averages and each section's worst frame
+void draw(long long triangles);  // called for every draw, material change and buffer upload
+void bind();
+void upload(long long bytes);
+}  // namespace prof
 
 // One PBR texture set (assets/materials/<name>/albedo.jpg, normal.jpg, orm.jpg).
 struct TextureSet {
@@ -16,6 +31,7 @@ struct TextureSet {
     bool ok() const { return albedo.id != 0; }
 };
 bool loadTextureSet(const std::string& dir, TextureSet* out, std::string* err);
+bool loadTextureSets(const std::vector<std::pair<std::string, TextureSet*>>& sets, std::string* err);  // (their pictures are unpacked side by side)
 // A set from one albedo texture (with alpha), with a flat normal map and constant roughness.
 TextureSet flatTextureSet(Texture2D albedo, float roughness, float metalness = 0.0f);
 void unloadTextureSet(TextureSet& t);
@@ -33,7 +49,12 @@ struct Material {
     float normalStrength = 1.0f;
     float clearcoat = 0.0f;       // a glossy varnish layer on top (car paint)
     float clearcoatRoughness = 0.05f;
-    bool macroVariation = false;  // break up texture tiling over large areas (terrain)
+    // The ground has its own shading (see groundLand, groundTarmac, groundPaint in gfx.cpp and buildRoad, buildTerrain):
+    // 1 land, 2 the track's tarmac, 3 other tarmac, 4 painted lines. Its colours are layerMean (linear);
+    // layerTint is then 1 / the texture's mean, so that the texture only gives the grain.
+    int ground = 0;
+    Vector3 layerMean[3] = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
+    Vector3 landParams = {0, 0, 0.6f};  // land: drier by this much, how much farmland, how long the grass (0..1)
     bool doubleSided = false;
     // A decal (skid marks, rubber, dust): lit like the rest, but alpha blended over what is behind it, with
     // the vertex colour's alpha times the albedo texture's alpha as its opacity, and no depth writes.
@@ -44,12 +65,72 @@ struct Material {
     bool detile = false;          // hide the texture's repetition (large flat surfaces: tarmac)
     float grime = 0.0f;           // 0..1: rubber marks, dust and grit on the surface (kerbs)
     bool vertexTint = false;      // one-layer materials: the vertex colour's rgb multiplies the albedo
-    // Far-off ground: a baked colour map (sRGB, over world x/z) replaces the texture layers
-    // between colorMapRange.x and .y metres from the camera (terrain).
+    // Far-off land: a baked map (over world x/z) of what the vertices say (g bare earth, b gravel as a plain
+    // amount) replaces them between colorMapRange.x and .y metres from the camera.
     unsigned colorMap = 0;
     Vector4 colorMapRect = {0, 0, 1, 1};  // x0, z0 of the map, then 1 / width, 1 / depth (m)
-    Vector2 colorMapRange = {110, 200};
+    Vector2 colorMapRange = {190, 280};
+    // Light of its own when the lamps are on (weather programs only): this many times its albedo; with rectangles of
+    // the albedo texture (x0, y0, x1, y1 in uv) that glow differently: a big screen, lit windows.
+    float glow = 0.0f;
+    Vector4 glowRect[3] = {};
+    Vector3 glowGain = {0, 0, 0};
 };
+
+// The six planes of a clip space (xyz points in): for culling boxes given by centre and half size.
+struct Planes {
+    Vector4 p[6] = {};
+    void from(const Matrix& clip);
+    bool touches(Vector3 c, Vector3 h) const {
+        for (const Vector4& q : p)
+            if (q.x * c.x + q.y * c.y + q.z * c.z + q.w < -(fabsf(q.x) * h.x + fabsf(q.y) * h.y + fabsf(q.z) * h.z)) return false;
+        return true;
+    }
+    // the box or its shadow, `along` being how far that reaches
+    bool touchesSwept(Vector3 c, Vector3 h, Vector3 along) const {
+        for (const Vector4& q : p) {
+            const float d = q.x * c.x + q.y * c.y + q.z * c.z + q.w, m = q.x * along.x + q.y * along.y + q.z * along.z;
+            if (d + (m > 0 ? m : 0) < -(fabsf(q.x) * h.x + fabsf(q.y) * h.y + fabsf(q.z) * h.z)) return false;
+        }
+        return true;
+    }
+};
+
+// Scenery that never moves, of one material: any number of meshes in one set of buffers, cut into clusters of a few
+// hundred triangles that lie close together. A frame draws the clusters that matter with a single multi-draw call.
+struct StaticMesh {
+    struct Cluster { Vector3 c, h; int first, count, base; };                  // indices from `first`; base: vertex offset
+    struct Group { Vector3 c, h; int first, count; };                          // one of the meshes it was made of: its clusters
+    std::vector<Cluster> clusters;
+    std::vector<Group> groups;
+    unsigned vao = 0, vbo[2] = {0, 0}, ebo = 0;
+    // Takes the meshes (with their CPU copies) over and unloads them, leaving empty ones in the list. keepOrder: the triangles stay in the order they
+    // were built in (blended materials, which overlap). few: triangles a cluster may have whatever its size.
+    void build(std::vector<Mesh>& meshes, bool keepOrder, int few = 96);
+    void unload();
+};
+struct Ranges {  // what to draw of a StaticMesh; neighbours merge
+    std::vector<int> count, base;
+    std::vector<const void*> offset;
+    int end = -1;
+    long long indices = 0;
+    void clear() { count.clear(), base.clear(), offset.clear(), end = -1, indices = 0; }
+    bool empty() const { return count.empty(); }
+    void add(const StaticMesh::Cluster& c) {
+        if (c.first == end && base.back() == c.base) count.back() += c.count;
+        else count.push_back(c.count), base.push_back(c.base), offset.push_back((const void*)((size_t)c.first * 2));
+        end = c.first + c.count;
+        indices += c.count;
+    }
+    void append(const Ranges& o) {
+        count.insert(count.end(), o.count.begin(), o.count.end());
+        base.insert(base.end(), o.base.begin(), o.base.end());
+        offset.insert(offset.end(), o.offset.begin(), o.offset.end());
+        end = -1, indices += o.indices;
+    }
+};
+// Replaces a dynamic buffer's contents without waiting for the GPU to be done with the old ones.
+void streamBuffer(unsigned vbo, const void* data, int bytes, int capacity);
 
 struct Sun {
     Vector3 dir = {0.4f, 0.75f, -0.55f};  // towards the sun
@@ -61,6 +142,7 @@ public:
     // msaa: samples per pixel for the scene (1 = off); 4 smooths edges, leaves and fences.
     bool init(int width, int height, std::string* err, int msaa = 4);
     void shutdown();
+    static int checkShaders();  // compiles every program, those for rain and floodlights too; how many failed (tests/shaders)
     void resize(int width, int height);
 
     // assets/sky/<name>.png + _spec.png + .json
@@ -71,6 +153,7 @@ public:
     float sunIntensity = 1.0f;
     float fogDensity = 0.00022f;
     float haze = 0.0f;          // 0..1: the "sunny haze" look: low warm sun, thicker warm fog, a halo round the sun
+    Vector3 shadeColour = {0.86f, 0.94f, 1.1f};  // the tint of that shade
     float shadowDeepen = 0.5f;  // 0..1: how much darker (and cooler) the sky light is inside a shadow, in a sunny sky
     // Contact shadows under cars: up to kBlobs footprints (centre x, z, yaw, ground height),
     // darkening the ground under and around each car and the car's own underside. Set each frame.
@@ -78,6 +161,42 @@ public:
     struct Blob { float x, z, yaw, y; };
     std::vector<Blob> blobs;
     Sun sun() const;            // after skyYaw and sunIntensity
+
+    // Overrides for the presets (assets/presets); all off for the plain looks.
+    struct SkyOverride {
+        bool sun = false;                 // use the values below instead of the sky's own sun
+        Vector3 irradiance = {0, 0, 0};   // facing it
+        float elevation = 0;              // rad; < 0: the sky's own
+        float azimuth = 0;                // rad, clockwise from the middle of the sky picture; used when hasAzimuth
+        bool hasAzimuth = false;
+        bool disc = true;                 // draw the sun's disc and glow in the sky
+        bool fog = false;                 // use fogColor instead of the sky's horizon
+        Vector3 fogColor = {0, 0, 0};
+        float mist = 0;                   // 0..1: the sky itself fades into the fog towards the horizon (rain)
+    } over;
+
+    // Wet ground and floodlights. While `on`, the scene is drawn with a second pair of programs that have these
+    // terms in them (compiled when first needed); while off, the plain programs run and none of this costs anything.
+    static constexpr int kLights = 24;
+    struct Weather {
+        bool on = false;
+        float wetness = 0;      // 0..1
+        float dryLine = 0;      // 0..1: how far the racing line has dried
+        float puddles = 0;      // 0..1
+        float rain = 0;         // 0..1: rings on standing water
+        float time = 0;         // s
+        // The ground from above, one RGBA texture over world x/z: r floodlight (1 on the road, falling off beyond the
+        // barriers), g racing line, b where water collects, a the road's height (see TrackScene::groundMap).
+        unsigned groundMap = 0;
+        Vector4 mapRect = {0, 0, 1, 1};
+        Vector2 mapY = {0, 1};
+        float floodKey = 0;     // 0..1: how much of the directional light is the floodlights' (1 at night)
+        Vector3 floodFill = {0, 0, 0};  // irradiance of the light coming from all the other masts
+        // Bright things mirrored by wet road and lacquer: the lamp heads and rear lights near the view.
+        struct Light { Vector3 p; Vector3 c; };
+        std::vector<Light> lights;
+        Vector3 blobTint[8] = {};  // the cars' colours, for their reflection in the road
+    } weather;
 
     // A frame: shadow passes, then the colour pass into the HDR target, then present().
     // Shadow casters are drawn between beginShadows/endShadows with drawShadow(), once per
@@ -87,17 +206,37 @@ public:
     static constexpr int kCascades = 3;
     static constexpr int kCarCascade = 2;
     void beginShadows(Vector3 focus, float radius, int cascade = 0);
+    // The frame's camera, before its shadow passes: casters whose shadow cannot fall into the view are then left out of
+    // cascades 0 and 2. lowest: the lowest ground that cascade 0 reaches (how far down shadows fall).
+    void lookFrom(const Camera3D& cam, float lowest);
+    bool willSee(const BoundingBox& b) const { return camPlanes_.touches(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }  // after lookFrom()
+    // How many metres one pixel is across at this spot.
+    float pixelSize(Vector3 at) const { return 2 * Vector3Distance(at, cam_.position) * tanf(cam_.fovy * DEG2RAD * 0.5f) / h_; }
+    // Cascade 1 holds static things only, so it is kept and drawn again only when the view's focus has moved some way,
+    // and then into a second map over several frames, which takes over when it is complete. `content` names what is
+    // drawn (a change redraws it). False: nothing to do this frame; else draw slice *slice of *slices, then endShadows().
+    bool beginFarShadows(Vector3 focus, float radius, int content, int* slice, int* slices);
     void drawShadow(const Mesh& mesh, Matrix model, unsigned alphaTex = 0, float alphaCut = 0.5f, float uvScale = 1.0f);
     // Instanced: `count` model matrices (column major, 64 bytes each) in the vertex buffer
     // `instances`; each matrix's bottom row (m3, m7, m11) carries a colour tint.
     void drawShadowInstanced(const Mesh& mesh, unsigned instances, int count, unsigned alphaTex, float alphaCut);
+    void drawShadow(const StaticMesh& mesh, const Ranges& what, Matrix model, unsigned alphaTex = 0, float alphaCut = 0.5f, float uvScale = 1.0f);
     int cascade() const { return cascade_; }
     // Whether a world box is in the camera's view (after beginScene) or in the sun's (after beginShadows).
-    bool inView(const BoundingBox& b) const { return boxInClip(b, viewProj_); }
-    bool inShadowView(const BoundingBox& b) const { return boxInClip(b, lightVP_[cascade_]); }
+    bool inView(const BoundingBox& b) const { return viewPlanes_.touches(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }
+    bool inView(Vector3 c, Vector3 h) const { return viewPlanes_.touches(c, h); }
+    bool inShadowView(const BoundingBox& b) const { return inShadowView(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }
+    bool inShadowView(Vector3 c, Vector3 h) const {
+        if (!lightPlanes_.touches(c, h)) return false;
+        if (!sweep_ || cascade_ == 1) return true;
+        // (grown a little: the filter's width, and casters that are pushed down or away from the light)
+        const float reach = fminf(5.5f * sweepRadius_, (c.y + h.y - lowest_) / fmaxf(sweepSun_.y, 0.02f)) + 2.0f;
+        return camPlanes_.touchesSwept(c, {h.x + 0.6f, h.y + 0.6f, h.z + 0.6f}, Vector3Scale(sweepSun_, -reach));
+    }
     void endShadows();
     void beginScene(const Camera3D& cam);
     void draw(const Mesh& mesh, const Material& mat, Matrix model);
+    void draw(const StaticMesh& mesh, const Ranges& what, const Material& mat);
     void drawInstanced(const Mesh& mesh, const Material& mat, unsigned instances, int count);
     Vector3 cameraPosition() const { return cam_.position; }
     Vector3 cameraTarget() const { return cam_.target; }
@@ -126,9 +265,17 @@ public:
         float aoRadius = 0.7f;  // m
         float glare = 0;        // 0..1: sun glare, a warm veil when looking towards the sun, and lens ghosts
         float grade = 0;        // 0..1: filmic colour grade (a little contrast, cool shade, warm light)
+        float vignette = 0.35f; // edge darkening strength
+        float neutral = 0;      // 0..1: broadcast grade: no extra contrast or colour split, natural saturation
+        float tv = 0;           // 0..1: the contrast, colour and slightly warm light of a TV broadcast
         // bloom
         float bloom = 0;        // strength; 0 = off
         float bloomThreshold = 1.0f;
+        // rain streaks between the lens and the scene
+        float rain = 0;         // 0..1; 0 = off
+        float rainSlant = 0;    // sideways drift per unit of fall
+        float rainTime = 0;     // s
+        Vector3 rainLight = {0, 0, 0};
     } post;
 
     // Tone map to the current framebuffer (the screen, or a texture for screenshots), after the post effects.
@@ -137,6 +284,18 @@ public:
     // Soft camera-facing puffs of smoke, drawn into the scene after the sky (depth tested, not written).
     struct Puff { Vector3 p; float size; float alpha; float rot; };
     void drawPuffs(const std::vector<Puff>& puffs);
+
+    // Spray and light halos: soft-edged billboards drawn into the resolved picture (one sample a pixel) after
+    // endScene(), fading where they meet the scene. `screens` caps the total area drawn, in screenfuls: the
+    // billboards that cover the most are dropped first, and any that nears the lens thins out.
+    struct Soft {
+        Vector3 p;
+        Vector3 axis;         // world direction it is drawn out along
+        float size, stretch;  // m across; how much longer than wide
+        float alpha, rot;
+        Vector3 color;        // 0..1, times the call's light
+    };
+    void drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos);
     Vector3 ambientColor() const;  // what a white, matt thing looks like in the shade: the sky's horizon light
 
     int width() const { return w_; }
@@ -145,8 +304,20 @@ public:
 private:
     int w_ = 0, h_ = 0;
     unsigned fbo_ = 0, color_ = 0, depth_ = 0;
-    unsigned shadowFbo_[kCascades] = {}, shadowTex_[kCascades] = {};
-    int shadowRes_[kCascades] = {4096, 2048, 2048};
+    static constexpr int kMaps = kCascades + 1;    // the last: cascade 1's next version, while it is being drawn
+    unsigned shadowFbo_[kMaps] = {}, shadowTex_[kMaps] = {};
+    int shadowRes_[kMaps] = {4096, 2048, 2048, 2048};
+    struct FarMap { bool valid = false; float x = 0, y = 0; Vector3 sun{}; int content = 0; Matrix vp{}; } far_, farNext_;
+    int farSlice_ = -1;            // the next slice of farNext_ to draw; -1: not at it
+    static constexpr int kFarSlices = 6;
+    Matrix camVP_{};               // what lookFrom() was given
+    void keepToView(int cascade);
+    Matrix passVP_{};              // the shadow pass being drawn
+    Planes viewPlanes_, camPlanes_, lightPlanes_;
+    bool sweep_ = false;           // lookFrom() was called for this frame
+    float sweepRadius_ = 0, lowest_ = 0;
+    Vector3 sweepSun_{};
+    void openShadowMap(int map, Vector3 focus, float radius, bool clear);
     bool carCascadeLive_ = false;  // cascade 2 was drawn for this frame
     int msaa_ = 4;
     unsigned msFbo_ = 0, msColor_ = 0, msDepth_ = 0;  // multisampled scene target, resolved into fbo_ (colour and depth)
@@ -155,8 +326,10 @@ private:
     static constexpr int kBloomLevels = 6;
     Target ppA_, ppB_, bloomDown_[kBloomLevels], bloomUp_[kBloomLevels];
     int bloomLevels_ = 0;
-    Shader dof_{}, mblur_{}, bloomDownS_{}, bloomUpS_{}, puff_{}, ssao_{}, aoApply_{};
+    Shader dof_{}, mblur_{}, bloomDownS_{}, bloomUpS_{}, puff_{}, ssao_{}, aoApply_{}, soft_{}, tonemapRain_{};
+    unsigned softFbo_ = 0;       // the resolved colour without its depth, which the soft billboards read
     Texture2D puffTex_{};
+    Texture2D noiseTex_{};  // tiling noise for the ground
     Matrix prevViewProj_{};
     bool havePrev_ = false;
     void makeTarget(Target& t, int w, int h);
@@ -164,8 +337,7 @@ private:
     void runPass(Target& dst, Shader& s, unsigned tex, const std::vector<std::pair<const char*, unsigned>>& samplers = {});
     int cascade_ = 0;
     Matrix lightVP_[kCascades] = {}, viewProj_{};
-    static bool boxInClip(const BoundingBox& b, const Matrix& m);
-    Shader pbr_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{};
+    Shader pbr_{}, pbrCut_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{};
     Texture2D skyTex_{}, specTex_{};
     Vector3 sh_[9]{};
     Sun skySun_{};
@@ -176,13 +348,23 @@ private:
     Matrix view_{}, proj_{};
     struct Locs {
         int mvp, model, normalMat, viewPos, lightVP, sunDir, sunColor, sh, skyYaw, fog, exposure, specMax;
-        int layerScale, tint, layerTint, depthBias, alphaCut, translucency, vertexTint, roughMul, metalMul, normalStrength, clearcoat, ccRough, macro, layers, decal, shadowDeepen;
+        int layerScale, tint, layerTint, depthBias, alphaCut, translucency, vertexTint, roughMul, metalMul, normalStrength, clearcoat, ccRough, ground, layerMean, landParams, layers, decal, shadowDeepen;
         int tex[9], shadow[kCascades], spec, skyMap, blob, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap;
         int carShadow;
-    } L_{}, Li_{};  // plain and instanced
+        int trackMap, trackMapRect, trackMapY, wet, weatherTime, floodFill, glow, glowRect, glowGain, shadeColour, lightPos, lightCol, lightCount, blobTint;
+    } L_[3]{}, Lw_[3]{};  // by Prog, then the same with weather
+    // The scene's programs. Only cut-outs may discard: without that the depth test can run (and write) before the shader.
+    enum Prog { kSolid, kInstanced, kCut };
+    Shader pbrW_{}, pbrCutW_{}, pbrInstW_{};
+    bool weatherOn_ = false;       // this frame's programs
     void lookUp(Shader& s, Locs& l);
-    int bindMaterial(const Material& mat, const Locs& l, Matrix model, Matrix mvp);
-    void unbindMaterial(int slots, const Material& mat);
+    // What each of the two scene programs was last given, so that a draw only sends what changed.
+    struct ProgState { bool frame = false, haveMat = false; int blobs = -1; Material mat; } st_[3];
+    unsigned bound_[16] = {};   // textures on the scene's slots since beginScene (slot 0 is always rebound)
+    void frameUniforms(const Locs& l);
+    struct DepthLocs { int mvp = -1, alphaCut = -1, uvScale = -1; } dl_, dlCut_, dlInst_;
+    void bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix mvp);
+    void unbindMaterial(const Material& mat);
     void createTargets();
     void freeTargets();
 };

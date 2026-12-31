@@ -180,7 +180,21 @@ int runSoundTest(const rr::RaceConfig& cfg, const Paths& paths) {
     return 0;
 }
 
+// What is on the screen. (raylib's own takes a larger picture where Windows scales the desktop, partly black.)
+Image screenPicture() {
+    const int w = GetScreenWidth(), h = GetScreenHeight();
+    return {rlReadScreenPixels(w, h), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+}
+
 }  // namespace
+
+#ifdef _WIN32
+// Laptops with two graphics chips: ask the NVIDIA and AMD drivers for the fast one.
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
 
 int main(int argc, char** argv) {
     rr::RaceConfig cfg;
@@ -341,7 +355,8 @@ int main(int argc, char** argv) {
 
     if (!cfg.soundTest.empty()) return runSoundTest(cfg, paths);
 
-    const bool shotMode = !cfg.screenshot.empty();
+    // (--bench with --at and --screenshot: the picture is the bench's last frame)
+    const bool shotMode = !cfg.screenshot.empty() && !(cfg.bench > 0 && cfg.screenshotAt > 0);
     // a screenshot without --at shows the menu
     bool inMenu = !cfg.noMenu && (!shotMode || cfg.screenshotAt < 0);
 
@@ -397,7 +412,7 @@ int main(int argc, char** argv) {
 
     SetTraceLogLevel(LOG_WARNING);
     unsigned flags = FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE;
-    if (!shotMode) flags |= FLAG_VSYNC_HINT;
+    if (!shotMode && cfg.bench <= 0) flags |= FLAG_VSYNC_HINT;
     SetConfigFlags(flags);
     #ifdef RR2_RENDERER
     InitWindow(cfg.width, cfg.height, "Raylib Racers 2");
@@ -405,7 +420,12 @@ int main(int argc, char** argv) {
     InitWindow(cfg.width, cfg.height, "Raylib Racers");
 #endif
     if (cfg.fullscreen) ToggleFullscreen();
-    SetTargetFPS(shotMode ? 0 : 120);
+    SetTargetFPS(shotMode || cfg.bench > 0 ? 0 : 120);
+    std::vector<double> benchFrames;  // --bench: wall time of each frame after the first 5 s of the race
+    double benchStart = -1, benchLast = 0;
+    // with --at T as well: from race time T, fixed steps of 1/60 s, for that many seconds of racing, so that two
+    // builds draw the very same frames and their counts can be compared
+    const bool benchFixed = !shotMode && cfg.bench > 0 && cfg.screenshotAt > 0;
     SetExitKey(KEY_NULL);  // Esc goes back to the menu
 
     // The renderer and HUD are built for one track; a new track gets new ones.
@@ -428,7 +448,11 @@ int main(int argc, char** argv) {
         if (!renderer->init(race->track(), (unsigned)cfg.seed, paths.assets, &err)) return false;
         hud->init(race->track(), paths.assets);
 #ifdef RR2_RENDERER
-        if (cfg.look) renderer->setLook(cfg.look);
+        // --preset, or else --look, or else what assets/presets/tracks.json names for this track
+        const std::string preset = !cfg.preset.empty() ? cfg.preset : cfg.look < 0 ? renderer->defaultPreset() : "";
+        if (!preset.empty()) {
+            if (!renderer->setPreset(preset) && !cfg.preset.empty()) { err = "unknown --preset " + preset; return false; }
+        } else if (cfg.look != 0) renderer->setLook(cfg.look > 0 ? cfg.look : 4);  // broadcast unless told otherwise
         if (cfg.sunTurn != 0) renderer->adjustLighting(false, cfg.sunTurn * 3.14159265f / 180.0f, 1.0f);
 #endif
         sceneTrack = race->config().track;
@@ -461,11 +485,36 @@ int main(int argc, char** argv) {
     int shotFrames = 0;
     std::vector<MenuHit> menuHits;
 
-    if (shotMode && !inMenu && !cfg.test)
+    if ((shotMode || benchFixed) && !inMenu && !cfg.test)
         for (int n = 0; !race->cooledDown() && race->time() < cfg.screenshotAt; ++n) {
             race->step();
             if (renderer && n % 4 == 3) renderer->stepEffects(*race, 0.0f);  // lay the rubber and skid marks down
         }
+#ifdef RR2_RENDERER
+    // RR_CAM_STATS=<seconds>: figures on the cameras instead of a picture (cam_stats.hpp)
+    if (const char* secs = std::getenv("RR_CAM_STATS"); secs && shotMode && !inMenu && !cfg.test) {
+        const double t0 = race->time(), end = std::atof(secs);
+        const float dt = 1.0f / 60;
+        for (int n = 0; n * dt < end && !race->cooledDown(); ++n) {
+            while (race->time() < t0 + n * dt && !race->cooledDown()) race->step();
+            int focus = cfg.focus >= 0 && cfg.focus < (int)race->cars().size() ? cfg.focus : race->order()[0];
+            CamMode shot = st.camera;
+            if (shot == CAM_DIRECTOR) {
+                director.angleHeld(renderer->angleHeld());
+                director.update(*race, dt);
+                if (director.focus() >= 0) focus = director.focus();
+                shot = director.shot();
+            }
+            renderer->updateCamera(*race, focus, shot, dt);
+            renderer->sampleCamera(*race, focus, shot, dt);
+        }
+        renderer->reportCamera(cfg.track);
+        hud->shutdown();
+        renderer->shutdown();
+        CloseWindow();
+        return 0;
+    }
+#endif
     // --focus N picks a car; without it the camera follows whoever leads.
     if (cfg.focus >= 0 && cfg.focus < (int)race->cars().size()) {
         st.focus = cfg.focus;
@@ -1099,9 +1148,16 @@ int main(int argc, char** argv) {
         menu.algoChanged(1);
     }
 
+#ifdef RR2_RENDERER
+#define RR_PROF(x) gfx::prof::x
+    if (cfg.bench > 0) RR_PROF(enable());
+#else
+#define RR_PROF(x) (void)0
+#endif
     bool quit = false;
     while (!WindowShouldClose() && !quit) {
-        const float frameDt = std::min(GetFrameTime(), 0.1f);
+        RR_PROF(frame());
+        const float frameDt = benchFixed ? 1.0f / 60 : std::min(GetFrameTime(), 0.1f);
         const int n = (int)race->cars().size();
 
         if (!inMenu) wasInMenu = false;
@@ -1502,6 +1558,9 @@ int main(int argc, char** argv) {
             CamMode shot = st.camera;
             if (st.camera == CAM_DIRECTOR && phase == Phase::Race) {
                 if (directorRace != race.get()) director.reset(), directorRace = race.get();
+#ifdef RR2_RENDERER
+                director.angleHeld(renderer->angleHeld());
+#endif
                 director.update(*race, shotMode ? 1.0f / 60 : frameDt);
                 userFocus = st.focus;
                 userFollow = st.followLeader;
@@ -1510,7 +1569,9 @@ int main(int argc, char** argv) {
                 shot = director.shot();
                 st.directorCaption = director.caption();
             }
+            RR_PROF(mark("camera"));
             renderer->updateCamera(*race, st.focus, shot, shotMode ? 1.0f / 60 : frameDt);
+            RR_PROF(mark("sim + app"));
         }
         // Testing away from live: show the car as it was at the cursor.
         const bool testing = phase == Phase::Test && !inMenu;
@@ -1554,20 +1615,50 @@ int main(int argc, char** argv) {
         BeginDrawing();
         ClearBackground(BLACK);
         renderer->draw(*race, inMenu ? race->order()[0] : st.focus, st.view);
+        RR_PROF(mark("hud"));
         if (inMenu) hud->drawMenu(menu, menuHits);
         else if (phase == Phase::QualiDone || phase == Phase::PracticeDone) hud->drawQualiResults(st);
         else if (testing) hud->drawTest(*race, st, tv, testHits);
         else hud->draw(*race, st);
         if (shotMode && ++shotFrames == 3) {
             rlDrawRenderBatchActive();
-            Image img = LoadImageFromScreen();
+            Image img = screenPicture();
             bool ok = ExportImage(img, cfg.screenshot.c_str());
             UnloadImage(img);
             EndDrawing();
             std::printf("%s %s at t=%.1fs\n", ok ? "saved" : "FAILED to save", cfg.screenshot.c_str(), race->time());
             break;
         }
+        if (benchFixed && !cfg.screenshot.empty() && benchFrames.size() + 1 == (size_t)std::lround(cfg.bench * 60)) {
+            rlDrawRenderBatchActive();
+            Image img = screenPicture();
+            ExportImage(img, cfg.screenshot.c_str());
+            UnloadImage(img);
+        }
+        RR_PROF(mark("swap"));
         EndDrawing();
+        RR_PROF(mark("sim + app"));
+        if (cfg.bench > 0) {
+            const double now = GetTime();
+            if (benchStart < 0 && race->time() > 5.0 + (benchFixed ? cfg.screenshotAt - 5.0 + 0.11 : 0.0)) { benchStart = benchLast = now; RR_PROF(reset()); }
+            else if (benchStart >= 0) {
+                benchFrames.push_back(now - benchLast);
+                benchLast = now;
+                if (benchFixed ? benchFrames.size() >= (size_t)std::lround(cfg.bench * 60) : now - benchStart >= cfg.bench) {
+                    std::sort(benchFrames.begin(), benchFrames.end());
+                    double sum = 0;
+                    for (double f : benchFrames) sum += f;
+                    const size_t n = benchFrames.size(), k = std::max<size_t>(1, n / 100);
+                    double worst = 0;
+                    for (size_t i = n - k; i < n; ++i) worst += benchFrames[i];
+                    std::printf("bench: %zu frames in %.1f s, avg %.1f fps (%.2f ms), 1%% low %.1f fps, p99 %.2f ms, max %.2f ms, %dx%d\n",
+                                n, sum, n / sum, 1000 * sum / n, k / worst, 1000 * benchFrames[std::min(n - 1, n * 99 / 100)],
+                                1000 * benchFrames.back(), GetScreenWidth(), GetScreenHeight());
+                    RR_PROF(report());
+                    break;
+                }
+            }
+        }
         if (showRecorded) {
             rr::Car& c = race->carsForReplay()[0];
             c.state = liveCar.state;

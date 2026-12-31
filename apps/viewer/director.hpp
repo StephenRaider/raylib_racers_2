@@ -15,6 +15,8 @@ public:
     void update(const rr::Race& race, float dt);
     int focus() const { return focus_; }
     CamMode shot() const { return shot_; }
+    // How long the trackside angle on air has been on (s), when the renderer knows: no cut away from one just taken.
+    void angleHeld(float seconds) { angle_ = seconds; }
     const std::string& caption() const { return caption_; }
 
 private:
@@ -29,13 +31,15 @@ private:
     void cut(const Story& s);
 
     int focus_ = -1;
-    CamMode shot_ = CAM_CINEMATIC;
+    CamMode shot_ = CAM_TV;
     std::string caption_;
     Story current_;
     float held_ = 0;        // s on the current story
     float shotHeld_ = 0;    // s on the current shot
     float scan_ = 0;        // s until the next look round
-    int shots_ = 0;         // shots taken, to vary the angles
+    float tvRun_ = 0;       // s on the trackside cameras since the last other angle
+    float angle_ = 99.0f;   // s, see angleHeld()
+    int aux_ = 0;           // helicopter and onboard shots taken, to vary them
     // what the cars were doing at the last look
     std::vector<int> collisions_, pit_;
     std::vector<bool> dnf_;

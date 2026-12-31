@@ -1,0 +1,11 @@
+{
+  "title": "Clear",
+  "sky": ["clear_day", "kloofendal_partly_cloudy"],
+  "sky_intensity": 1.1,
+  "exposure": 0.84,
+  "sun": {"intensity": 1.1},
+  "fog": {"density": 0.0003},
+  "grade": {"tv": 1, "vignette": 0.1, "bloom": 0.12, "bloom_threshold": 1.1, "neutral": 0.75},
+  "blur": {"lens": 8, "haze": 0.4},
+  "shadow_deepen": 0.05
+}

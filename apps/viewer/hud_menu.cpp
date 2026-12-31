@@ -296,7 +296,7 @@ void Hud::drawRaceSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
     if (life == 0) std::snprintf(val, sizeof val, "no wear");
     else std::snprintf(val, sizeof val, "%.0f laps", life);
     if (row >= 0) stepper({r.x + r.width - 20 - ctl, y, ctl, 44}, val, m.row == row, row, hits);
-    else textRight("2013 Pirelli", r.x + r.width - 24, y + 12, 17, kText, true);
+    else textRight("2013 tyres", r.x + r.width - 24, y + 12, 17, kText, true);
     y += 70;
     row = m.rowOf(Row::TyreRule);
     field(r.x + 20, y, r.width - 40, "Tyre rule",
@@ -460,7 +460,7 @@ void Hud::drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectang
     if (m.champWearRate() <= 0) std::snprintf(buf, sizeof buf, "off");
     else std::snprintf(buf, sizeof buf, "%gx", m.champWearRate());
     if (row >= 0) stepper({rr2.x + rr2.width - 20 - ctl, y, ctl, 42}, buf, m.row == row, row, hits);
-    else textRight("2013 Pirelli", rr2.x + rr2.width - 24, y + 10, 17, kText, true);
+    else textRight("2013 tyres", rr2.x + rr2.width - 24, y + 10, 17, kText, true);
     y += 56;
     row = m.rowOf(Row::TyreRule);
     field(rr2.x + 20, y + 10, lw - 60, "Tyre rule", "", m.row == row);

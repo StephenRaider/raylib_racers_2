@@ -12,8 +12,10 @@
 #include <cstring>
 #include <cstdlib>
 #include <map>
+#include <sstream>
 
 #include "mini_json.hpp"
+#include "parallel.hpp"
 
 #include "raymath.h"
 #include "rlgl.h"
@@ -167,12 +169,15 @@ int TrackScene::nearest(Vec2 p, float maxDist, float* dist) const {
     int best = -1;
     float bestD2 = maxDist * maxDist;
     int rings = (int)std::ceil(maxDist / cell_) + 1;
-    for (int r = 0; r <= rings; ++r) {
+    for (int r = cx >= 0 && cy >= 0 && cx < hw_ && cy < hh_ ? hashGap_[(size_t)cy * hw_ + cx] : 0; r <= rings; ++r) {
         if (best >= 0 && (r - 1) * cell_ > std::sqrt(bestD2)) break;
         for (int y = cy - r; y <= cy + r; ++y)
-            for (int x = cx - r; x <= cx + r; ++x) {
-                if (std::max(std::abs(x - cx), std::abs(y - cy)) != r) continue;  // ring only
-                if (x < 0 || y < 0 || x >= hw_ || y >= hh_) continue;
+            for (int x = cx - r; x <= cx + r; x += r > 0 && std::abs(y - cy) < r ? 2 * r : 1) {  // the ring only
+                if (x < 0 || y < 0 || x >= hw_ || y >= hh_ || hashGap_[(size_t)y * hw_ + x]) continue;
+                // (a cell that is all further off than the best so far)
+                const float dx = std::max({hx0_ + x * cell_ - p.x, 0.0f, p.x - hx0_ - (x + 1) * cell_});
+                const float dy = std::max({hy0_ + y * cell_ - p.y, 0.0f, p.y - hy0_ - (y + 1) * cell_});
+                if (dx * dx + dy * dy > bestD2 * 1.001f + 0.1f) continue;
                 for (int i : hash_[(size_t)y * hw_ + x]) {
                     Vec2 d = tr_->at(i).p - p;
                     float d2 = rr::dot(d, d);
@@ -191,14 +196,16 @@ Vector3 TrackScene::roadPoint(float s, float lateral, float up) const {
 
 // ---------------------------------------------------------------- build
 
-bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err) {
-    tr_ = &track;
+bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err, const std::function<void()>& placed) {
+    own_ = track;
+    tr_ = &own_;
     const std::string m = assetsDir + "/materials/";
     struct { gfx::TextureSet* set; const char* name; } sets[] = {
-        {&asphalt_, "asphalt"}, {&asphaltWorn_, "asphalt_worn"}, {&concrete_, "concrete"}, {&grass_, "grass"},
-        {&gravel_, "gravel"}, {&dirt_, "dirt"}, {&metal_, "metal"}, {&rubber_, "rubber"}};
-    for (auto& s : sets)
-        if (!gfx::loadTextureSet(m + s.name, s.set, err)) return false;
+        {&tarmac_, "tarmac"}, {&asphaltWorn_, "asphalt_worn"}, {&concrete_, "concrete"}, {&turf_, "turf"},
+        {&gravel_, "gravel_trap"}, {&earth_, "earth"}, {&metal_, "metal"}, {&rubber_, "rubber"}};
+    std::vector<std::pair<std::string, gfx::TextureSet*>> files;
+    for (auto& s : sets) files.push_back({m + s.name, s.set});
+    if (!gfx::loadTextureSets(files, err)) return false;
 
     // spatial hash of the centreline samples
     float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
@@ -216,6 +223,18 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
         Vec2 p = track.at(i).p;
         hash_[(size_t)((int)((p.y - hy0_) / cell_)) * hw_ + (int)((p.x - hx0_) / cell_)].push_back(i);
     }
+    // how many rings round each cell are empty
+    hashGap_.assign(hash_.size(), 10000);
+    for (size_t k = 0; k < hash_.size(); ++k)
+        if (!hash_[k].empty()) hashGap_[k] = 0;
+    for (int pass = 0; pass < 2; ++pass)  // (two sweeps give the exact distance in steps to any of the eight neighbours)
+        for (int k = 0; k < hw_ * hh_; ++k) {
+            const int c = pass ? hw_ * hh_ - 1 - k : k, x = c % hw_, y = c / hw_, d = pass ? 1 : -1;
+            auto from = [&](int xx, int yy) {
+                if (xx >= 0 && yy >= 0 && xx < hw_ && yy < hh_) hashGap_[c] = std::min(hashGap_[c], hashGap_[yy * hw_ + xx] + 1);
+            };
+            from(x + d, y), from(x - 1, y + d), from(x, y + d), from(x + 1, y + d);
+        }
     centre_ = {(minX + maxX) / 2, 0, -(minY + maxY) / 2};
     extent_ = std::max(maxX - minX, maxY - minY);
     float zsum = 0;
@@ -259,43 +278,96 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
         }
     }
     seed_ = seed;
+    loadVenue(assetsDir);
+    findGroove();
     buildTerrain(seed);
     buildRoad(seed);
     buildTrees(assetsDir, seed);
     buildProps(assetsDir);
     buildFeatures(assetsDir);
-    for (Part& p : parts_) {
-        p.boxes.clear();
-        for (Mesh& mesh : p.lod) {
-            for (float** a : {&mesh.vertices, &mesh.normals, &mesh.tangents, &mesh.texcoords, &mesh.texcoords2}) {
-                MemFree(*a);
-                *a = nullptr;
+    buildVenue(assetsDir);
+    findOccluders();
+    if (placed) placed();
+    for (Part& p : parts_) finishPart(p);
+    return true;
+}
+
+// (while the meshes still have their vertices)
+void TrackScene::findOccluders() {
+    const float reach = 60.0f, half = extent_ * 0.5f + 100.0f;  // m beyond the centreline
+    const auto ground = [this](float x, float z) { return groundHeight(x, z); };
+    float ext = half;
+    for (int i = 0; i < tr_->size(); i += 8) {
+        const Vec2 p = tr_->at(i).p;
+        ext = std::max({ext, std::fabs(p.x - centre_.x) + 100.0f, std::fabs(-p.y - centre_.z) + 100.0f});
+    }
+    occluders_.reset(centre_.x - ext, centre_.z - ext, centre_.x + ext, centre_.z + ext, [&](float x, float z) {
+        float d;
+        return nearest({x, -z}, reach + 24.0f, &d) >= 0;
+    });
+    for (const Part& p : parts_) {
+        if (p.mat.decal && !p.cutout) continue;  // painted on the ground
+        for (const Mesh& m : p.meshes) {
+            if (!m.vertices) continue;
+            const auto* v = (const Vector3*)m.vertices;
+            const int n = m.triangleCount;
+            if (p.mat.ground == 1 && m.vertexCount > 0 && &p - parts_.data() < 2) continue;
+            for (int t = 0; t < n; ++t) {
+                const Vector3 &a = v[m.indices ? m.indices[t * 3] : t * 3], &b = v[m.indices ? m.indices[t * 3 + 1] : t * 3 + 1],
+                              &c = v[m.indices ? m.indices[t * 3 + 2] : t * 3 + 2];
+                // the ground itself
+                if (a.y - ground(a.x, a.z) < Occluders::kFloor && b.y - ground(b.x, b.z) < Occluders::kFloor && c.y - ground(c.x, c.z) < Occluders::kFloor) continue;
+                occluders_.triangle(a, b, c, ground);
             }
-            MemFree(mesh.colors);
-            mesh.colors = nullptr;
-        }
-        for (Mesh& mesh : p.meshes) {
-            p.boxes.push_back(GetMeshBoundingBox(mesh));
-            for (float** a : {&mesh.vertices, &mesh.normals, &mesh.tangents, &mesh.texcoords, &mesh.texcoords2}) {
-                MemFree(*a);
-                *a = nullptr;
-            }
-            MemFree(mesh.colors);
-            mesh.colors = nullptr;
         }
     }
-    return true;
+    for (const TreeTile& t : treeTiles_)
+        for (size_t k = 0; k < t.inst.size(); ++k)
+            for (const Matrix& T : t.inst[k]) {
+                const Matrix M = MatrixTranspose(T);
+                const Vector3 at{M.m12, M.m13, M.m14};
+                float d;
+                if (nearest({at.x, -at.z}, reach + 30.0f, &d) < 0) continue;
+                occluders_.tree(at, M.m5, treeTypes_[k].radius * M.m5, treeTypes_[k].bush, ground);
+            }
+}
+
+void TrackScene::finishPart(Part& p) {
+    p.boxes.clear();
+    for (Mesh& mesh : p.meshes) p.boxes.push_back(GetMeshBoundingBox(mesh));
+    if (!p.cutout) {
+        const bool blended = p.mat.decal || p.late || p.mat.alphaCut > 0;  // (cut-outs blend at their edges)
+        const int few = p.mat.ground == 1 ? 600 : 96;  // (the land is an even grid)
+        p.geo.build(p.meshes, blended, few);
+        if (!p.lod.empty()) p.geoLod.build(p.lod, blended, few);
+        return;
+    }
+    for (Mesh& mesh : p.meshes) {
+        for (float** a : {&mesh.vertices, &mesh.normals, &mesh.tangents, &mesh.texcoords, &mesh.texcoords2}) {
+            MemFree(*a);
+            *a = nullptr;
+        }
+        MemFree(mesh.colors);
+        mesh.colors = nullptr;
+    }
 }
 
 void TrackScene::unload() {
     for (Part& p : parts_) {
         for (Mesh& m : p.meshes) UnloadMesh(m);
         for (Mesh& m : p.lod) UnloadMesh(m);
+        p.geo.unload();
+        p.geoLod.unload();
     }
     parts_.clear();
+    order_.clear();
+    if (groundMap_.tex) rlUnloadTexture(groundMap_.tex);
+    groundMap_ = GroundMap{};
+    lampHeads_.clear();
+    lampsOn_ = lampsBuilt_ = false;
     for (TreeType& tt : treeTypes_) {
-        if (tt.lod[1].vaoId != tt.lod[0].vaoId) UnloadMesh(tt.lod[1]);
-        UnloadMesh(tt.lod[0]);
+        for (Mesh& m : tt.lod)
+            if (m.vaoId) UnloadMesh(m);
         for (auto& pass : tt.vbo)
             for (unsigned v : pass)
                 if (v) rlUnloadVertexBuffer(v);
@@ -304,11 +376,8 @@ void TrackScene::unload() {
     treeTiles_.clear();
     for (Texture2D* t : {&colorNear_, &colorFar_})
         if (t->id) UnloadTexture(*t), t->id = 0;
-    for (gfx::TextureSet* s : {&asphalt_, &asphaltWorn_, &concrete_, &grass_, &gravel_, &dirt_, &metal_, &rubber_, &foliage_, &chain_, &skyline_})
+    for (gfx::TextureSet* s : {&tarmac_, &asphaltWorn_, &concrete_, &turf_, &gravel_, &earth_, &metal_, &rubber_, &foliage_, &skyline_, &venueAtlas_, &venueFence_})
         gfx::unloadTextureSet(*s);  // foliage_ owns the tree atlas
-    for (gfx::TextureSet& b : boards_) gfx::unloadTextureSet(b);
-    boards_.clear();
-    gfx::unloadTextureSet(banner_);
     treeAtlas_ = Texture2D{};
 }
 
@@ -319,6 +388,118 @@ static float edgeProfile(float z, float bank, float hw, float lat) {
     float h = z + l * std::tan(bank);
     if (std::fabs(lat) > hw) h -= (std::fabs(lat) - hw) * 0.025f;
     return h;
+}
+
+namespace {
+// 1 / the mean colour of a ground texture (squared, the shader's cheap linear): its grain without its colour.
+Vector3 perMean(const gfx::TextureSet& s) {
+    Image img = LoadImageFromTexture(s.albedo);
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    double acc[3] = {0, 0, 0};
+    const unsigned char* px = (const unsigned char*)img.data;
+    const int n = img.width * img.height;
+    int samples = 0;
+    for (int k = 0; k < n; k += 7, ++samples)
+        for (int c = 0; c < 3; ++c) acc[c] += px[k * 4 + c] / 255.0 * (px[k * 4 + c] / 255.0);
+    UnloadImage(img);
+    auto inv = [&](int c) { return (float)(samples / std::max(acc[c], 1e-3)); };
+    return {inv(0), inv(1), inv(2)};
+}
+
+gfx::Material groundMaterial(int kind, const gfx::TextureSet& set, float scale, Vector3 colour) {
+    gfx::Material m;
+    m.ground = kind;
+    m.layer[0] = &set;
+    m.scale[0] = scale;
+    m.layerTint[0] = perMean(set);
+    m.layerMean[0] = colour;
+    return m;
+}
+}  // namespace
+
+void TrackScene::findGroove() {
+    const rr::Track& tr = *tr_;
+    const int n = tr.size();
+    const float L = tr.length();
+    groove_.assign(n, Groove{});
+    // The path that bends least: offsets from the centreline, relaxed on ever finer steps so that long corners
+    // straighten as fast as short ones.
+    std::vector<float> off;
+    std::vector<Vec2> c, nn;
+    std::vector<float> lim;
+    float step = 0;
+    for (float want : {32.0f, 16.0f, 8.0f, 4.0f}) {
+        const int m = std::max(16, (int)std::lround(L / want));
+        step = L / m;
+        std::vector<float> o(m, 0.0f);
+        c.resize(m); nn.resize(m); lim.resize(m);
+        for (int i = 0; i < m; ++i) {
+            const auto& a = tr.at(tr.indexAt(i * step));
+            c[i] = a.p; nn[i] = a.n;
+            lim[i] = std::max(0.5f, a.halfWidth - 1.35f);
+            if (!off.empty()) {
+                const float f = (float)i * off.size() / m;
+                const int k = (int)f;
+                o[i] = off[k % off.size()] + (off[(k + 1) % off.size()] - off[k % off.size()]) * (f - k);
+            }
+        }
+        auto P = [&](int i) { i = (i % m + m) % m; return c[i] + nn[i] * o[i]; };
+        for (int it = 0; it < 500; ++it)
+            for (int i = 0; i < m; ++i) {
+                const Vec2 r = P(i) * 6.0f - (P(i - 1) + P(i + 1)) * 4.0f + P(i - 2) + P(i + 2);
+                o[i] = std::clamp(o[i] - 1.4f * rr::dot(r, nn[i]) / 6.0f, -lim[i], lim[i]);
+            }
+        off = o;
+    }
+    // how fast it can be driven: corner speed, then braking back from it and pulling away after it
+    const int m = (int)off.size();
+    auto P = [&](int i) { i = (i % m + m) % m; return c[i] + nn[i] * off[i]; };
+    std::vector<float> k(m), v(m), top(m);
+    for (int i = 0; i < m; ++i) {
+        const Vec2 a = P(i + 2) - P(i), b = P(i) - P(i - 2);
+        k[i] = (b.x * a.y - b.y * a.x) / std::max(rr::length(a) * rr::length(b) * 2.0f * step, 1e-3f);
+    }
+    for (int i = 0; i < m; ++i) {
+        const float ks = (k[(i + m - 1) % m] + k[i] * 2 + k[(i + 1) % m]) * 0.25f;
+        v[i] = std::min(90.0f, std::sqrt(32.0f / std::max(std::fabs(ks), 1e-4f)));
+    }
+    for (int i = 2 * m - 1; i >= 0; --i)
+        v[i % m] = std::min(v[i % m], std::sqrt(v[(i + 1) % m] * v[(i + 1) % m] + 2 * 36.0f * step));
+    top = v;
+    for (int i = 0; i < 2 * m; ++i)
+        v[(i + 1) % m] = std::min(v[(i + 1) % m], std::sqrt(v[i % m] * v[i % m] + 2 * 9.0f * step));
+    std::vector<Groove> g(m);
+    for (int i = 0; i < m; ++i) {
+        const float acc = (v[(i + 1) % m] * v[(i + 1) % m] - v[(i + m - 1) % m] * v[(i + m - 1) % m]) / (4 * step);
+        const float bend = std::clamp(std::fabs(k[i]) * 45.0f, 0.0f, 1.0f);
+        g[i].lat = off[i];
+        g[i].brake = smoothstepf(6.0f, 22.0f, -acc);
+        g[i].rubber = std::clamp(0.42f + 0.35f * bend + 0.4f * g[i].brake + 0.2f * smoothstepf(3.0f, 8.0f, acc), 0.0f, 1.0f);
+        // running wide: hard up against the outside with the power on, and cutting the inside of a tight bend
+        const float room = lim[i] - std::fabs(off[i]);
+        if (room < 0.4f && acc > 1.0f && off[i] * k[i] < 0) g[i].wide[off[i] > 0 ? 0 : 1] = 1.0f;
+        if (room < 0.4f && std::fabs(k[i]) > 0.012f && off[i] * k[i] > 0) g[i].wide[off[i] > 0 ? 0 : 1] = 0.55f;
+    }
+    auto smooth = [&](auto get, int passes) {
+        std::vector<float> a(m), b(m);
+        for (int i = 0; i < m; ++i) a[i] = get(g[i]);
+        for (int p = 0; p < passes; ++p) {
+            for (int i = 0; i < m; ++i) b[i] = 0.25f * a[(i + m - 1) % m] + 0.5f * a[i] + 0.25f * a[(i + 1) % m];
+            a.swap(b);
+        }
+        for (int i = 0; i < m; ++i) get(g[i]) = a[i];
+    };
+    smooth([](Groove& q) -> float& { return q.rubber; }, 12);
+    smooth([](Groove& q) -> float& { return q.brake; }, 6);
+    smooth([](Groove& q) -> float& { return q.wide[0]; }, 6);
+    smooth([](Groove& q) -> float& { return q.wide[1]; }, 6);
+    for (int i = 0; i < n; ++i) {
+        const float f = tr.at(i).s / step;
+        const Groove &a = g[(int)f % m], &b = g[((int)f + 1) % m];
+        const float t = f - std::floor(f);
+        auto mix = [&](float x, float y) { return x + (y - x) * t; };
+        groove_[i] = {mix(a.lat, b.lat), mix(a.rubber, b.rubber), mix(a.brake, b.brake), {mix(a.wide[0], b.wide[0]), mix(a.wide[1], b.wide[1])}};
+    }
 }
 
 void TrackScene::buildRoad(unsigned seed) {
@@ -341,7 +522,9 @@ void TrackScene::buildRoad(unsigned seed) {
     std::vector<char> kerb(n, 0);
     for (int i = 0; i < n; ++i) kerb[i] = tr.kerbAt(i);
 
-    gfx::MeshBuilder road, paint, kerbRed, kerbWhite, walls, armco, apron, skirt, startLine;
+    const std::vector<Vector3> kerbCols = style_.kerbs.size() > 1 ? style_.kerbs : std::vector<Vector3>{{0.95f, 0.08f, 0.06f}, {1.1f, 1.1f, 1.1f}};
+    std::vector<gfx::MeshBuilder> kerbs(kerbCols.size());  // one a colour (the venue file's "style kerbs")
+    gfx::MeshBuilder road, paint, walls, armco, apron, skirt, startLine;
 
     // tarmac: five stations across, so the surface can carry camber later
     {
@@ -352,7 +535,14 @@ void TrackScene::buildRoad(unsigned seed) {
             std::vector<Vertex> ring;
             for (float f : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) {
                 float lat = f * a.halfWidth;
-                ring.push_back(vert(P(i, lat, 0), nn, {-lat, sAt(i)}));
+                Vertex v = vert(P(i, lat, 0), nn, {-lat, sAt(i)});
+                const Groove& g = groove_[tr.wrap(i)];  // for the shader (groundTarmac)
+                const float at = std::clamp(0.5f - g.lat / 20.0f, 0.0f, 1.0f) * 255;
+                v.c[0] = (unsigned char)at;
+                v.c[3] = (unsigned char)((at - std::floor(at)) * 255 + 0.5f);  // (8 bits alone make it wobble by 8 cm)
+                v.c[1] = (unsigned char)(g.rubber * 255);
+                v.c[2] = (unsigned char)(g.brake * 255);
+                ring.push_back(v);
             }
             st.ring(ring);
         }
@@ -370,16 +560,16 @@ void TrackScene::buildRoad(unsigned seed) {
             line.ring(r);
             float e = side * a.halfWidth, e2 = side * (a.halfWidth + 0.5f);
             Vector3 up = {0, 1, 0};
-            std::vector<Vertex> k2 = {vert(P(i, e, 0.0f), up, {e, s}), vert(P(i, e2, -0.35f), up, {e2, s})};
+            std::vector<Vertex> k2 = {vert(P(i, e, 0.0f), up, {0, -5}, 0), vert(P(i, e2, -0.35f), up, {0.5f, -5}, 0)};
+            for (Vertex& v : k2) v.t = {1, 0, 0, 1};
             if (side < 0) std::swap(k2[0], k2[1]);  // keep the front face up
             sk.ring(k2);
         }
     }
-    // kerbs: red and white blocks, a low ramp off the tarmac edge
+    // kerbs: blocks of their colours in turn, a low ramp off the tarmac edge
     for (int i = 0; i < n; ++i) {
         if (!kerb[i]) continue;
-        bool red = ((int)std::floor(tr.at(i).s / 2.5f)) % 2 == 0;
-        gfx::MeshBuilder& mb = red ? kerbRed : kerbWhite;
+        gfx::MeshBuilder& mb = kerbs[(size_t)std::floor(tr.at(i).s / 2.5f) % kerbs.size()];
         float sa = sAt(i), sb = sAt(i + 1);
         for (float side : {1.0f, -1.0f}) {
             const float st[4] = {0.0f, 0.25f, 1.0f, 1.25f};
@@ -390,8 +580,21 @@ void TrackScene::buildRoad(unsigned seed) {
                 // P() applies the drainage fall beyond the edge: add it back so the kerb follows the bank plane
                 Vector3 a0 = P(i, la0, dz[j] + st[j] * 0.025f), a1 = P(i, la1, dz[j + 1] + st[j + 1] * 0.025f);
                 Vector3 b0 = P(i + 1, lb0, dz[j] + st[j] * 0.025f), b1 = P(i + 1, lb1, dz[j + 1] + st[j + 1] * 0.025f);
-                if (side > 0) quad(mb, a0, b0, b1, a1, {la0, sa}, {lb0, sb}, {lb1, sb}, {la1, sa});
-                else quad(mb, a0, a1, b1, b0, {la0, sa}, {la1, sa}, {lb1, sb}, {lb0, sb});
+                // for the shader: how far out (g), and how much the cars run over it here (b)
+                const int sd = side > 0 ? 0 : 1;
+                const unsigned char o0 = (unsigned char)(st[j] / 1.25f * 255), o1 = (unsigned char)(st[j + 1] / 1.25f * 255);
+                auto driven = [&](int at) {  // the line hugs this edge, or runs over it
+                    const Groove& g = groove_[tr.wrap(at)];
+                    const float gap = tr.at(at).halfWidth - side * g.lat;
+                    return (unsigned char)(255 * std::clamp(std::max(g.wide[sd], 0.85f * (1 - smoothstepf(1.4f, 2.6f, gap))), 0.0f, 1.0f));
+                };
+                const unsigned char ra = driven(i), rb = driven(i + 1);
+                mb.reserve(4);
+                const Vector3 kn = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(side > 0 ? b0 : a1, a0), Vector3Subtract(b1, a0)));
+                const int va0 = mb.add(vert(a0, kn, {la0, sa}, 255, o0, ra)), va1 = mb.add(vert(a1, kn, {la1, sa}, 255, o1, ra));
+                const int vb0 = mb.add(vert(b0, kn, {lb0, sb}, 255, o0, rb)), vb1 = mb.add(vert(b1, kn, {lb1, sb}, 255, o1, rb));
+                if (side > 0) mb.tri(va0, vb0, vb1), mb.tri(va0, vb1, va1);
+                else mb.tri(va0, va1, vb1), mb.tri(va0, vb1, vb0);
             }
         }
     }
@@ -563,20 +766,12 @@ void TrackScene::buildRoad(unsigned seed) {
         p.shadows = shadows;
         if (!p.meshes.empty()) parts_.push_back(std::move(p));
     };
-    gfx::Material mRoad;
-    mRoad.layer[0] = &asphalt_;
-    mRoad.scale[0] = 4.0f;
+    gfx::Material mRoad = groundMaterial(2, tarmac_, 1.9f, {0.106f, 0.101f, 0.095f});
     mRoad.depthBias = 1.0f;
-    mRoad.detile = true;
-    mRoad.tint = {0.85f, 0.85f, 0.88f};
+    mRoad.normalStrength = 0.35f;
     part(road, mRoad, true);
 
-    gfx::Material mPaint;
-    mPaint.layer[0] = &concrete_;
-    mPaint.scale[0] = 2.0f;
-    mPaint.tint = {1.15f, 1.15f, 1.15f};
-    mPaint.roughness = 0.75f;
-    mPaint.normalStrength = 0.3f;
+    gfx::Material mPaint = groundMaterial(4, tarmac_, 2.5f, {0.56f, 0.56f, 0.545f});
     mPaint.depthBias = 3.0f;
     part(paint, mPaint, false);
 
@@ -584,14 +779,17 @@ void TrackScene::buildRoad(unsigned seed) {
     mStart.tint = {0.05f, 0.05f, 0.05f};
     part(startLine, mStart, false);
 
-    gfx::Material mKerb = mPaint;
+    gfx::Material mKerb;
+    mKerb.layer[0] = &concrete_;
+    mKerb.scale[0] = 2.0f;
+    mKerb.normalStrength = 0.3f;
     mKerb.depthBias = 2.0f;
-    mKerb.tint = {0.95f, 0.08f, 0.06f};
     mKerb.roughness = 0.6f;
     mKerb.grime = 1.0f;  // worn: dust, rubber and grit
-    part(kerbRed, mKerb, true);
-    mKerb.tint = {1.1f, 1.1f, 1.1f};
-    part(kerbWhite, mKerb, true);
+    for (size_t k = 0; k < kerbs.size(); ++k) {
+        mKerb.tint = kerbCols[k];
+        part(kerbs[k], mKerb, true);
+    }
 
     gfx::Material mWall;
     mWall.layer[0] = &concrete_;
@@ -607,23 +805,12 @@ void TrackScene::buildRoad(unsigned seed) {
     mArmco.doubleSided = true;
     part(armco, mArmco, true);
 
-    gfx::Material mApron;
-    mApron.layer[0] = &asphaltWorn_;
-    mApron.scale[0] = 4.0f;
+    gfx::Material mApron = groundMaterial(3, tarmac_, 2.9f, {0.142f, 0.133f, 0.120f});  // paler, older
     mApron.depthBias = 1.0f;
-    mApron.detile = true;
+    mApron.normalStrength = 0.6f;
     part(apron, mApron, true);
 
-    gfx::Material mSkirt;
-    mSkirt.layer[0] = &grass_;
-    mSkirt.layer[1] = &dirt_;
-    mSkirt.layer[2] = &gravel_;
-    mSkirt.scale[0] = 3.5f;
-    mSkirt.scale[1] = 3.0f;
-    mSkirt.scale[2] = 2.5f;
-    mSkirt.macroVariation = true;
-    mSkirt.layerTint[0] = {0.6f, 0.68f, 0.46f};
-    part(skirt, mSkirt, false);
+    part(skirt, landMat_, false);
     (void)seed;
 }
 
@@ -665,15 +852,14 @@ void TrackScene::buildTerrain(unsigned seed) {
     F.x0 = centre_.x - farHalf;
     F.z0 = centre_.z - farHalf;
     F.h.assign((size_t)F.nx * F.nz, 0.0f);
-    std::vector<float> farDist(F.h.size());
-    for (int iz = 0; iz < F.nz; ++iz)
+    parallelFor(F.nz, [&](int iz) {
         for (int ix = 0; ix < F.nx; ++ix) {
             Vec2 p{F.x0 + ix * F.step, -(F.z0 + iz * F.step)};
             float d;
             float b = baseAndDist(p, &d);
             F.h[(size_t)iz * F.nx + ix] = natural(p, b, d);
-            farDist[(size_t)iz * F.nx + ix] = d;
         }
+    });
 
     // --- near grid: 2 m around the track
     Grid& G = nearGrid_;
@@ -690,11 +876,11 @@ void TrackScene::buildTerrain(unsigned seed) {
     G.nx = (int)((maxX + margin - G.x0) / G.step) + 1;
     G.nz = (int)((maxZ + margin - G.z0) / G.step) + 1;
     G.h.assign((size_t)G.nx * G.nz, 0.0f);
-    std::vector<unsigned char> wDirt(G.h.size(), 0), wGravel(G.h.size(), 0), cover(G.h.size(), 0);
-    std::vector<int> hint(G.h.size(), -1);
+    std::vector<unsigned char> wDirt(G.h.size(), 0), wGravel(G.h.size(), 0), wWide(G.h.size(), 0), cover(G.h.size(), 0);
+    std::vector<Vector2> where(G.h.size(), Vector2{300, 300});  // metres beyond the tarmac's edge, and beyond the barrier
     // a natural field without the near-track blend, from the far grid's
     Grid natF = F;
-    for (int iz = 0; iz < G.nz; ++iz)
+    parallelFor(G.nz, [&](int iz) {
         for (int ix = 0; ix < G.nx; ++ix) {
             float x = G.x0 + ix * G.step, z = G.z0 + iz * G.step;
             Vec2 p{x, -z};
@@ -702,9 +888,9 @@ void TrackScene::buildTerrain(unsigned seed) {
             float d;
             int i = nearest(p, 360.0f, &d);
             float h = nat + (fbm(x / 23.0f, z / 23.0f, 3, sd + 21) - 0.5f) * 1.6f * smoothstepf(30.0f, 120.0f, d);
-            float dirt = smoothstepf(0.62f, 0.78f, fbm(x / 60.0f, z / 60.0f, 4, sd + 5)) * 0.8f;
+            float dirt = smoothstepf(0.62f, 0.78f, fbm(x / 60.0f, z / 60.0f, 4, sd + 5)) * 0.42f;
             float forest = plantation(p);
-            float gravel = 0;
+            float gravel = -4;  // metres inside the edge of a gravel bed
             if (i >= 0) {
                 rr::TrackLoc loc = tr.locate(p, i, 4);
                 const auto& a = tr.at(loc.idx);
@@ -727,21 +913,29 @@ void TrackScene::buildTerrain(unsigned seed) {
                                                            al < loc.halfWidth + rr::Track::kPitBarrier + 0.5f);
                 if (garagesAt(loc.s) && side == tr.pit().side && al < flat) paved = true;  // under the paddock slab
                 if (paved) h -= 0.06f;
-                float gs = tr.gravelSide(loc.idx);
-                if (gs * lat > 0)
-                    gravel = std::fabs(gs) * smoothstepf(loc.halfWidth + 1.4f, loc.halfWidth + 2.6f, al) *
-                             (1.0f - smoothstepf(barrier - 1.6f, barrier - 0.6f, al));
-                // strips the track file names ("surface gravel left 100 200")
+                const float out = al - loc.halfWidth;
+                where[(size_t)iz * G.nx + ix] = {std::min(out, 300.0f), std::min(al - barrier, 300.0f)};
+                const float gs = tr.gravelSide(loc.idx) + (tr.gravelSide(loc.idx + 1) - tr.gravelSide(loc.idx)) * f;
+                if (gs * lat > 0) gravel = std::min({out - 2.0f, barrier - 1.1f - al, (std::fabs(gs) - 0.5f) * 24.0f});
+                // strips the track file names ("surface gravel left 100 200"), as distances to their borders
+                for (const auto& zn : tr.surfaceZones()) {
+                    if (zn.side != 0 && zn.side != side) continue;
+                    const float len = std::fmod(zn.s1 - zn.s0 + 2 * tr.length(), tr.length());
+                    float q = std::fmod(loc.s - zn.s0 + 1.5f * tr.length() - 0.5f * len, tr.length()) - 0.5f * tr.length();
+                    const float in = std::min({out - zn.from, zn.to - out, barrier - 0.6f - al, 0.5f * len - std::fabs(q)});
+                    gravel = zn.type == RR_SURF_GRAVEL ? std::max(gravel, in) : std::min(gravel, -in);
+                }
+                wWide[(size_t)iz * G.nx + ix] = (unsigned char)(groove_[loc.idx].wide[side > 0 ? 0 : 1] * 255);
                 const int zs = tr.zoneSurface(loc.s, lat, loc.halfWidth);
-                if (zs == RR_SURF_GRAVEL) gravel = 1.0f;
-                // worn earth along the foot of the barrier, none on the verge
-                float foot = 1.0f - smoothstepf(0.3f, 1.4f, std::fabs(al - barrier - 0.3f));
-                dirt = std::max(dirt * smoothstepf(barrier, barrier + 8.0f, al), foot * 0.7f);
+                dirt *= smoothstepf(barrier, barrier + 8.0f, al);  // none on the verge
                 if (zs == RR_SURF_DIRT) dirt = 0.95f;
                 // the track file's "forest" and "clearing" lines push the woodland up or away
                 const float fb = forestBias(loc.s, side);
                 if (fb >= 0) forest = fb <= 0 ? 0.0f : std::max(forest, fb * (0.6f + 0.4f * fbm(x / 41.0f, z / 41.0f, 3, (int)seed_ + 52)));
-                forest *= smoothstepf(barrier + (fb > 0 ? 3.5f : 10.0f), barrier + (fb > 0 ? 8.0f : 16.0f), al);
+                float back = -1, park = 0;  // (a park's trees stand further back, on mown grass)
+                forestStyle(loc.s, side, &back, &park);
+                if (back < 0) back = fb > 0 ? 3.5f : 10.0f;
+                forest *= smoothstepf(barrier + back, barrier + back + 5.0f, al) * (1.0f - 0.75f * park);
                 if (tr.hasPit() && tr.inPitArea(loc.s)) forest *= smoothstepf(88.0f, 96.0f, al);  // as the trees
             }
             dirt = std::max(dirt, forest * 0.9f);  // needles and bare earth under the trees
@@ -749,15 +943,31 @@ void TrackScene::buildTerrain(unsigned seed) {
             size_t k = (size_t)iz * G.nx + ix;
             G.h[k] = h;
             wDirt[k] = (unsigned char)(std::clamp(dirt, 0.0f, 1.0f) * 255);
-            wGravel[k] = (unsigned char)(std::clamp(gravel, 0.0f, 1.0f) * 255);
+            wGravel[k] = (unsigned char)(std::clamp(0.5f + gravel / 8.0f, 0.0f, 1.0f) * 255 + 0.5f);
         }
+    });
+    // Where two stretches of the track, or a corner's two sides, meet, the blend above leaves a step in the land:
+    // smooth the ground there, away from the track (nothing within a few metres of a barrier moves).
+    for (int pass = 0; pass < 24; ++pass) {
+        std::vector<float> prev = G.h;
+        parallelFor(G.nz - 2, [&](int row) {
+            const int iz = row + 1;
+            for (int ix = 1; ix < G.nx - 1; ++ix) {
+                const size_t k = (size_t)iz * G.nx + ix;
+                const float w = smoothstepf(4.0f, 14.0f, std::min(where[k].x - 6.0f, where[k].y));
+                if (w <= 0) continue;
+                const float mean = 0.25f * (prev[k - 1] + prev[k + 1] + prev[k - G.nx] + prev[k + G.nx]);
+                G.h[k] = prev[k] + (mean - prev[k]) * w * 0.9f;
+            }
+        });
+    }
     // Baked sky occlusion: how much of the sky each point sees past the hills around it
     // (horizon angles in 12 directions), and darker ground under the plantations.
     std::vector<unsigned char> aoNear(G.h.size(), 255);
     {
         const int dirs = 12;
         const float dist[] = {4, 8, 14, 24, 40, 64, 100, 160};
-        for (int iz = 0; iz < G.nz; ++iz)
+        parallelFor(G.nz, [&](int iz) {
             for (int ix = 0; ix < G.nx; ++ix) {
                 float x = G.x0 + ix * G.step, z = G.z0 + iz * G.step;
                 size_t k = (size_t)iz * G.nx + ix;
@@ -775,6 +985,7 @@ void TrackScene::buildTerrain(unsigned seed) {
                 vis *= 1.0f - 0.45f * cover[k] / 255.0f;
                 aoNear[k] = (unsigned char)(std::clamp(vis, 0.0f, 1.0f) * 255);
             }
+        });
     }
 
     // the far grid hides under the near one
@@ -787,67 +998,128 @@ void TrackScene::buildTerrain(unsigned seed) {
             F.h[(size_t)iz * F.nx + ix] = G.at(x, z) - (border ? 0.0f : 3.0f);
         }
 
+    // Both grids are drawn with as few triangles as look the same: right triangles that halve (RTIN), as long as
+    // leaving a vertex out would show. off(k, a, b): how wrong it is (1: just too much) to have the middle of vertices a and b
+    // in the place of vertex k. The result holds for each vertex the most of that for itself and all that is only there when
+    // it is, so that neighbours always agree and no cracks open. `chunk` > 0: every
+    // vertex on the chunks' borders stays. whole: blocks that stay as they are, an even grid.
+    const int kBlock = 16;  // cells: the largest triangles' sides
+    auto errorsOf = [&](const Grid& g, int chunk, const std::vector<char>* whole, auto off) {
+        const int nx = g.nx, nz = g.nz, bx = (nx - 1) / kBlock * kBlock, bz = (nz - 1) / kBlock * kBlock;
+        std::vector<float> err(g.h.size(), 0.0f);
+        for (int iz = 0; iz < nz; ++iz)
+            for (int ix = 0; ix < nx; ++ix)
+                // (beyond bx, bz: a strip narrower than a block, an even grid)
+                if ((bx < nx - 1 && ix == bx) || (bz < nz - 1 && iz == bz) || (chunk && (ix % chunk == 0 || iz % chunk == 0 || ix == nx - 1 || iz == nz - 1)))
+                    err[(size_t)iz * nx + ix] = 1e9f;
+        if (whole)
+            for (int bz0 = 0; bz0 < bz; bz0 += kBlock)
+                for (int bx0 = 0; bx0 < bx; bx0 += kBlock)
+                    if ((*whole)[(size_t)(bz0 / kBlock) * (nx / kBlock + 1) + bx0 / kBlock])
+                        for (int iz = bz0; iz <= bz0 + kBlock; ++iz) std::fill_n(err.begin() + ((size_t)iz * nx + bx0), kBlock + 1, 1e9f);
+        for (int q = 1; 2 * q <= kBlock; q *= 2) {
+            for (int iz = 0; iz <= bz; iz += q)     // middles of sides 2q long
+                for (int ix = 0; ix <= bx; ix += q) {
+                    const bool ox = (ix / q) & 1, oz = (iz / q) & 1;
+                    if (ox == oz) continue;
+                    const int k = iz * nx + ix, d = ox ? q : q * nx;
+                    float e = std::max(err[k], off(k, k - d, k + d));
+                    if (const int h = q / 2)
+                        for (int sx : {-h, h})
+                            for (int sz : {-h, h})
+                                if (ix + sx >= 0 && ix + sx <= bx && iz + sz >= 0 && iz + sz <= bz) e = std::max(e, err[k + sz * nx + sx]);
+                    err[k] = e;
+                }
+            for (int iz = q; iz < bz; iz += 2 * q)  // middles of squares 2q wide
+                for (int ix = q; ix < bx; ix += 2 * q) {
+                    const int k = iz * nx + ix, d = q * nx;
+                    err[k] = std::max({err[k], off(k, k - d - q, k + d + q), off(k, k - d + q, k + d - q), err[k - q], err[k + q], err[k - d], err[k + d]});
+                }
+        }
+        return err;
+    };
     // Chunks of chunk x chunk cells, each its own mesh; stride > 1 keeps every stride-th
-    // vertex (a coarser level of detail). Skirts hang 3 m down from the chunk edges to
-    // hide the cracks where chunks of different detail meet.
+    // vertex (a coarser level of detail), err (see above) those that count. Skirts hang 3 m down from the chunk edges to
+    // hide the cracks where chunks of different detail meet. under: vertices out of sight, no triangles between them.
     auto emitGrid = [&](const Grid& g, int chunk, const std::vector<unsigned char>* dirtW,
-                        const std::vector<unsigned char>* gravelW, const std::vector<unsigned char>* aoW, bool skipNear,
-                        int stride = 1, bool skirts = false) {
+                        const std::vector<unsigned char>* gravelW, const std::vector<unsigned char>* aoW,
+                        int stride, bool skirts, const std::vector<float>* err = nullptr, const std::vector<char>* whole = nullptr,
+                        const std::vector<char>* under = nullptr) {
+        const int nx = g.nx, bx = (g.nx - 1) / kBlock * kBlock, bz = (g.nz - 1) / kBlock * kBlock;
         gfx::MeshBuilder mb;
+        std::vector<int> idx(g.h.size(), -1), used;
+        auto make = [&](int k) {
+            const int ix = k % nx, iz = k / nx;
+            auto H = [&](int xx, int zz) {
+                xx = std::clamp(xx, 0, g.nx - 1);
+                zz = std::clamp(zz, 0, g.nz - 1);
+                return g.h[(size_t)zz * g.nx + xx];
+            };
+            Vector3 nn = Vector3Normalize({H(ix - stride, iz) - H(ix + stride, iz), 2 * g.step * stride,
+                                           H(ix, iz - stride) - H(ix, iz + stride)});
+            float dirt = dirtW ? (*dirtW)[k] / 255.0f : 0.0f;
+            dirt = std::max(dirt, smoothstepf(0.93f, 0.80f, nn.y));  // steep ground is bare
+            // what groundLand reads: how far from the track, wear, earth, distance into gravel
+            Vertex v = vert({g.x0 + ix * g.step, g.h[k], g.z0 + iz * g.step}, nn, gravelW ? where[k] : Vector2{300, 300}, gravelW ? wWide[k] : 0,
+                            (unsigned char)(dirt * 255), gravelW ? (*gravelW)[k] : 0);
+            v.t = {nn.y, -nn.x, 0, 1};  // the ground's textures lie along world x and z
+            if (aoW) v.c[3] = (*aoW)[k];
+            return v;
+        };
+        auto vertex = [&](int k) {
+            if (idx[k] < 0) idx[k] = mb.add(make(k)), used.push_back(k);
+            return idx[k];
+        };
+        auto tri = [&](int a, int b, int c) {
+            if (under && (*under)[a] && (*under)[b] && (*under)[c]) return;
+            const int i = vertex(a), j = vertex(b);
+            mb.tri(i, j, vertex(c));
+        };
+        // a triangle with its right angle at c
+        auto split = [&](auto& self, int a, int b, int c) -> void {
+            const int sx = a % nx + b % nx, sz = a / nx + b / nx, m = sz / 2 * nx + sx / 2;
+            // (half a cell has no vertex in the middle of its long side)
+            if (!(sx & 1) && !(sz & 1) && (*err)[m] > 1.0f) self(self, c, a, m), self(self, b, c, m);
+            else tri(a, b, c);
+        };
         for (int cz = 0; cz < g.nz - 1; cz += chunk)
             for (int cx = 0; cx < g.nx - 1; cx += chunk) {
                 int ex = std::min(cx + chunk, g.nx - 1), ez = std::min(cz + chunk, g.nz - 1);
-                if (skipNear) {  // a far chunk entirely under the near grid
-                    float x0 = g.x0 + cx * g.step, z0 = g.z0 + cz * g.step;
-                    float x1 = g.x0 + ex * g.step, z1 = g.z0 + ez * g.step;
-                    if (nearGrid_.inside(x0 - g.step, z0 - g.step) && nearGrid_.inside(x1 + g.step, z1 + g.step)) continue;
-                }
+                mb.reserve(65535);  // one chunk per mesh, so whole meshes cull together later
                 std::vector<int> xs, zs;
                 for (int v = cx; v < ex; v += stride) xs.push_back(v);
                 xs.push_back(ex);
                 for (int v = cz; v < ez; v += stride) zs.push_back(v);
                 zs.push_back(ez);
-                int w = (int)xs.size(), hgt = (int)zs.size();
-                mb.reserve(65535);  // one chunk per mesh, so whole meshes cull together later
-                std::vector<int> idx((size_t)w * hgt);
-                std::vector<Vertex> verts((size_t)w * hgt);
-                for (int jz = 0; jz < hgt; ++jz)
-                    for (int jx = 0; jx < w; ++jx) {
-                        const int ix = xs[jx], iz = zs[jz];
-                        size_t k = (size_t)iz * g.nx + ix;
-                        float x = g.x0 + ix * g.step, z = g.z0 + iz * g.step;
-                        auto H = [&](int xx, int zz) {
-                            xx = std::clamp(xx, 0, g.nx - 1);
-                            zz = std::clamp(zz, 0, g.nz - 1);
-                            return g.h[(size_t)zz * g.nx + xx];
-                        };
-                        Vector3 nn = Vector3Normalize({H(ix - stride, iz) - H(ix + stride, iz), 2 * g.step * stride,
-                                                       H(ix, iz - stride) - H(ix, iz + stride)});
-                        float dirt = dirtW ? (*dirtW)[k] / 255.0f : smoothstepf(0.55f, 0.75f, fbm(x / 90.0f, z / 90.0f, 3, sd + 5));
-                        dirt = std::max(dirt, smoothstepf(0.93f, 0.80f, nn.y));  // steep ground is bare
-                        float gravel = gravelW ? (*gravelW)[k] / 255.0f : 0.0f;
-                        float grass = std::max(0.0f, 1.0f - dirt - gravel);
-                        Vertex v = vert({x, g.h[k], z}, nn, {x, z}, (unsigned char)(grass * 255), (unsigned char)(dirt * 255),
-                                        (unsigned char)(gravel * 255));
-                        if (aoW) v.c[3] = (*aoW)[k];
-                        verts[(size_t)jz * w + jx] = v;
-                        idx[(size_t)jz * w + jx] = mb.add(v);
-                    }
-                for (int iz = 0; iz < hgt - 1; ++iz)
-                    for (int ix = 0; ix < w - 1; ++ix) {
-                        int v00 = idx[(size_t)iz * w + ix], v10 = idx[(size_t)iz * w + ix + 1];
-                        int v01 = idx[(size_t)(iz + 1) * w + ix], v11 = idx[(size_t)(iz + 1) * w + ix + 1];
-                        mb.tri(v00, v01, v11);
-                        mb.tri(v00, v11, v10);
-                    }
+                auto cell = [&](int ix, int iz, int jx, int jz) {
+                    const int v00 = iz * nx + ix, v10 = iz * nx + jx, v01 = jz * nx + ix, v11 = jz * nx + jx;
+                    tri(v00, v01, v11);
+                    tri(v00, v11, v10);
+                };
+                if (err) {
+                    for (int iz = cz; iz < ez; iz += kBlock)
+                        for (int ix = cx; ix < ex; ix += kBlock) {
+                            if (ix < bx && iz < bz && !(whole && (*whole)[(size_t)(iz / kBlock) * (nx / kBlock + 1) + ix / kBlock])) {
+                                const int v00 = iz * nx + ix, v11 = v00 + kBlock * nx + kBlock;
+                                split(split, v11, v00, v00 + kBlock * nx);
+                                split(split, v00, v11, v00 + kBlock);
+                                continue;
+                            }
+                            for (int jz = iz; jz < std::min(iz + kBlock, ez); ++jz)
+                                for (int jx = ix; jx < std::min(ix + kBlock, ex); ++jx) cell(jx, jz, jx + 1, jz + 1);
+                        }
+                } else {
+                    for (size_t j = 0; j + 1 < zs.size(); ++j)
+                        for (size_t i = 0; i + 1 < xs.size(); ++i) cell(xs[i], zs[j], xs[i + 1], zs[j + 1]);
+                }
                 if (skirts) {
-                    auto edge = [&](int j0, int step, int count) {
+                    auto edge = [&](const std::vector<int>& along, int fixed, bool alongX) {
                         int prevTop = -1, prevBot = -1;
-                        for (int q = 0; q < count; ++q) {
-                            int j = j0 + q * step;
-                            Vertex low = verts[j];
+                        for (int q : along) {
+                            const int k = alongX ? fixed * nx + q : q * nx + fixed;
+                            Vertex low = make(k);
                             low.p.y -= 3.0f;
-                            int top = idx[j], bot = mb.add(low);
+                            int top = vertex(k), bot = mb.add(low);
                             if (prevTop >= 0) {  // both windings: the skirt shows from either side
                                 mb.tri(prevTop, prevBot, bot);
                                 mb.tri(prevTop, bot, top);
@@ -858,46 +1130,93 @@ void TrackScene::buildTerrain(unsigned seed) {
                             prevBot = bot;
                         }
                     };
-                    edge(0, 1, w);                    // z = first row
-                    edge((hgt - 1) * w, 1, w);        // last row
-                    edge(0, w, hgt);                  // x = first column
-                    edge(w - 1, w, hgt);              // last column
+                    edge(xs, cz, true);
+                    edge(xs, ez, true);
+                    edge(zs, cx, false);
+                    edge(zs, ex, false);
                 }
+                for (int k : used) idx[k] = -1;
+                used.clear();
             }
         return mb.build();
     };
-
-    gfx::Material mTerrain;
-    mTerrain.layer[0] = &grass_;
-    mTerrain.layer[1] = &dirt_;
-    mTerrain.layer[2] = &gravel_;
-    mTerrain.scale[0] = 3.5f;
-    mTerrain.scale[1] = 3.0f;
-    mTerrain.scale[2] = 2.5f;
-    mTerrain.macroVariation = true;
-    mTerrain.layerTint[0] = {0.6f, 0.68f, 0.46f};  // a greener, darker moorland grass
-    mTerrain.layerTint[1] = {0.62f, 0.56f, 0.55f};  // peat and heather rather than red earth
-    mTerrain.roughness = 1.3f;  // no sun glints off the grass
-    mTerrain.normalStrength = 0.7f;
-    gfx::Material nearMat, farMat;
-    // Baked colour maps for the distance: each vertex's layer mix of the layers' mean
-    // colours (what the textures average to far away), one texel per grid vertex.
+    auto normals = [](const Grid& g) {
+        std::vector<Vector2> n(g.h.size());  // x and z
+        for (int iz = 0; iz < g.nz; ++iz)
+            for (int ix = 0; ix < g.nx; ++ix) {
+                auto H = [&](int xx, int zz) { return g.h[(size_t)std::clamp(zz, 0, g.nz - 1) * g.nx + std::clamp(xx, 0, g.nx - 1)]; };
+                const Vector3 v = Vector3Normalize({H(ix - 1, iz) - H(ix + 1, iz), 2 * g.step, H(ix, iz - 1) - H(ix, iz + 1)});
+                n[(size_t)iz * g.nx + ix] = {v.x, v.z};
+            }
+        return n;
+    };
+    auto slopeOff = [](const std::vector<Vector2>& n, int k, int a, int b) {
+        return std::hypot(n[k].x - 0.5f * (n[a].x + n[b].x), n[k].y - 0.5f * (n[a].y + n[b].y));
+    };
+    std::vector<float> nearErr, farErr;
+    std::vector<char> farUnder(F.h.size());
+    // (near the track the land keeps every vertex: its borders and wear are in them)
+    std::vector<char> nearWhole((size_t)(G.nx / kBlock + 1) * (G.nz / kBlock + 1), 0);
+    for (int iz = 0; iz < G.nz; ++iz)
+        for (int ix = 0; ix < G.nx; ++ix)
+            if (where[(size_t)iz * G.nx + ix].y < 20.0f) nearWhole[(size_t)(iz / kBlock) * (G.nx / kBlock + 1) + ix / kBlock] = 1;
     {
-        Vector3 mean[3];
-        const gfx::TextureSet* sets[3] = {&grass_, &dirt_, &gravel_};
-        for (int l = 0; l < 3; ++l) {
-            Image img = LoadImageFromTexture(sets[l]->albedo);
-            ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-            double acc[3] = {0, 0, 0};
-            const unsigned char* px = (const unsigned char*)img.data;
-            const int n = img.width * img.height;
-            for (int k = 0; k < n; k += 7)
-                for (int c = 0; c < 3; ++c) acc[c] += std::pow(px[k * 4 + c] / 255.0, 2.2);
-            UnloadImage(img);
-            const int samples = (n + 6) / 7;
-            mean[l] = {(float)(acc[0] / samples), (float)(acc[1] / samples), (float)(acc[2] / samples)};
-            mean[l] = Vector3Multiply(mean[l], mTerrain.layerTint[l]);
-        }
+        const std::vector<Vector2> nn = normals(G);
+        nearErr = errorsOf(G, 128, &nearWhole, [&](int k, int a, int b) {
+            const auto mid = [&](const std::vector<unsigned char>& w) { return std::fabs(w[k] - 0.5f * (w[a] + w[b])); };
+            const Vector2 w = where[k];
+            const float away = std::max(std::min({w.y, where[a].y, where[b].y}), 0.0f);  // m from anywhere a camera stands or a car runs
+            float e = std::max(std::fabs(G.h[k] - 0.5f * (G.h[a] + G.h[b])) / (0.015f + 2.5e-4f * away), slopeOff(nn, k, a, b) / (0.02f + 3e-4f * away));
+            e = std::max({e, mid(wDirt) / (8.0f + 0.1f * away), mid(aoNear) / (6.0f + 0.05f * away), mid(wWide) / 6.0f, mid(wGravel) / 3.0f});
+            // (the mown bands and the wear are drawn by these; far from the track they only say "far")
+            if (std::min({w.x, where[a].x, where[b].x}) < 40.0f) e = std::max(e, std::fabs(w.x - 0.5f * (where[a].x + where[b].x)) / 0.12f);
+            if (away < 90.0f) e = std::max(e, std::fabs(w.y - 0.5f * (where[a].y + where[b].y)) / (0.12f + 0.02f * away));
+            return e;
+        });
+        // the far land: looser with the distance from the near grid, where the cameras are, and with the haze over it
+        const std::vector<Vector2> fn = normals(F);
+        const float x1 = G.x0 + (G.nx - 1) * G.step, z1 = G.z0 + (G.nz - 1) * G.step;
+        std::vector<Vector2> tol(F.h.size());  // height (m), slope
+        for (int iz = 0; iz < F.nz; ++iz)
+            for (int ix = 0; ix < F.nx; ++ix) {
+                const float x = F.x0 + ix * F.step, z = F.z0 + iz * F.step;
+                const float d = std::hypot(std::max({G.x0 - x, 0.0f, x - x1}), std::max({G.z0 - z, 0.0f, z - z1}));
+                const size_t k = (size_t)iz * F.nx + ix;
+                tol[k] = {std::max(0.05f, 5e-4f * d), 0.08f * std::exp(3e-4f * d)};
+                farUnder[k] = x >= G.x0 + F.step && z >= G.z0 + F.step && x <= x1 - F.step && z <= z1 - F.step;  // (lowered, see above)
+            }
+        farErr = errorsOf(F, 0, nullptr, [&](int k, int a, int b) {
+            return std::max(std::fabs(F.h[k] - 0.5f * (F.h[a] + F.h[b])) / tol[k].x, slopeOff(fn, k, a, b) / tol[k].y);
+        });
+    }
+
+    gfx::Material mTerrain = groundMaterial(1, turf_, 1.7f, {0.074f, 0.104f, 0.028f});
+    mTerrain.layer[1] = &earth_;
+    mTerrain.layer[2] = &gravel_;
+    mTerrain.scale[1] = 2.5f;
+    mTerrain.scale[2] = 2.0f;
+    mTerrain.layerTint[1] = perMean(earth_);
+    mTerrain.layerTint[2] = perMean(gravel_);
+    mTerrain.layerMean[1] = {0.148f, 0.121f, 0.070f};
+    mTerrain.layerMean[2] = {0.355f, 0.290f, 0.210f};
+    mTerrain.normalStrength = 0.8f;
+    {   // the climate: how dry, how much farmland beyond the fences, how long the grass
+        const std::string& sc = tr.scenery();
+        if (sc == "tropical") mTerrain.landParams = {-0.18f, 0.0f, 0.45f}, mTerrain.layerMean[0] = {0.064f, 0.108f, 0.027f};
+        else if (sc == "airfield") mTerrain.landParams = {-0.05f, 1.0f, 0.55f};
+        else if (sc == "forest") mTerrain.landParams = {-0.12f, 0.5f, 0.6f};
+        else if (sc == "woodland") mTerrain.landParams = {-0.06f, 0.6f, 0.5f};
+        else if (sc == "parkland") mTerrain.landParams = {0.02f, 0.7f, 0.45f};
+        else if (sc == "dunes") mTerrain.landParams = {0.22f, 0.0f, 0.9f}, mTerrain.layerMean[1] = {0.255f, 0.208f, 0.125f};
+        else if (sc == "hills") mTerrain.landParams = {0.06f, 0.35f, 0.8f};
+        else mTerrain.landParams = {0.0f, 0.6f, 0.6f};
+        if (style_.grass.size() == 3) mTerrain.landParams = {style_.grass[0], style_.grass[1], style_.grass[2]};
+        if (style_.turf.size() == 3) mTerrain.layerMean[0] = {style_.turf[0], style_.turf[1], style_.turf[2]};
+    }
+    landMat_ = mTerrain;
+    gfx::Material nearMat, farMat;
+    // Baked maps for the distance: the ground cover at each vertex (g earth, b gravel), one texel per grid vertex.
+    {
         auto bake = [&](const Grid& g, const std::vector<unsigned char>* dirtW, const std::vector<unsigned char>* gravelW,
                         Texture2D* out, gfx::Material* m) {
             Image img = GenImageColor(g.nx, g.nz, BLACK);
@@ -905,22 +1224,15 @@ void TrackScene::buildTerrain(unsigned seed) {
             for (int iz = 0; iz < g.nz; ++iz)
                 for (int ix = 0; ix < g.nx; ++ix) {
                     size_t k = (size_t)iz * g.nx + ix;
-                    float x = g.x0 + ix * g.step, z = g.z0 + iz * g.step;
                     auto H = [&](int xx, int zz) {
                         return g.h[(size_t)std::clamp(zz, 0, g.nz - 1) * g.nx + std::clamp(xx, 0, g.nx - 1)];
                     };
                     float ny = 2 * g.step / std::sqrt(std::pow(H(ix - 1, iz) - H(ix + 1, iz), 2.0f) +
                                                        std::pow(H(ix, iz - 1) - H(ix, iz + 1), 2.0f) + 4 * g.step * g.step);
-                    float dirt = dirtW ? (*dirtW)[k] / 255.0f : smoothstepf(0.55f, 0.75f, fbm(x / 90.0f, z / 90.0f, 3, sd + 5));
+                    float dirt = dirtW ? (*dirtW)[k] / 255.0f : 0.0f;
                     dirt = std::max(dirt, smoothstepf(0.93f, 0.80f, ny));
-                    float gravel = gravelW ? (*gravelW)[k] / 255.0f : 0.0f;
-                    float grass = std::max(0.0f, 1.0f - dirt - gravel);
-                    float sum = std::max(grass + dirt + gravel, 1e-4f);
-                    Vector3 c = Vector3Scale(Vector3Add(Vector3Add(Vector3Scale(mean[0], grass), Vector3Scale(mean[1], dirt)),
-                                                        Vector3Scale(mean[2], gravel)), 1.0f / sum);
-                    px[iz * g.nx + ix] = Color{(unsigned char)(std::pow(std::min(c.x, 1.0f), 1 / 2.2f) * 255),
-                                               (unsigned char)(std::pow(std::min(c.y, 1.0f), 1 / 2.2f) * 255),
-                                               (unsigned char)(std::pow(std::min(c.z, 1.0f), 1 / 2.2f) * 255), 255};
+                    const float gravel = gravelW ? std::clamp(((*gravelW)[k] / 255.0f - 0.5f) * 4.0f + 0.5f, 0.0f, 1.0f) : 0.0f;
+                    px[iz * g.nx + ix] = Color{0, (unsigned char)(dirt * 255), (unsigned char)(gravel * 255), 255};
                 }
             *out = LoadTextureFromImage(img);
             UnloadImage(img);
@@ -939,17 +1251,15 @@ void TrackScene::buildTerrain(unsigned seed) {
         farMat = far;
     }
     Part nearP;
-    nearP.meshes = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, false, 1, true);
-    nearP.lod = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, false, 4, true);
+    nearP.meshes = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, 1, true, &nearErr, &nearWhole);
+    nearP.lod = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, 4, true);
     nearP.lodDist = 300.0f;
     nearP.mat = nearMat;
     nearP.shadows = true;
     parts_.push_back(std::move(nearP));
     Part farP;
-    farP.meshes = emitGrid(F, 128, nullptr, nullptr, nullptr, true);
+    farP.meshes = emitGrid(F, 128, nullptr, nullptr, nullptr, 1, false, &farErr, nullptr, &farUnder);
     farP.mat = farMat;
-    farP.mat.scale[0] = 9.0f;  // the far grid only ever shows from a distance
-    farP.mat.scale[1] = 9.0f;
     farP.shadows = false;
     parts_.push_back(std::move(farP));
 }
@@ -964,73 +1274,218 @@ float TrackScene::plantation(Vec2 p) const {
 
 namespace {
 
+// One tree of assets/scenery/species (tools/bake_trees.py): sprays of leaves up close, a few lumps of foliage further off,
+// both turned to the camera by the vertex shader, and plain polygons for the shadow passes. 1 m tall, foot at the origin.
 struct TreeMesh {
-    std::vector<Vector3> p, n;
-    std::vector<Vector2> uv;
-    float height = 1;
+    struct Part { std::vector<Vertex> v; std::vector<int> f; } part[3];  // near, far, shadow
 };
 
-// The tree OBJs written by tools/import_trees.py: one v/vt/vn per corner, in triangle order.
-bool loadTreeObj(const std::string& path, TreeMesh* out) {
+bool loadTreeMesh(const std::string& path, TreeMesh* out) {
     char* text = LoadFileText(path.c_str());
     if (!text) return false;
+    TreeMesh::Part* part = nullptr;
     for (char* line = text; *line;) {
         char* end = line;
         while (*end && *end != '\n') ++end;
-        float a = 0, b = 0, c = 0;
-        if (line[0] == 'v' && line[1] == ' ' && std::sscanf(line + 2, "%f %f %f", &a, &b, &c) == 3) out->p.push_back({a, b, c});
-        else if (line[0] == 'v' && line[1] == 't' && std::sscanf(line + 3, "%f %f", &a, &b) == 2) out->uv.push_back({a, 1 - b});
-        else if (line[0] == 'v' && line[1] == 'n' && std::sscanf(line + 3, "%f %f %f", &a, &b, &c) == 3) out->n.push_back({a, b, c});
+        if (!std::strncmp(line, "mesh near", 9)) part = &out->part[0];
+        else if (!std::strncmp(line, "mesh far", 8)) part = &out->part[1];
+        else if (!std::strncmp(line, "mesh shadow", 11)) part = &out->part[2];
+        else if (part && line[0] == 'v') {
+            Vertex v{};
+            float shade = 1, ao = 1;
+            if (std::sscanf(line + 1, "%f %f %f %f %f %f %f %f %f %f %f %f %f %f", &v.p.x, &v.p.y, &v.p.z, &v.n.x, &v.n.y, &v.n.z, &v.uv.x, &v.uv.y, &shade, &ao,
+                            &v.t.x, &v.t.y, &v.t.z, &v.t.w) >= 10) {
+                v.c[0] = v.c[1] = v.c[2] = (unsigned char)(std::clamp(shade, 0.0f, 1.0f) * 255);
+                v.c[3] = (unsigned char)(std::clamp(ao, 0.0f, 1.0f) * 255);
+                part->v.push_back(v);
+            }
+        } else if (part && line[0] == 'f') {
+            int a = 0, b = 0, c = 0;
+            const int n = (int)part->v.size();
+            if (std::sscanf(line + 1, "%d %d %d", &a, &b, &c) == 3 && std::min({a, b, c}) >= 0 && std::max({a, b, c}) < n) part->f.insert(part->f.end(), {a, b, c});
+        }
         line = *end ? end + 1 : end;
     }
     UnloadFileText(text);
-    if (out->p.empty() || out->uv.size() != out->p.size() || out->n.size() != out->p.size()) return false;
-    out->height = 0;
-    for (const Vector3& v : out->p) out->height = std::max(out->height, v.y);
-    return out->height > 0;
+    return !out->part[0].f.empty() && !out->part[1].f.empty() && !out->part[2].f.empty();
 }
+
+// The leaf atlas with mip levels made for cut-out foliage: colours averaged by their alpha, and the alpha of every
+// 64-texel block scaled so that as much of it passes the alpha test as in the full picture. Plain averaging
+// makes distant trees thin, dark and noisy.
+Texture2D loadFoliageAtlas(const std::string& path, float cut) {
+    Image im = LoadImage(path.c_str());
+    if (!im.data) return Texture2D{};
+    ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    const int W = im.width, H = im.height, block = 64;
+    const int bw = (W + block - 1) / block, bh = (H + block - 1) / block, c0 = (int)(cut * 255);
+    std::vector<float> share((size_t)bw * bh, 0.0f);
+    const Color* base = (const Color*)im.data;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) share[(size_t)(y / block) * bw + x / block] += base[(size_t)y * W + x].a > c0;
+    std::vector<Color> all(base, base + (size_t)W * H);
+    std::vector<unsigned char> alpha((size_t)W * H);  // the unscaled alpha of the level being shrunk
+    for (size_t i = 0; i < alpha.size(); ++i) alpha[i] = base[i].a;
+    size_t from = 0;
+    int w = W, h = H, levels = 1;
+    while (w > 1 || h > 1) {
+        const int nw = std::max(1, w / 2), nh = std::max(1, h / 2), b = std::max(1, block * nw / W);
+        const size_t to = all.size();
+        all.resize(to + (size_t)nw * nh);
+        std::vector<unsigned char> a2((size_t)nw * nh);
+        for (int y = 0; y < nh; ++y)
+            for (int x = 0; x < nw; ++x) {
+                int r = 0, g = 0, bl = 0, a = 0, ws = 0;
+                for (int k = 0; k < 4; ++k) {
+                    const size_t i = (size_t)std::min(h - 1, 2 * y + k / 2) * w + std::min(w - 1, 2 * x + (k & 1));
+                    const Color& q = all[from + i];
+                    const int wt = alpha[i] + 1;
+                    r += q.r * wt, g += q.g * wt, bl += q.b * wt, a += alpha[i], ws += wt;
+                }
+                a2[(size_t)y * nw + x] = (unsigned char)((a + 2) / 4);
+                all[to + (size_t)y * nw + x] = Color{(unsigned char)(r / ws), (unsigned char)(g / ws), (unsigned char)(bl / ws), 0};
+            }
+        for (int by = 0; by * b < nh; ++by)
+            for (int bx = 0; bx * b < nw; ++bx) {
+                int hist[256] = {}, n = 0;
+                const int x1 = std::min(nw, (bx + 1) * b), y1 = std::min(nh, (by + 1) * b);
+                for (int y = by * b; y < y1; ++y)
+                    for (int x = bx * b; x < x1; ++x) hist[a2[(size_t)y * nw + x]]++, ++n;
+                // the alpha that as large a share lies above as passed the test in the full picture
+                const float want = share[(size_t)std::min(by, bh - 1) * bw + std::min(bx, bw - 1)] / (float)(block * block) * n;
+                int t = 255, above = hist[255];
+                while (t > 1 && above < want) above += hist[--t];
+                const float k = b >= 4 ? std::clamp(c0 / (float)std::max(t, 1), 0.8f, 2.2f) : 1.0f;
+                for (int y = by * b; y < y1; ++y)
+                    for (int x = bx * b; x < x1; ++x)
+                        all[to + (size_t)y * nw + x].a = (unsigned char)std::min(255.0f, a2[(size_t)y * nw + x] * k);
+            }
+        alpha.swap(a2);
+        from = to, w = nw, h = nh, ++levels;
+    }
+    Image chain = im;
+    chain.data = all.data();
+    chain.mipmaps = levels;
+    Texture2D tex = LoadTextureFromImage(chain);  // (copies)
+    UnloadImage(im);
+    return tex;
+}
+
+enum TreeGroup { TG_FOREST, TG_PARK, TG_SINGLE, TG_SCRUB, TG_COUNT };
+const char* const kTreeGroups[TG_COUNT] = {"forest", "park", "single", "scrub"};
 
 }  // namespace
 
+// Which trees stand where: the mixes of assets/scenery/species/mixes.json for this track (by its name, else by its
+// "scenery" word, else "default"), then the "trees" lines of the venue file, the last one that covers a spot winning
+// (docs/visual_overhaul/VENUES.md).
 void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
-    const std::string dir = assetsDir + "/scenery/trees/";
+    const std::string dir = assetsDir + "/scenery/species/";
     char* text = LoadFileText((dir + "trees.json").c_str());
     if (!text) return;
     const mjson::Value root = mjson::parse(text);
     UnloadFileText(text);
-    std::vector<TreeMesh> meshes;
-    std::vector<int> conifers, broadleaf, bushes;  // indices into meshes
-    std::string atlas;
-    const mjson::Value& vs = root["variants"];
-    for (size_t i = 0; i < vs.size(); ++i) {
-        const mjson::Value& part = vs[i]["parts"][0];
-        TreeMesh tm;
-        if (!loadTreeObj(dir + part["mesh"].str(), &tm)) continue;
-        atlas = part["texture"].str();
-        const std::string kind = vs[i]["kind"].str();
-        // the tall pack trees (over 24 m in the source) are the spruces and pines
-        int id = (int)meshes.size();
-        meshes.push_back(tm);
-        if (kind == "bush") bushes.push_back(id);
-        else if (vs[i]["height"].num() > 24.0) conifers.push_back(id);
-        else broadleaf.push_back(id);
+    struct Species { std::string name; float lo, hi, radius; bool bush; TreeMesh mesh; };
+    std::vector<Species> kinds;
+    const mjson::Value& list = root["species"];
+    for (size_t i = 0; i < list.size(); ++i) {
+        const mjson::Value& j = list[i];
+        Species sp{j["name"].str(), (float)j["height"][0].num(), (float)j["height"][1].num(), (float)j["radius"].num(), j["kind"].str() == "bush", {}};
+        if (loadTreeMesh(dir + j["file"].str(), &sp.mesh)) kinds.push_back(std::move(sp));
+        else std::fprintf(stderr, "cannot read the tree %s%s\n", dir.c_str(), j["file"].str().c_str());
     }
-    if (conifers.empty() || atlas.empty()) return;
-    treeAtlas_ = LoadTexture((dir + atlas).c_str());
-    GenTextureMipmaps(&treeAtlas_);
-    SetTextureFilter(treeAtlas_, TEXTURE_FILTER_TRILINEAR);
-    foliage_ = gfx::flatTextureSet(treeAtlas_, 0.85f);
-    if (broadleaf.empty()) broadleaf = conifers;
-    if (bushes.empty()) bushes = broadleaf;
+    if (kinds.empty()) return;
+    auto kindOf = [&](const std::string& name) {
+        for (size_t k = 0; k < kinds.size(); ++k)
+            if (kinds[k].name == name) return (int)k;
+        return -1;
+    };
 
     const rr::Track& tr = *tr_;
+    struct Mix { int group = 0, side = 0; bool all = true; float s0 = 0, s1 = 0, total = 0; std::vector<std::pair<int, float>> of; };
+    std::vector<Mix> mixes;
+    struct Hedge { int side; float s0, s1, setback; };
+    std::vector<Hedge> hedges;
+    if (char* mt = LoadFileText((dir + "mixes.json").c_str())) {
+        const mjson::Value mj = mjson::parse(mt);
+        UnloadFileText(mt);
+        // (the default first, so that what a theme or a track leaves out is still there)
+        for (const std::string& key : {std::string("default"), tr.scenery(), tr.name()})
+            for (int g = 0; g < TG_COUNT; ++g) {
+                const mjson::Value& m = mj[key.c_str()][kTreeGroups[g]];
+                Mix mix;
+                mix.group = g;
+                for (size_t i = 0; i + 1 < m.size(); i += 2) {
+                    const int k = kindOf(m[i].str());
+                    if (k >= 0 && m[i + 1].num() > 0) mix.of.push_back({k, (float)m[i + 1].num()}), mix.total += (float)m[i + 1].num();
+                }
+                if (!mix.of.empty()) mixes.push_back(mix);
+            }
+    }
+    for (const std::string& line : treeLines_) {
+        // trees GROUP [left|right|both S0 S1] SPECIES WEIGHT ...      trees hedge left|right|both S0 S1 [SETBACK]
+        std::istringstream ss(line);
+        std::string group, tok;
+        ss >> group;
+        std::vector<std::string> words;
+        while (ss >> tok) words.push_back(tok);
+        Mix mix;
+        size_t at = 0;
+        bool ok = true;
+        if (words.size() >= 3 && (words[0] == "left" || words[0] == "right" || words[0] == "both")) {
+            mix.side = words[0] == "left" ? 1 : words[0] == "right" ? -1 : 0;
+            mix.s0 = (float)std::atof(words[1].c_str()), mix.s1 = (float)std::atof(words[2].c_str());
+            mix.all = mix.s0 == 0 && mix.s1 == 0;
+            at = 3;
+        }
+        if (group == "hedge" && at == 3) {
+            const float back = words.size() > 3 ? (float)std::atof(words[3].c_str()) : 8.0f;
+            for (int side : {1, -1})
+                if (mix.side == 0 || mix.side == side) hedges.push_back({side, mix.s0, mix.all ? tr.length() : mix.s1, back});
+            continue;
+        }
+        mix.group = (int)(std::find(std::begin(kTreeGroups), std::end(kTreeGroups), group) - std::begin(kTreeGroups));
+        ok = mix.group < TG_COUNT && at < words.size();
+        for (; ok && at < words.size(); at += 2) {
+            const int k = kindOf(words[at]);
+            const float w = at + 1 < words.size() ? (float)std::atof(words[at + 1].c_str()) : 1.0f;
+            ok = k >= 0 && w > 0;
+            if (ok) mix.of.push_back({k, w}), mix.total += w;
+        }
+        if (ok) mixes.push_back(mix);
+        else std::fprintf(stderr, "venue file: cannot read 'trees%s' (line ignored)\n", line.c_str());
+    }
+    // u: 0..1. The spot is `near` a track distance and side, or far from the road altogether.
+    auto pickKind = [&](int group, bool near, float s, int side, float u) {
+        const Mix* m = nullptr;
+        for (const Mix& x : mixes)
+            if (x.group == group && (x.all || (near && (x.side == 0 || x.side == side) && tr.inSpan(s, x.s0, x.s1)))) m = &x;
+        if (!m) return -1;
+        u *= m->total;
+        for (const auto& [k, w] : m->of)
+            if ((u -= w) <= 0) return k;
+        return m->of.back().first;
+    };
+
+    treeAtlas_ = loadFoliageAtlas(dir + "atlas.png", 0.45f);
+    SetTextureFilter(treeAtlas_, TEXTURE_FILTER_TRILINEAR);
+    foliage_ = gfx::flatTextureSet(treeAtlas_, 0.85f);
+
     const Grid& G = nearGrid_;
     const int sd = (int)seed + 77;
-    const float cellSize = 5.5f, tile = 96.0f;
-    struct Inst { int m; Vector3 base; float yaw, scale; Vector3 tint; };
+    const float cellSize = 5.5f, tile = 48.0f;
+    struct Inst { int m; Vector3 base; float yaw, scale; Vector3 tint; float wide = 1; };  // wide: how much stouter than its kind
     std::map<std::pair<int, int>, std::vector<Inst>> tiles;
     int count = 0;
-    for (float y = G.z0 + 10; y < G.z0 + (G.nz - 1) * G.step - 10; y += cellSize)
+    auto put = [&](const Inst& in) {
+        tiles[{(int)std::floor(in.base.x / tile), (int)std::floor(in.base.z / tile)}].push_back(in);
+        ++count;
+    };
+    std::vector<float> rowY;
+    for (float y = G.z0 + 10; y < G.z0 + (G.nz - 1) * G.step - 10; y += cellSize) rowY.push_back(y);
+    std::vector<std::vector<Inst>> rows(rowY.size());
+    parallelFor((int)rowY.size(), [&](int row) {
+        const float y = rowY[row];
         for (float x = G.x0 + 10; x < G.x0 + (G.nx - 1) * G.step - 10; x += cellSize) {
             int cx = (int)std::floor(x / cellSize), cy = (int)std::floor(y / cellSize);
             float wx = x + (hashf(cx, cy, sd) - 0.5f) * cellSize * 0.9f;
@@ -1039,16 +1494,24 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             float forest = plantation(p);
             float dist;
             bool verge = false, forestLine = false;
+            float park = 0;
             float vergeP = 0.5f;
+            float spotS = 0;
+            int spotSide = 0;
             int i = nearest(p, 400.0f, &dist);
             if (i >= 0) {
                 rr::TrackLoc loc = tr.locate(p, i, 4);
                 float al = std::fabs(loc.lateral);
                 const int sideT = loc.lateral > 0 ? 1 : -1;
+                spotS = loc.s, spotSide = sideT;
                 float barrier = tr.barrierOffset(loc.s, sideT, loc.halfWidth);
                 // the "forest" lines of the track file bring the trees up to the fence, with undergrowth in front
                 const float fb = forestBias(loc.s, sideT);
                 forestLine = fb > 0;
+                float back = -1;
+                forestStyle(loc.s, sideT, &back, &park);
+                if (builtUpon(loc.s, sideT, al - barrier)) continue;
+                if (back >= 0 && al < barrier + back) continue;
                 if (al < barrier + (fb > 0 ? 5.0f : 14.0f)) {  // keep the runoff and the view clear
                     // (scrub along the fence: on a woodland track in the forest lines, a little less in the meadows)
                     if ((fb > 0.3f || (tr.scenery() == "forest" && fb != 0)) && al > barrier + 2.0f) verge = true;
@@ -1059,94 +1522,143 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
                 if (fb >= 0) forest = fb <= 0 ? 0.0f : std::max(forest, fb * (0.6f + 0.4f * fbm(wx / 41.0f, wz / 41.0f, 3, (int)seed_ + 52)));
                 forest *= smoothstepf(barrier + (fb > 0 ? 3.5f : 10.0f), barrier + (fb > 0 ? 8.0f : 16.0f), al);
                 if (tr.hasPit() && tr.inPitArea(loc.s)) forest *= smoothstepf(88.0f, 96.0f, al);  // as the trees
+                // an authored wood is thinner behind its front hundred metres, which hide the rest
+                if (back >= 0) forest *= 1.0f - 0.65f * smoothstepf(barrier + back + 50.0f, barrier + back + 120.0f, al);
             }
-            float r = hashf(cx, cy, sd + 2);
-            int m = -1;
-            float scale = 1;
-            int pick = (int)(hashf(cx, cy, sd + 3) * 1000);
+            const float r = hashf(cx, cy, sd + 2), u = hashf(cx, cy, sd + 3), wood = forest * (forestLine ? 0.84f : 0.92f);
+            int group = -1;
             if (verge) {
                 if (hashf(cx, cy, sd + 60) > vergeP) continue;
-                m = bushes[pick % bushes.size()];
-                scale = 1.5f + 1.9f * hashf(cx, cy, sd + 4);
-            } else if (r < forest * (forestLine ? 0.84f : 0.92f)) {
-                m = conifers[pick % conifers.size()];
-                scale = forestLine ? 16.0f + 11.0f * hashf(cx, cy, sd + 4) : 13.0f + 8.0f * hashf(cx, cy, sd + 4);
-            } else if (r < forest * (forestLine ? 0.84f : 0.92f) + (forestLine ? 0.16f : 0.08f) * smoothstepf(0.05f, 0.4f, forest) + 0.012f) {
-                bool bush = hashf(cx, cy, sd + 5) < (forestLine ? 0.45f : 0.55f);
-                m = bush ? bushes[pick % bushes.size()] : broadleaf[pick % broadleaf.size()];
-                scale = bush ? 1.4f + 2.2f * hashf(cx, cy, sd + 4) : 7.0f + 7.0f * hashf(cx, cy, sd + 4);
+                group = TG_SCRUB;
+            } else if (r < wood) {
+                group = hashf(cx, cy, sd + 9) < park ? TG_PARK : TG_FOREST;
+            } else if (r < wood + (forestLine ? 0.16f : 0.08f) * smoothstepf(0.05f, 0.4f, forest) + 0.012f) {
+                group = hashf(cx, cy, sd + 5) < (forestLine ? 0.45f : 0.55f) ? TG_SCRUB : TG_SINGLE;
             }
+            if (group < 0) continue;
+            const int m = pickKind(group, i >= 0, spotS, spotSide, u);
             if (m < 0) continue;
+            const Species& sp = kinds[m];
+            const float height = (sp.lo + (sp.hi - sp.lo) * hashf(cx, cy, sd + 4)) * (0.88f + 0.24f * hashf(cx, cy, sd + 12)), crown = sp.radius * height;
+            // wide crowns: fewer of them
+            if (group <= TG_PARK && crown > cellSize && hashf(cx, cy, sd + 10) > cellSize * cellSize / (crown * crown) * 1.15f) continue;
+            // and none reaching over the fence
+            if (i >= 0 && !verge && !clearOf(p, std::min(0.75f * crown, 7.0f))) continue;
             // not on steep banks
             float h0 = groundHeight(wx - 2, wz), h1 = groundHeight(wx + 2, wz);
             float h2 = groundHeight(wx, wz - 2), h3 = groundHeight(wx, wz + 2);
             if (std::max(std::fabs(h1 - h0), std::fabs(h3 - h2)) > 2.4f) continue;
-            float hue = hashf(cx, cy, sd + 6);
-            Vector3 tint = {0.82f + 0.2f * hue, 0.86f + 0.16f * hashf(cx, cy, sd + 7), 0.8f + 0.12f * hue};
-            Inst in{m, {wx, std::min({h0, h1, h2, h3}) - 0.1f, wz}, hashf(cx, cy, sd + 8) * 2 * PI, scale / meshes[m].height, tint};
-            tiles[{(int)std::floor(wx / tile), (int)std::floor(wz / tile)}].push_back(in);
-            ++count;
+            // no two trees the same green: lighter and darker, yellower and bluer; neighbours resemble each other
+            const float stand = fbm(wx / 60.0f + 9.0f, wz / 60.0f, 3, sd + 11) - 0.5f;
+            const float hue = 0.8f * (hashf(cx, cy, sd + 6) - 0.5f) + 0.9f * stand + (hashf(cx, cy, sd + 13) < 0.07f ? 0.6f : 0.0f);
+            const float light = 0.72f + 0.42f * hashf(cx, cy, sd + 7) + 0.25f * stand;
+            const Vector3 tint = {light * (1.0f + 0.42f * hue), light * (1.0f + 0.06f * hue), light * (1.0f - 0.34f * hue)};
+            rows[row].push_back({m, {wx, std::min({h0, h1, h2, h3}) - 0.1f, wz}, hashf(cx, cy, sd + 8) * 2 * PI, height, tint, 0.86f + 0.30f * hashf(cx, cy, sd + 14)});
         }
-    // one mesh per kind of tree, in two levels of detail
-    treeTypes_.assign(meshes.size(), TreeType{});
-    for (size_t k = 0; k < meshes.size(); ++k) {
-        const TreeMesh& m = meshes[k];
-        TreeType& tt = treeTypes_[k];
-        tt.bush = std::find(bushes.begin(), bushes.end(), (int)k) != bushes.end();
-        // the lower branches inside a plantation get little light
-        const float aoFloor = std::find(conifers.begin(), conifers.end(), (int)k) != conifers.end() ? 0.35f : 0.6f;
-        for (int lod = 0; lod < 2; ++lod) {
-            // far away only the big cards that span the tree's height are kept
-            std::vector<int> tris;
-            for (int q = 0; q + 2 < (int)m.p.size(); q += 3) {
-                float lo = std::min({m.p[q].y, m.p[q + 1].y, m.p[q + 2].y}), hi = std::max({m.p[q].y, m.p[q + 1].y, m.p[q + 2].y});
-                // (a broadleaf tree's big cards alone are bare trunks and branches, which read as dark specks far off)
-                if (lod == 0 || hi - lo > 0.5f * m.height || aoFloor > 0.5f) tris.push_back(q);
+    });
+    for (const auto& row : rows)
+        for (const Inst& in : row) put(in);
+    if (const int hk = kindOf("hedge"); hk >= 0)
+        for (const Hedge& h : hedges) {
+            const float len = h.s1 >= h.s0 ? h.s1 - h.s0 : h.s1 - h.s0 + tr.length();
+            for (float d = 0; d < len; d += 3.7f) {
+                const float s = std::fmod(h.s0 + d + 2 * tr.length(), tr.length());
+                const rr::TrackSample& q = tr.at(tr.indexAt(s));
+                const float lat = h.side * (tr.barrierOffset(s, h.side, q.halfWidth) + h.setback);
+                const Vec2 p{q.p.x + q.n.x * lat, q.p.y + q.n.y * lat};
+                if (!clearOf(p, std::min(h.setback, 3.0f) - 0.5f) || builtUpon(s, h.side, h.setback)) continue;
+                const float light = 0.88f + 0.2f * hashf((int)d, h.side, sd + 71);
+                put({hk, {p.x, groundHeight(p.x, -p.y) - 0.12f, -p.y}, std::atan2(q.t.y, q.t.x), 1.9f, {light, light, light}});
             }
-            if (lod == 1 && tris.size() < 2) {
-                tt.lod[1] = tt.lod[0];
-                continue;
+        }
+
+    // palms SIDE s0 s1 setback depth spacing: an oil-palm plantation in rows
+    if (const int pk = kindOf("palm"); pk >= 0)
+        for (const rr::Track::Feature& f : features_) {
+            if (f.kind != "palms") continue;
+            const auto arg = [&](size_t i, float d) { return i < f.args.size() ? f.args[i] : d; };
+            const float L = tr.length(), back = arg(0, 14), depth = arg(1, 30), sp = std::max(5.0f, arg(2, 9));
+            const float len = f.s1 - f.s0 >= L - 1 ? L : std::fmod(f.s1 - f.s0 + L, L);
+            for (int side : {1, -1}) {
+                if (f.side != 0 && f.side != side) continue;
+                const int ps = (int)f.s0 * 13 + side;
+                int row = 0;
+                for (float z = back; z <= back + depth; z += sp * 0.87f, ++row)
+                    for (float d = (row & 1) * sp * 0.5f; d < len; d += sp) {
+                        const int i = (int)(d / sp);
+                        const float s = f.s0 + d + (hashf(i, row, ps) - 0.5f) * 2.0f;
+                        const rr::TrackSample& q = tr.at(tr.indexAt(s));
+                        const float beyond = z + (hashf(i, row, ps + 1) - 0.5f) * 2.0f, lat = tr.barrierOffset(s, side, q.halfWidth) + beyond;
+                        const Vec2 p = tr.pointAt(s, side * lat);
+                        if (hashf(i, row, ps + 2) < 0.07f || !clearOf(p, 7.0f)) continue;
+                        bool stands = false;
+                        for (const rr::Track::Feature& g : features_) {
+                            float from = 0, to = 0;
+                            if (g.kind == "grandstand" && (g.side == 0 || g.side == side) && tr.inSpan(s, g.s0 - 5, g.s1 + 5) && featureFootprint(g, &from, &to))
+                                stands |= beyond > from - 3 && beyond < to + 3;
+                        }
+                        // on the inside of a bend the rows of a long span fold over each other
+                        if (stands || (std::fabs(q.curvature) * lat > 0.9f && q.curvature * side > 0)) continue;
+                        const float light = 0.72f + 0.4f * hashf(i, row, ps + 5), hue = hashf(i, row, ps + 6) - 0.5f;
+                        put({pk, {p.x, groundHeight(p.x, -p.y) - 0.15f, -p.y}, 6.28f * hashf(i, row, ps + 4), 8.0f + 5.5f * hashf(i, row, ps + 3),
+                             {light * (1 + 0.25f * hue), light, light * (1 - 0.2f * hue)}, 1.05f + 0.3f * hashf(i, row, ps + 7)});
+                    }
             }
+        }
+
+    treeTypes_.assign(kinds.size(), TreeType{});
+    for (size_t k = 0; k < kinds.size(); ++k) {
+        treeTypes_[k].bush = kinds[k].bush;
+        treeTypes_[k].radius = std::min(kinds[k].radius, 0.45f);
+        for (int part = 0; part < 3; ++part) {
+            const TreeMesh::Part& q = kinds[k].mesh.part[part];
             gfx::MeshBuilder mb;
-            for (int q : tris) {
-                int first = -1;
-                for (int c = 0; c < 3; ++c) {
-                    Vertex vx{};
-                    vx.p = m.p[q + c];
-                    vx.n = m.n[q + c];
-                    vx.uv = m.uv[q + c];
-                    float up = std::sqrt(std::clamp(vx.p.y / m.height, 0.0f, 1.0f));
-                    vx.c[0] = vx.c[1] = vx.c[2] = 255;
-                    vx.c[3] = (unsigned char)((aoFloor + (1 - aoFloor) * up) * 255);
-                    int id = mb.add(vx);
-                    if (first < 0) first = id;
-                }
-                mb.tri(first, first + 1, first + 2);
-            }
+            for (const Vertex& v : q.v) mb.add(v);
+            for (size_t f = 0; f + 2 < q.f.size(); f += 3) mb.tri(q.f[f], q.f[f + 1], q.f[f + 2]);
             std::vector<Mesh> built = mb.build();
-            tt.lod[lod] = built.empty() ? Mesh{} : built[0];
+            treeTypes_[k].lod[part] = built.empty() ? Mesh{} : built[0];
         }
     }
     // tiles: instance matrices (yaw, uniform scale, position; the tint in the bottom row)
-    for (auto& [key, list] : tiles) {
-        TreeTile tile;
-        tile.inst.assign(meshes.size(), {});
-        tile.box = {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
-        for (const Inst& in : list) {
-            float c = std::cos(in.yaw) * in.scale, s = std::sin(in.yaw) * in.scale;
+    for (auto& [key, insts] : tiles) {
+        TreeTile t;
+        t.inst.assign(kinds.size(), {});
+        t.box = {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+        for (const Inst& in : insts) {
+            float c = std::cos(in.yaw) * in.scale * in.wide, s = std::sin(in.yaw) * in.scale * in.wide;
             Matrix M{};
             M.m0 = c; M.m1 = 0; M.m2 = -s; M.m3 = in.tint.x;
             M.m4 = 0; M.m5 = in.scale; M.m6 = 0; M.m7 = in.tint.y;
             M.m8 = s; M.m9 = 0; M.m10 = c; M.m11 = in.tint.z;
             M.m12 = in.base.x; M.m13 = in.base.y; M.m14 = in.base.z; M.m15 = 1;
             // raylib's Matrix is stored row by row; the shader reads columns
-            tile.inst[in.m].push_back(MatrixTranspose(M));
+            t.inst[in.m].push_back(MatrixTranspose(M));
             treeTypes_[in.m].total++;
-            float h = meshes[in.m].height * in.scale, r = 0.5f * h;
-            tile.box.min = Vector3Min(tile.box.min, {in.base.x - r, in.base.y, in.base.z - r});
-            tile.box.max = Vector3Max(tile.box.max, {in.base.x + r, in.base.y + h, in.base.z + r});
+            float h = in.scale, r = std::max(0.2f, kinds[in.m].radius) * in.scale * in.wide;
+            t.box.min = Vector3Min(t.box.min, {in.base.x - r, in.base.y, in.base.z - r});
+            t.box.max = Vector3Max(t.box.max, {in.base.x + r, in.base.y + h, in.base.z + r});
         }
-        treeTiles_.push_back(std::move(tile));
+        treeTiles_.push_back(std::move(t));
+    }
+    {   // the boxes of the 96 m tiles
+        std::map<std::pair<int, int>, BoundingBox> whole;
+        auto parent = [](std::pair<int, int> k) { return std::pair<int, int>{(int)std::floor(k.first / 2.0f), (int)std::floor(k.second / 2.0f)}; };
+        size_t i = 0;
+        for (const auto& kv : tiles) {
+            const BoundingBox& b = treeTiles_[i++].box;
+            const auto [it, isNew] = whole.try_emplace(parent(kv.first), b);
+            if (!isNew) it->second = {Vector3Min(it->second.min, b.min), Vector3Max(it->second.max, b.max)};
+        }
+        i = 0;
+        std::vector<std::pair<std::pair<int, int>, int>> order;
+        for (const auto& kv : tiles) {
+            order.push_back({parent(kv.first), (int)i});
+            treeTiles_[i++].lodBox = whole[parent(kv.first)];
+        }
+        std::stable_sort(order.begin(), order.end());
+        std::vector<TreeTile> sorted;
+        for (const auto& o : order) sorted.push_back(std::move(treeTiles_[o.second]));
+        treeTiles_ = std::move(sorted);
     }
     for (TreeType& tt : treeTypes_)
         for (auto& pass : tt.vbo)
@@ -1154,7 +1666,7 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
     treeMat_.layer[0] = &foliage_;
     treeMat_.alphaCut = 0.45f;
     treeMat_.doubleSided = true;
-    treeMat_.translucency = 0.7f;
+    treeMat_.translucency = 0.85f;
     treeMat_.vertexTint = true;
     treeMat_.roughness = 1.0f;
     std::printf("trees: %d\n", count);
@@ -1167,318 +1679,51 @@ bool TrackScene::garagesAt(float s) const {
     return tr.hasPit() && tr.inSpan(s, tr.pit().lane_start_s + 10.0f, tr.pit().lane_end_s - 10.0f);
 }
 
-bool TrackScene::grandstandAt(float s) const {
-    const rr::Track& tr = *tr_;
-    return tr.hasPit() && tr.inSpan(s, tr.pit().lane_start_s + 30.0f, tr.pit().lane_start_s + 200.0f);
-}
-
 float TrackScene::flatUntil(float s, int side, float hw) const {
     const rr::Track& tr = *tr_;
     if (tr.hasPit() && side == tr.pit().side && tr.inPitArea(s)) return hw + rr::Track::kPitBarrier + pitReach(s);
-    if (tr.hasPit() && side != tr.pit().side && grandstandAt(s)) return hw + tr.runoff() + 24.0f;
     float flat = tr.barrierOffset(s, side, hw);
     // the ground stays level under the stands and buildings the feature lines put beside the track
-    for (const rr::Track::Feature& f : tr.features()) {
+    for (const rr::Track::Feature& f : features_) {
         if ((f.side != 0 && f.side != side) || (f.kind != "grandstand" && f.kind != "building") || !tr.inSpan(s, f.s0, f.s1))
             continue;
-        auto arg = [&](size_t i, float d) { return i < f.args.size() ? f.args[i] : d; };
-        if (f.kind == "grandstand") flat = std::max(flat, tr.barrierOffset(s, side, hw) + arg(1, 6.0f) + std::clamp(arg(0, 8.0f), 3.0f, 24.0f) * 0.9f + 5.0f);
-        else flat = std::max(flat, tr.barrierOffset(s, side, hw) + arg(1, 14.0f) + arg(2, 16.0f) + 3.0f);
+        float from = 0, to = 0;
+        featureFootprint(f, &from, &to);
+        flat = std::max(flat, tr.barrierOffset(s, side, hw) + to + 3.0f);
     }
     return flat;
 }
 
-namespace {
-
-// A six-sided block from its eight corners (bottom four, then the top four, in the same order),
-// faces turned outwards; the bottom face only when asked (overhangs). ao darkens the lower edge.
-void block(gfx::MeshBuilder& mb, const Vector3 c[8], bool bottom = false, float aoLow = 1.0f) {
-    Vector3 mid = {0, 0, 0};
-    for (int k = 0; k < 8; ++k) mid = Vector3Add(mid, Vector3Scale(c[k], 0.125f));
-    auto face = [&](Vector3 a, Vector3 b, Vector3 cc, Vector3 d, float aoA, float aoB, float aoC, float aoD) {
-        Vector3 n = Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(cc, a));
-        Vector3 centre = Vector3Scale(Vector3Add(Vector3Add(a, b), Vector3Add(cc, d)), 0.25f);
-        if (Vector3DotProduct(n, Vector3Subtract(centre, mid)) < 0) {
-            std::swap(b, d);
-            std::swap(aoB, aoD);
-        }
-        float lu = Vector3Distance(a, b), lv = Vector3Distance(a, d);
-        mb.reserve(4);
-        Vector3 nn = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(cc, a)));
-        Vertex va = vert(a, nn, {0, 0}), vb = vert(b, nn, {lu, 0}), vc = vert(cc, nn, {lu, lv}), vd = vert(d, nn, {0, lv});
-        va.c[3] = (unsigned char)(aoA * 255); vb.c[3] = (unsigned char)(aoB * 255);
-        vc.c[3] = (unsigned char)(aoC * 255); vd.c[3] = (unsigned char)(aoD * 255);
-        for (Vertex* v : {&va, &vb, &vc, &vd}) v->c[0] = v->c[1] = v->c[2] = 255;
-        int ia = mb.add(va), ib = mb.add(vb), ic = mb.add(vc), id = mb.add(vd);
-        mb.tri(ia, ib, ic);
-        mb.tri(ia, ic, id);
-    };
-    for (int k = 0; k < 4; ++k) {
-        int j = (k + 1) % 4;
-        face(c[k], c[j], c[j + 4], c[k + 4], aoLow, aoLow, 1, 1);
-    }
-    face(c[4], c[5], c[6], c[7], 1, 1, 1, 1);
-    if (bottom) face(c[0], c[1], c[2], c[3], aoLow, aoLow, aoLow, aoLow);
-}
-
-// A vertical cylinder (tyre stacks): n sides, no caps but the top.
-void cylinder(gfx::MeshBuilder& mb, Vector3 base, float r, float h, int n, unsigned char tint) {
-    mb.reserve(n * 4 + n + 2);
-    for (int k = 0; k < n; ++k) {
-        float a0 = 2 * PI * k / n, a1 = 2 * PI * (k + 1) / n;
-        Vector3 d0 = {std::cos(a0), 0, std::sin(a0)}, d1 = {std::cos(a1), 0, std::sin(a1)};
-        Vector3 p0 = Vector3Add(base, Vector3Scale(d0, r)), p1 = Vector3Add(base, Vector3Scale(d1, r));
-        Vertex v[4] = {vert(p0, d0, {r * a0, 0}), vert(p1, d1, {r * a1, 0}), vert(Vector3Add(p1, {0, h, 0}), d1, {r * a1, h}),
-                       vert(Vector3Add(p0, {0, h, 0}), d0, {r * a0, h})};
-        int id[4];
-        for (int q = 0; q < 4; ++q) {
-            v[q].c[0] = v[q].c[1] = v[q].c[2] = tint;
-            v[q].c[3] = q < 2 ? 150 : 255;
-            id[q] = mb.add(v[q]);
-        }
-        // outward faces: counter-clockwise seen from outside
-        mb.tri(id[0], id[2], id[1]);
-        mb.tri(id[0], id[3], id[2]);
-    }
-    Vertex c = vert(Vector3Add(base, {0, h, 0}), {0, 1, 0}, {0, 0});
-    c.c[0] = c.c[1] = c.c[2] = tint;
-    int ic = mb.add(c);
-    int first = -1;
-    for (int k = 0; k <= n; ++k) {
-        float a = 2 * PI * k / n;
-        Vertex v = vert(Vector3Add(base, {std::cos(a) * r, h, std::sin(a) * r}), {0, 1, 0}, {std::cos(a) * r, std::sin(a) * r});
-        v.c[0] = v.c[1] = v.c[2] = tint;
-        int id = mb.add(v);
-        if (first >= 0) mb.tri(ic, id, id - 1);
-        first = id;
-    }
-}
-
-}  // namespace
-
-void TrackScene::buildProps(const std::string& assetsDir) {
+// The paddock's ground: worn asphalt behind the garages, out to where the land begins. (What stands on it, and the
+// rest of the trackside, is venue.cpp's.)
+void TrackScene::buildProps(const std::string&) {
     const rr::Track& tr = *tr_;
-    const float L = tr.length();
-    // a point beside the track: s along it, lateral offset, absolute height
-    auto TP = [&](float s, float lat, float h) { return W(tr.pointAt(s, lat), h); };
-    auto ground = [&](float s, float lat) {
-        const auto& a = tr.at(tr.indexAt(s));
-        return edgeProfile(a.z, a.bank, a.halfWidth, lat);
-    };
-    // a block between two track distances and two lateral offsets (any order), heights h0..h1
-    auto blk = [&](gfx::MeshBuilder& mb, float s0, float s1, float l0, float l1, float h0, float h1, bool bottom = false,
-                   float ao = 1.0f) {
-        Vector3 c[8] = {TP(s0, l0, h0), TP(s1, l0, h0), TP(s1, l1, h0), TP(s0, l1, h0),
-                        TP(s0, l0, h1), TP(s1, l0, h1), TP(s1, l1, h1), TP(s0, l1, h1)};
-        block(mb, c, bottom, ao);
-    };
-    gfx::MeshBuilder white, glass, steel, seats, slab, tyres, fence, orange;
-
-    if (tr.hasPit()) {
-        const int ps = tr.pit().side;
-        const float hw = tr.at(tr.indexAt(tr.pit().lane_start_s)).halfWidth;
-        const float F = ps * (hw + rr::Track::kPitBarrier + 0.3f);  // garage fronts
-        const float D = ps * 14.0f;                                 // depth
-        float s0 = tr.pit().lane_start_s + 10.0f, s1 = tr.pit().lane_end_s - 10.0f;
-        float len = std::fmod(s1 - s0 + L, L);
-        int bays = std::max(1, (int)(len / 8.0f));
-        float bay = len / bays;
-        // The pit straight slopes: each bay sits on its own ground (the lowest corner of
-        // its footprint), so the building steps down the hill with deep foundations.
-        auto bayGround = [&](float a, float e) {
-            return std::max({ground(a, F), ground(e, F), ground(a, F + D), ground(e, F + D)}) + 0.04f;
-        };
-        for (int b = 0; b < bays; ++b) {
-            float a = s0 + b * bay, e = a + bay;
-            const float g = bayGround(a, e);
-            // pillar and side wall between garages, the back wall, the floor
-            blk(white, a, a + 0.6f, F, F + D, g - 4.0f, g + 4.4f, false, 0.6f);
-            blk(white, a, e, F + D * 0.93f, F + D, g - 4.0f, g + 4.4f, false, 0.5f);
-            blk(white, a, e, F, F + D, g - 4.0f, g - 0.3f, false, 0.6f);  // foundation, under the floor
-            // the garage floor (inside, dark)
-            blk(slab, a + 0.6f, e, F, F + D * 0.93f, g - 0.3f, g + 0.01f, false, 0.4f);
-            // half-open roller door
-            blk(steel, a + 0.6f, e, F + ps * 0.25f, F + ps * 0.35f, g + 2.9f, g + 4.4f);
-            // upper floor: glass front, solid block behind, roof slab overhanging the pit lane
-            blk(glass, a, e, F, F + ps * 0.25f, g + 4.4f, g + 7.4f);
-            blk(white, a, e, F + ps * 0.25f, F + D, g + 4.4f, g + 7.4f);
-            blk(white, a, e, F - ps * 2.2f, F + D + ps * 0.3f, g + 7.4f, g + 7.9f, true, 0.8f);
-            // a team colour band along the fascia
-            blk(orange, a, e, F - ps * 2.25f, F - ps * 2.2f, g + 7.45f, g + 7.85f);
-        }
-        // the closed ends of the building
-        {
-            const float g = bayGround(s1 - bay, s1);
-            blk(white, s1, s1 + 0.6f, F, F + D, g - 4.0f, g + 7.4f, false, 0.6f);
-            const float g0 = bayGround(s0, s0 + bay);
-            blk(white, s0 - 0.6f, s0, F, F + D, g0 - 4.0f, g0 + 7.4f, false, 0.6f);
-        }
-        // the paddock behind: worn asphalt out to where the land begins
-        {
-            Strip st{&slab};
-            for (int i = 0; i <= tr.size(); ++i) {
-                float s = i >= tr.size() ? L : tr.at(i).s;
-                if (!tr.inPitArea(s)) { st.cut(); continue; }
-                const auto& sm = tr.at(i);
-                float in = ps * (sm.halfWidth + rr::Track::kPitBarrier + (garagesAt(s) ? 0.3f + 14.0f : 0.3f));
-                float out = ps * (sm.halfWidth + rr::Track::kPitBarrier + pitReach(s));
-                Vertex v0 = vert(W(sm.p + sm.n * in, ground(s, in)), {0, 1, 0}, {in, s});
-                Vertex v1 = vert(W(sm.p + sm.n * out, ground(s, out)), {0, 1, 0}, {out, s});
-                for (Vertex* v : {&v0, &v1}) v->c[0] = v->c[1] = v->c[2] = 255;
-                std::vector<Vertex> r = {v0, v1};
-                if (ps < 0) std::swap(r[0], r[1]);
-                st.ring(r);
-            }
-        }
-
-        // grandstand across the pit straight: stepped concrete, coloured seats, a cantilever roof
-        {
-            const int os = -ps;
-            const float L0 = hw + tr.runoff() + 2.0f;
-            float a0 = tr.pit().lane_start_s + 40.0f, a1 = tr.pit().lane_start_s + 190.0f;
-            const int rows = 16;
-            const float depth = 0.9f, rise = 0.48f, base = 1.4f;
-            for (float a = a0; a < a1 - 0.1f; a += 10.0f) {
-                float e = std::min(a + 10.0f, a1);
-                int sec = (int)((a - a0) / 10.0f);
-                // each 10 m section on its own ground, stepping with the slope
-                const float g0 = std::min({ground(a, os * L0), ground(e, os * L0), ground(a, os * (L0 + rows * depth)),
-                                           ground(e, os * (L0 + rows * depth))}) + 0.02f;
-                for (int r = 0; r < rows; ++r) {
-                    float l0 = os * (L0 + r * depth), l1 = os * (L0 + (r + 1) * depth);
-                    float top = g0 + base + r * rise;
-                    blk(white, a, e, l0, l1, g0 - 3.0f, top, false, 0.7f);
-                    // seats: blocks of colour, a lettered pattern across sections
-                    blk(seats, a + 0.2f, e - 0.2f, os * (L0 + r * depth + 0.25f), os * (L0 + r * depth + 0.7f), top, top + 0.42f);
-                    (void)sec;
-                }
-                float back = os * (L0 + rows * depth);
-                float topRow = g0 + base + rows * rise;
-                blk(white, a, e, back, back + os * 0.4f, g0 - 3.0f, topRow + 3.2f, false, 0.7f);  // back wall
-                blk(steel, a, a + 0.4f, back - os * 0.2f, back + os * 0.2f, topRow, topRow + 3.6f);  // roof column
-                // the roof slopes up towards the track
-                Vector3 c[8] = {TP(a, back + os * 0.4f, topRow + 3.6f), TP(e, back + os * 0.4f, topRow + 3.6f),
-                                TP(e, os * (L0 - 1.5f), topRow + 4.6f), TP(a, os * (L0 - 1.5f), topRow + 4.6f),
-                                TP(a, back + os * 0.4f, topRow + 3.85f), TP(e, back + os * 0.4f, topRow + 3.85f),
-                                TP(e, os * (L0 - 1.5f), topRow + 4.85f), TP(a, os * (L0 - 1.5f), topRow + 4.85f)};
-                block(steel, c, true, 0.7f);
-            }
-            for (float end : {a0 - 0.4f, a1}) {
-                const float g0 = std::min(ground(end, os * L0), ground(end, os * (L0 + rows * depth))) + 0.02f;
-                blk(white, end, end + 0.4f, os * L0, os * (L0 + rows * depth + 0.4f), g0 - 3.0f, g0 + base + rows * rise + 3.2f);
-            }
-        }
-
-        // catch fences on the concrete walls of the pit straight
-        for (int side : {1, -1}) {
-            if (side == ps) continue;  // the garages face the pit lane
-            float a0 = tr.pit().entry_s, a1 = tr.pit().exit_s;
-            float span = std::fmod(a1 - a0 + L, L);
-            for (float d = 0; d < span; d += 3.0f) {
-                float s = a0 + d, e = a0 + std::min(d + 3.0f, span);
-                if (!tr.inPitArea(s) || !tr.inPitArea(e)) continue;  // on the concrete only
-                const auto& sm = tr.at(tr.indexAt(s));
-                float off = side * (tr.barrierOffset(s, side, sm.halfWidth) + 0.29f);
-                float h0 = ground(s, off) + 0.95f, h1 = ground(e, off) + 0.95f;
-                // the mesh, both sides
-                Vector3 p0 = TP(s, off, h0), p1 = TP(e, off, h1), p2 = TP(e, off, h1 + 3.0f), p3 = TP(s, off, h0 + 3.0f);
-                quad(fence, p0, p1, p2, p3, {s, 0}, {e, 0}, {e, 3.0f}, {s, 3.0f});
-                // a post
-                blk(steel, s, s + 0.08f, off - 0.04f, off + 0.04f, h0 - 0.3f, h0 + 3.1f);
-            }
-        }
+    if (!tr.hasPit()) return;
+    const int ps = tr.pit().side;
+    gfx::MeshBuilder slab;
+    Strip st{&slab};
+    for (int i = 0; i <= tr.size(); ++i) {
+        const float s = i >= tr.size() ? tr.length() : tr.at(i).s;
+        if (!tr.inPitArea(s)) { st.cut(); continue; }
+        const auto& sm = tr.at(i);
+        const float in = ps * (sm.halfWidth + rr::Track::kPitBarrier + (garagesAt(s) ? 0.3f + 14.0f : 0.3f));
+        const float out = ps * (sm.halfWidth + rr::Track::kPitBarrier + pitReach(s));
+        auto g = [&](float lat) { return edgeProfile(sm.z, sm.bank, sm.halfWidth, lat); };
+        std::vector<Vertex> r = {vert(W(sm.p + sm.n * in, g(in)), {0, 1, 0}, {in, s}), vert(W(sm.p + sm.n * out, g(out)), {0, 1, 0}, {out, s})};
+        for (Vertex& v : r) v.c[0] = v.c[1] = v.c[2] = 255;
+        if (ps < 0) std::swap(r[0], r[1]);
+        st.ring(r);
     }
-
-    // marshal posts outside every corner, tyre walls in front of the armco at the slow ones
-    for (const auto& turn : tr.turns()) {
-        int out = -turn.direction;
-        float s = turn.apex_s;
-        const auto& sm = tr.at(tr.indexAt(s));
-        float off = tr.barrierOffset(s, out, sm.halfWidth);
-        float lat = out * (off + 3.5f);
-        float g = ground(s, lat) + 0.02f;
-        blk(white, s - 1.1f, s + 1.1f, lat - 1.1f, lat + 1.1f, g - 0.5f, g + 2.4f, false, 0.6f);
-        blk(orange, s - 1.4f, s + 1.4f, lat - 1.4f, lat + 1.4f, g + 2.4f, g + 2.65f, true);
-        if (turn.min_radius < 45.0f) {
-            for (float d = -25.0f; d <= 45.0f; d += 0.62f) {
-                float st = turn.apex_s + d;
-                const auto& a = tr.at(tr.indexAt(st));
-                float lo = out * (tr.barrierOffset(st, out, a.halfWidth) - 0.4f);
-                Vector3 b = TP(st, lo, ground(st, lo) - 0.05f);
-                int stack = (int)std::floor((d + 25.0f) / 0.62f);
-                unsigned char tint = (stack / 4) % 2 ? 255 : 40;  // white-banded every fourth stack
-                cylinder(tyres, b, 0.3f, 0.95f, 10, tint);
-            }
-        }
-    }
-
-    auto part = [&](gfx::MeshBuilder& mb, gfx::Material mat, bool shadows, unsigned alphaTex = 0) {
-        Part p;
-        p.meshes = mb.build();
-        p.mat = mat;
-        p.shadows = shadows;
-        p.alphaTex = alphaTex;
-        if (!p.meshes.empty()) parts_.push_back(std::move(p));
-    };
-    gfx::Material mWhite;
-    mWhite.layer[0] = &concrete_;
-    mWhite.scale[0] = 3.0f;
-    mWhite.tint = {1.05f, 1.05f, 1.05f};
-    mWhite.normalStrength = 0.5f;
-    part(white, mWhite, true);
     gfx::Material mSlab;
     mSlab.layer[0] = &asphaltWorn_;
     mSlab.scale[0] = 4.0f;
     mSlab.depthBias = 1.0f;
     mSlab.detile = true;
-    part(slab, mSlab, false);
-    gfx::Material mGlass;
-    mGlass.layer[0] = &metal_;
-    mGlass.scale[0] = 6.0f;
-    mGlass.tint = {0.25f, 0.32f, 0.38f};
-    mGlass.roughness = 0.08f;
-    mGlass.normalStrength = 0.0f;
-    part(glass, mGlass, true);
-    gfx::Material mSteel;
-    mSteel.layer[0] = &metal_;
-    mSteel.scale[0] = 2.0f;
-    mSteel.tint = {0.7f, 0.72f, 0.75f};
-    mSteel.roughness = 0.6f;
-    part(steel, mSteel, true);
-    gfx::Material mOrange = mWhite;
-    mOrange.tint = {1.0f, 0.38f, 0.05f};
-    mOrange.roughness = 0.6f;
-    part(orange, mOrange, true);
-    gfx::Material mSeats;
-    mSeats.layer[0] = &concrete_;
-    mSeats.scale[0] = 1.0f;
-    mSeats.tint = {0.08f, 0.22f, 0.6f};  // RR blue
-    mSeats.roughness = 0.45f;
-    mSeats.normalStrength = 0.2f;
-    part(seats, mSeats, true);
-    gfx::Material mTyres;
-    mTyres.layer[0] = &rubber_;
-    mTyres.scale[0] = 0.6f;
-    mTyres.vertexTint = true;
-    mTyres.tint = {0.35f, 0.35f, 0.35f};
-    part(tyres, mTyres, true);
-    if (fence.vertexCount() > 0) {
-        Texture2D ct = LoadTexture((assetsDir + "/materials/chainlink/albedo.png").c_str());
-        if (ct.id) {
-            GenTextureMipmaps(&ct);
-            SetTextureFilter(ct, TEXTURE_FILTER_TRILINEAR);
-            SetTextureWrap(ct, TEXTURE_WRAP_REPEAT);
-            chain_ = gfx::flatTextureSet(ct, 0.5f);
-            gfx::Material mFence;
-            mFence.layer[0] = &chain_;
-            mFence.scale[0] = 1.0f;
-            mFence.alphaCut = 0.35f;
-            mFence.doubleSided = true;
-            mFence.metalness = 0.0f;
-            mFence.tint = {1.8f, 1.8f, 1.85f};
-            part(fence, mFence, true, ct.id);
-        }
-    }
+    Part p;
+    p.meshes = slab.build();
+    p.mat = mSlab;
+    p.shadows = false;
+    if (!p.meshes.empty()) parts_.push_back(std::move(p));
 }
 
 // ---------------------------------------------------------------- draw
@@ -1491,58 +1736,134 @@ float boxDistance(const BoundingBox& b, Vector3 p) {
 }
 }  // namespace
 
-const Mesh& TrackScene::pick(const Part& p, size_t i, Vector3 cam, bool coarse) const {
-    if (p.lod.empty()) return p.meshes[i];
-    return (coarse || boxDistance(p.boxes[i], cam) > p.lodDist) ? p.lod[i] : p.meshes[i];
+float TrackScene::lowestGround(Vector3 at, float reach) const {
+    float low = 1e9f;
+    const float step = std::max(reach / 8.0f, 4.0f);
+    for (float z = -reach; z <= reach; z += step)
+        for (float x = -reach; x <= reach; x += step) low = std::min(low, groundHeight(at.x + x, at.z + z));
+    return low - 6.0f;  // (between the samples)
 }
 
-void TrackScene::drawShadows(gfx::Renderer& r) const {
-    const Vector3 cam = r.cameraPosition();
-    for (const Part& p : parts_) {
-        if (!p.shadows) continue;
-        for (size_t i = 0; i < p.meshes.size(); ++i)
-            if (r.inShadowView(p.boxes[i]))
-                r.drawShadow(pick(p, i, cam, r.cascade() == 1), MatrixIdentity(), p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
+// The clusters of a part that pass in(centre, half size), into ranges_[0] (as built) and [1] (coarser copies). byDistance:
+// the nearer ones first, in bands, so that they hide the others.
+template <class In>
+void TrackScene::gather(const Part& p, float maxDist, Vector3 cam, bool coarse, bool byDistance, int slice, int slices, In in) const {
+    for (gfx::Ranges& r : ranges_) r.clear();
+    for (gfx::Ranges& r : band_) r.clear();
+    for (size_t g = 0; g < p.boxes.size(); ++g) {
+        const float d = boxDistance(p.boxes[g], cam);
+        if (maxDist > 0 && d >= maxDist) continue;
+        const bool low = !p.geoLod.groups.empty() && (coarse || d > p.lodDist);
+        const gfx::StaticMesh& m = low ? p.geoLod : p.geo;
+        const auto& grp = m.groups[g];
+        if (!in(grp.c, grp.h)) continue;
+        for (int k = grp.first; k < grp.first + grp.count; ++k) {
+            const auto& c = m.clusters[k];
+            if (slices > 1 && (int)((long long)k * slices / (long long)m.clusters.size()) != slice) continue;
+            if (!in(c.c, c.h)) continue;
+            if (!byDistance || low) { ranges_[low].add(c); continue; }
+            const float dx = std::max(std::fabs(c.c.x - cam.x) - c.h.x, 0.0f), dz = std::max(std::fabs(c.c.z - cam.z) - c.h.z, 0.0f), d2 = dx * dx + dz * dz;
+            band_[d2 < 40.0f * 40 ? 0 : d2 < 120.0f * 120 ? 1 : d2 < 350.0f * 350 ? 2 : 3].add(c);
+        }
     }
-    drawTrees(r, 1 + r.cascade());
+    if (byDistance)
+        for (const gfx::Ranges& b : band_) ranges_[0].append(b);
+}
+
+void TrackScene::drawShadows(gfx::Renderer& r, int slice, int slices) const {
+    const Vector3 cam = r.cameraPosition();
+    const bool far = r.cascade() == 1;
+    for (const Part& p : parts_) {
+        if (!p.shadows || p.cutout || (p.night && !lampsOn_) || (p.maxDist > 0 && far)) continue;
+        // the ground casts from a little below itself: its gentle slopes would otherwise shade themselves in stripes
+        const Matrix at = p.mat.ground ? MatrixTranslate(0, far ? -1.5f : -0.35f, 0) : MatrixIdentity();
+        gather(p, 0, cam, far, false, slice, slices, [&](Vector3 c, Vector3 h) { return r.inShadowView(c, h); });
+        r.drawShadow(p.geo, ranges_[0], at, p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
+        r.drawShadow(p.geoLod, ranges_[1], at, p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
+    }
+    drawTrees(r, 1 + r.cascade(), slice, slices);
 }
 
 void TrackScene::draw(gfx::Renderer& r) const {
     const Vector3 cam = r.cameraPosition();
-    for (const Part& p : parts_)
-        for (size_t i = 0; i < p.meshes.size(); ++i)
-            if (r.inView(p.boxes[i])) r.draw(pick(p, i, cam, false), p.mat, MatrixIdentity());
-    drawTrees(r, 0);
+    if (order_.size() != parts_.size()) {
+        // solid things first (they hide the ground, whose shading costs the most), then the road, then the land; then the
+        // cut-outs, whose edges blend with what is behind them
+        order_.resize(parts_.size());
+        for (size_t i = 0; i < order_.size(); ++i) order_[i] = (int)i;
+        auto rank = [&](int i) {
+            const gfx::Material& m = parts_[i].mat;
+            if (m.decal) return 9;
+            return m.alphaCut > 0 ? 5 : m.ground == 1 ? 4 : m.ground ? 3 : m.depthBias != 0 ? 2 : 0;
+        };
+        std::stable_sort(order_.begin(), order_.end(), [&](int a, int b) { return rank(a) < rank(b); });
+    }
+    for (int late = 0; late < 2; ++late) {
+        for (int i : order_) {
+            const Part& p = parts_[i];
+            if (p.late != (late == 1) || p.cutout || (p.night && !lampsOn_)) continue;
+            gather(p, p.maxDist, cam, false, !p.mat.decal && p.mat.alphaCut <= 0, 0, 1, [&](Vector3 c, Vector3 h) { return r.inView(c, h); });
+            r.draw(p.geo, ranges_[0], p.mat);
+            r.draw(p.geoLod, ranges_[1], p.mat);
+        }
+        if (!late) drawTrees(r, 0);
+    }
 }
 
 // pass 0: the camera's view; 1: the near shadow cascade; 2: the far one.
-void TrackScene::drawTrees(gfx::Renderer& r, int pass) const {
+void TrackScene::drawTrees(gfx::Renderer& r, int pass, int slice, int slices) const {
     const Vector3 cam = r.cameraPosition();
-    const float kFull = pass == 0 ? 220.0f : 260.0f, kFar = 3200.0f, kBush = 500.0f;
+    const float kFull = 105.0f, kFar = 3200.0f, kBush = pass ? 160.0f : 500.0f;
+    // the tiles that matter
+    seen_.clear();
+    for (size_t i = 0; i < treeTiles_.size(); ++i) {
+        const TreeTile& t = treeTiles_[i];
+        if (pass == 0 ? !r.inView(t.box) : !r.inShadowView(t.box)) continue;
+        const float d = boxDistance(t.lodBox, cam);  // (0 inside it)
+        if (d > kFar && pass != 2) continue;
+        int flags = pass == 2 ? 3 : (d > kFull ? 1 : 0) | (d > kBush ? 2 : 0);  // 1: coarse, 2: no bushes
+        seen_.push_back({flags, (int)i});
+    }
+    const Vector3 sun = r.sun().dir;
+    unsigned long long key = 1469598103934665603ull;
+    auto mix = [&](unsigned long long v) { key = (key ^ v) * 1099511628211ull; };
+    for (const auto& [flags, i] : seen_) mix((unsigned long long)i << 8 | (unsigned)flags);
+    if (pass)
+        for (float v : {sun.x, sun.y, sun.z}) mix((unsigned long long)(long long)(v * 1e6f));
     for (size_t k = 0; k < treeTypes_.size(); ++k) {
         const TreeType& tt = treeTypes_[k];
-        if (!tt.total) continue;
-        gather_[0].clear();
-        gather_[1].clear();
-        for (const TreeTile& tile : treeTiles_) {
-            const auto& list = tile.inst[k];
-            if (list.empty()) continue;
-            if (pass == 0 ? !r.inView(tile.box) : !r.inShadowView(tile.box)) continue;
-            // distance from the camera to the tile (0 inside it)
-            float dx = std::max({tile.box.min.x - cam.x, 0.0f, cam.x - tile.box.max.x});
-            float dz = std::max({tile.box.min.z - cam.z, 0.0f, cam.z - tile.box.max.z});
-            float d = std::sqrt(dx * dx + dz * dz);
-            int lod = (pass == 2 || d > kFull) ? 1 : 0;
-            if (tt.bush && (d > kBush || pass == 2)) continue;
-            if (d > kFar) continue;
-            gather_[lod].insert(gather_[lod].end(), list.begin(), list.end());
+        if (!tt.total || (int)(k % slices) != slice) continue;
+        if (tt.key[pass] != key) {
+            tt.key[pass] = key;
+            gather_[0].clear();
+            gather_[1].clear();
+            for (const auto& [flags, i] : seen_) {
+                const auto& list = treeTiles_[i].inst[k];
+                if (list.empty() || (tt.bush && (flags & 2))) continue;
+                // (the shadows have one simple mesh of their own)
+                auto& out = gather_[pass || (flags & 1) ? 1 : 0];
+                out.insert(out.end(), list.begin(), list.end());
+            }
+            if (pass) {
+                // the caster is pushed back along the light by most of the crown's radius: its shadow on the ground stays where it
+                // is, but the crossed cards no longer stripe the very tree they stand for
+                const Vector3 away = Vector3Scale(sun, tt.bush ? -0.4f * tt.radius : -0.75f * tt.radius);
+                for (Matrix& m : gather_[1]) {  // (transposed: column 3 is the position, m5 the height)
+                    m.m3 += away.x * m.m5;
+                    m.m7 += away.y * m.m5;
+                    m.m11 += away.z * m.m5;
+                }
+            }
+            for (int lod = 0; lod < 2; ++lod) {
+                const int n = tt.held[pass][lod] = (int)gather_[lod].size();
+                if (n) gfx::streamBuffer(tt.vbo[pass][lod], gather_[lod].data(), n * (int)sizeof(Matrix), tt.total * (int)sizeof(Matrix));
+            }
         }
         for (int lod = 0; lod < 2; ++lod) {
-            const int n = (int)gather_[lod].size();
+            const int n = tt.held[pass][lod];
             if (!n) continue;
-            rlUpdateVertexBuffer(tt.vbo[pass][lod], gather_[lod].data(), n * (int)sizeof(Matrix), 0);
             if (pass == 0) r.drawInstanced(tt.lod[lod], treeMat_, tt.vbo[pass][lod], n);
-            else r.drawShadowInstanced(tt.lod[lod], tt.vbo[pass][lod], n, treeAtlas_.id, treeMat_.alphaCut);
+            else r.drawShadowInstanced(tt.lod[2], tt.vbo[pass][lod], n, treeAtlas_.id, treeMat_.alphaCut);
         }
     }
 }

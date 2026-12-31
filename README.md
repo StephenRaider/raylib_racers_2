@@ -251,12 +251,15 @@ overrun pops and a rev limiter for the 2006 car, a V8 for the 2013 car), for the
 cars nearest the camera. `M` mutes it;
 `rr_viewer --sound-test out.wav --at 20` writes 25 s of it to a file.
 
+The advertising boards round the circuits are plain PNGs in `assets/branding`: replace them with your event's logos
+(see its README), for every circuit or for one.
+
 Click a car in the timing tower to watch it. Viewer keys: `Tab`/arrows change car, `1`-`9` focus by position, `L` goes back
 to following the leader (the default), `C` / `Shift+C` cycle the cameras and
 `F2`-`F8` pick one: follow, cinematic (eases between framings around the car),
 TV, helicopter, top down, orbit, overview (`F9` is the director, the last camera in the `C` cycle; leaving it returns to the car you were following; in `rr_viewer2`
 `T` is the roll-hoop camera and `B` the nose camera, both also in the `C` cycle,
-and `K` picks the next look (three skies, then a muted "sunny haze" look with a low warm sun, glare and lens ghosts; turn the sun with `;` `'` to face it), `;` and `'` turn the sun, `,` and `.` change the
+and `K` picks the next look (three skies, a muted "sunny haze" look with a low warm sun, glare and lens ghosts, the TV broadcast look it starts in, then eight weather and time presets from clear to heavy rain, dusk and night, also `--preset NAME`; they change the picture only, never grip; turn the sun with `;` `'` to face it), `;` and `'` turn the sun, `,` and `.` change the
 exposure). The mouse wheel zooms the orbit,
 helicopter and top-down cameras. `Space` pauses, `+`/`-` change speed
 (up to 64x), `N` single-steps while paused, `R` restarts, `P` toggles robot
@@ -448,10 +451,6 @@ length), `paddock` (tents and transporters behind the garages), `brakeboards` (1
 slower corners), `bank` (the land rises beside the track, height), `forest` and `clearing` (woodland up to the fence,
 density, or none) and `skyline` (a flat cut-out village or row of towers far off, to fake a town beyond the hills:
 distance, height, style 0 village or 1 towers). The tarmac and run-off `surface` strips are drawn too.
-
-The hoardings (`billboard`) and the footbridge banner show pictures from `assets/branding/` (`board_1.png`,
-`board_2.png`, ... and `banner.png`; see the README there). Replace the placeholders to rebrand every circuit
-without touching code; delete them and those spots fall back to plain coloured boards.
 
 Besides Circuit Raylib, the oval and Highmoor Ridge there are seven circuits inspired by real
 ones (shape kept, details changed): Autodromo Monzetta (Monza), Ardennes Ring

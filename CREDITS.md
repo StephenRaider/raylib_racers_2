@@ -10,14 +10,20 @@ From [ambientCG](https://ambientcg.com), CC0 1.0. Resized to 1024 px and repacke
 
 | Folder | Source material |
 |---|---|
-| `asphalt` | [Road012A](https://ambientcg.com/view?id=Road012A) |
 | `asphalt_worn` | [Road012B](https://ambientcg.com/view?id=Road012B) |
 | `concrete` | [Concrete046](https://ambientcg.com/view?id=Concrete046) |
-| `grass` | [Ground037](https://ambientcg.com/view?id=Ground037) |
-| `gravel` | [Ground062L](https://ambientcg.com/view?id=Ground062L) |
-| `dirt` | [Ground082S](https://ambientcg.com/view?id=Ground082S) |
 | `metal` | [Metal055A](https://ambientcg.com/view?id=Metal055A) |
 | `rubber` | [Rubber004](https://ambientcg.com/view?id=Rubber004) |
+
+The ground comes from [Poly Haven](https://polyhaven.com), CC0 1.0, repacked at 1024 px with its slow brightness
+drifts evened out by `tools/import_ground.py`:
+
+| Folder | Source material |
+|---|---|
+| `tarmac` | [Gravel Floor 03](https://polyhaven.com/a/gravel_floor_03) by Charlotte Baglioni |
+| `gravel_trap` | [Gravel Floor 02](https://polyhaven.com/a/gravel_floor_02) by Jenelle van Heerden and Dimitrios Savva |
+| `earth` | [Grass Ground](https://polyhaven.com/a/grass_ground) by Charlotte Baglioni |
+| `turf` | drawn by `tools/import_ground.py`, no outside source |
 
 `chainlink` (the catch fences) is the wire texture of Poly Haven's
 [Modular Chainlink Fence](https://polyhaven.com/a/modular_chainlink_fence), CC0 1.0,
@@ -34,6 +40,11 @@ replaced by lit grass, and prefiltered for reflections, by `tools/import_assets.
 | `kloofendal_partly_cloudy` | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) |
 | `mud_road` | [Mud Road (Pure Sky)](https://polyhaven.com/a/mud_road_puresky) |
 | `overcast_soil` | [Overcast Soil (Pure Sky)](https://polyhaven.com/a/overcast_soil_puresky) |
+| `clear_day` | [Kloofendal 43d Clear (Pure Sky)](https://polyhaven.com/a/kloofendal_43d_clear_puresky) |
+| `evening` | [Evening Road 01 (Pure Sky)](https://polyhaven.com/a/evening_road_01_puresky) |
+| `dusk` | [Qwantani Dusk 2 (Pure Sky)](https://polyhaven.com/a/qwantani_dusk_2_puresky) |
+| `night` | [Qwantani Moon Noon (Pure Sky)](https://polyhaven.com/a/qwantani_moon_noon_puresky) |
+| `overcast_day` | [Kloofendal Overcast (Pure Sky)](https://polyhaven.com/a/kloofendal_overcast_puresky) |
 
 ## assets/cars/f1_2013_01 .. 11
 
@@ -42,6 +53,13 @@ CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: the pack's si
 split into one folder per car (body and wheels, metres, RR layout; see each `car.json`), the rear
 wing's DRS flap cut out and hinged (`tools/rig_drs.py`), and the paint re-mapped as a livery sheet
 (`tools/unwrap_livery.py`). Only `f1_2013_02` carries the wheels; the others use its.
+
+## assets/cars/driver
+
+The driver is made from "Race Car Driver - Low Poly" by tomkart
+(https://sketchfab.com/3d-models/race-car-driver-low-poly-0fedfae53537473ba2ee3d9b722e0c66), licensed CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Changes: cropped to the upper body, seated, curves smoothed, all brand
+marks painted over, and recoloured for each team (`tools/make_driver.py`).
 
 ## tools/track_refs/spa_profile.json
 
@@ -67,8 +85,9 @@ and oscillators. There are no audio files, so nothing to credit.
 
 ## assets/scenery
 
-See [assets/scenery/CREDITS.md](assets/scenery/CREDITS.md) (Low Poly Forest Tree Pack, CC BY 4.0;
-also the trees in `rr_trackview`).
+`species` (the trees of `rr_viewer2` and `rr_trackview`): baked from Poly Haven plants, CC0 1.0, see
+[assets/scenery/species/CREDITS.md](assets/scenery/species/CREDITS.md). `trees` (only the legacy `rr_viewer`): Low Poly Forest
+Tree Pack, CC BY 4.0, see [assets/scenery/CREDITS.md](assets/scenery/CREDITS.md).
 
 ## assets/fonts
 

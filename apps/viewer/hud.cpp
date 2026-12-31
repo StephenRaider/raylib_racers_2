@@ -68,6 +68,9 @@ void Hud::init(const rr::Track& track, const std::string& assetsDir) {
 }
 
 void Hud::shutdown() {
+    if (map_.id) UnloadRenderTexture(map_);
+    map_ = {};
+    mapDrawn_ = false;
     if (!ownFonts_) return;
     for (Font* f : {&regular_, &bold_, &mono_})
         if (f->texture.id != GetFontDefault().texture.id) UnloadFont(*f);
@@ -408,27 +411,30 @@ void Hud::drawTower(const rr::Race& race, const HudState& st) {
     }
 }
 
-void Hud::drawMinimap(const rr::Race& race, const HudState& st) {
-    // No panel: the track floats over the view, outlined so it reads on sky and grass alike.
-    const float box = 300, pad = 14;
-    const float sx = maxX_ - minX_, sy = maxY_ - minY_;
-    const float scale = (box - 2 * pad) / std::max(sx, sy);
-    const float w = sx * scale + 2 * pad;
-    const float x0 = GetScreenWidth() - w - 16, y0 = 16;
-    auto P = [&](rr::Vec2 p) { return Vector2{x0 + pad + (p.x - minX_) * scale, y0 + pad + (maxY_ - p.y) * scale}; };
-    const float thick = std::clamp(trackWidth_ * scale, 8.0f, 11.0f);
+void Hud::drawMapTexture(const rr::Track& tr, float w, float h, float scale) {
+    const float k = 4, pad = 14;  // texture pixels a screen pixel, taken down by the mipmaps: smooth edges
+    map_ = LoadRenderTexture((int)std::ceil(w * k), (int)std::ceil(h * k));
+    if (!map_.id) return;
+    auto P = [&](rr::Vec2 p) { return Vector2{(pad + (p.x - minX_) * scale) * k, (pad + (maxY_ - p.y) * scale) * k}; };
+    const float thick = std::clamp(trackWidth_ * scale, 8.0f, 11.0f) * k;
+    std::vector<Vector2> line;  // points closer than a pixel add nothing
+    for (const rr::Vec2& p : outline_) {
+        const Vector2 q = P(p);
+        if (line.empty() || std::hypot(q.x - line.back().x, q.y - line.back().y) > 1.5f * k) line.push_back(q);
+    }
     auto stroke = [&](float t, Color c) {
-        for (size_t i = 0; i < outline_.size(); ++i) {
-            const Vector2 a = P(outline_[i]), b = P(outline_[(i + 1) % outline_.size()]);
-            DrawLineEx(a, b, t, c);
-            DrawCircleV(a, t / 2, c);  // round joints, no notches at the corners
+        for (size_t i = 0; i < line.size(); ++i) {
+            DrawLineEx(line[i], line[(i + 1) % line.size()], t, c);
+            DrawCircleV(line[i], t / 2, c);  // round joints, no notches at the corners
         }
     };
-    stroke(thick + 5, Fade(BLACK, 0.45f));
-    stroke(thick, Color{236, 238, 242, 240});
-    // DRS zones in green along the line
-    const rr::Track& tr = race.track();
-    for (const RRDrsZone& z : tr.drsZones()) {
+    BeginTextureMode(map_);
+    ClearBackground(BLANK);
+    rlDisableDepthTest();
+    // opaque strokes, so that the overlapping pieces do not show; the dark rim is faded as a whole
+    stroke(thick + 5 * k, Color{0, 0, 0, 255});
+    stroke(thick, Color{236, 238, 242, 255});
+    for (const RRDrsZone& z : tr.drsZones()) {  // DRS zones in green along the line
         float len = z.end_s - z.start_s;
         if (len < 0) len += tr.length();
         Vector2 prev = P(tr.pointAt(z.start_s, 0));
@@ -440,8 +446,24 @@ void Hud::drawMinimap(const rr::Race& race, const HudState& st) {
     }
     // start line: a red bar across the track
     const rr::Vec2 s0 = tr.at(0).p, n0 = tr.at(0).n;
-    const float half = (thick / 2 + 4) / scale;
-    DrawLineEx(P(s0 + n0 * half), P(s0 - n0 * half), 3, kRed);
+    const float half = (thick / k / 2 + 4) / scale;
+    DrawLineEx(P(s0 + n0 * half), P(s0 - n0 * half), 3 * k, kRed);
+    EndTextureMode();
+    GenTextureMipmaps(&map_.texture);
+    SetTextureFilter(map_.texture, TEXTURE_FILTER_TRILINEAR);
+}
+
+void Hud::drawMinimap(const rr::Race& race, const HudState& st) {
+    // No panel: the track floats over the view, outlined so it reads on sky and grass alike.
+    const float box = 300, pad = 14;
+    const float sx = maxX_ - minX_, sy = maxY_ - minY_;
+    const float scale = (box - 2 * pad) / std::max(sx, sy);
+    const float w = sx * scale + 2 * pad, h = sy * scale + 2 * pad;
+    const float x0 = GetScreenWidth() - w - 16, y0 = 16;
+    auto P = [&](rr::Vec2 p) { return Vector2{x0 + pad + (p.x - minX_) * scale, y0 + pad + (maxY_ - p.y) * scale}; };
+    if (!mapDrawn_) drawMapTexture(race.track(), w, h, scale), mapDrawn_ = true;
+    if (map_.id)
+        DrawTexturePro(map_.texture, {0, 0, (float)map_.texture.width, -(float)map_.texture.height}, {x0, y0, w, h}, {0, 0}, 0, WHITE);
 
     const auto& cars = race.cars();
     for (size_t i = 0; i < cars.size(); ++i) {
@@ -535,7 +557,7 @@ void Hud::drawCarPanel(const rr::Race& race, const HudState& st, float atX, floa
     if (atX < 0) {
         const float sx0 = x - 60, sy0 = y - 40;
         DrawRectangleGradientEx({sx0, sy0, GetScreenWidth() - sx0, GetScreenHeight() - sy0}, Fade(BLACK, 0.0f), Fade(BLACK, 0.0f),
-                                Fade(BLACK, 0.0f), Fade(BLACK, 0.5f));
+                                Fade(BLACK, 0.5f), Fade(BLACK, 0.0f));  // (raylib's third colour is the bottom right corner)
     }
     DrawRectangleRec({x, y + 4, 4, 32}, teamColor(st.focus));
     textS(c.name.c_str(), x + 12 + (1 - carIn) * 12, y + 2, 20, anim::alpha(kText, carIn), true);

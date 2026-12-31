@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "raylib.h"
+#include "gfx.hpp"
 #include "race.hpp"
 
 // Follow, cinematic, trackside TV, helicopter, top-down, free orbit, whole-track overview.
@@ -37,12 +38,20 @@ public:
     void shutdown();
 
     void updateCamera(const rr::Race& race, int focus, CamMode mode, float dt);
+    float angleHeld() const;  // s the trackside camera on air has been on
     void draw(const rr::Race& race, int focus, const ViewOptions& opt);
+    // RR_CAM_STATS (cam_stats.hpp): after updateCamera, in place of draw; and the figures at the end.
+    void sampleCamera(const rr::Race& race, int focus, CamMode mode, float dt);
+    void reportCamera(const std::string& track) const;
     void stepEffects(const rr::Race& race, float dt);  // skid marks, tyre tracks, dust, the rubber on the line and lock-up tyre smoke
     // Sky and lighting, as in rr_trackview: the next sky (and its sun), a turn of the sky about the
     // vertical (radians) and a factor on the exposure.
     void adjustLighting(bool nextSky, float turn, float exposureFactor);
-    void setLook(int look);  // 0 partly cloudy, 1 mud road, 2 overcast, 3 sunny haze
+    // 0 partly cloudy, 1 mud road, 2 overcast, 3 sunny haze, 4 broadcast, then the presets of assets/presets
+    void setLook(int look);
+    // A weather and time-of-day preset by name (assets/presets/<name>.json); false if there is none. Picture only.
+    bool setPreset(const std::string& name);
+    std::string defaultPreset() const;  // what assets/presets/tracks.json names for this track, or ""
 
     Camera3D camera{};
 

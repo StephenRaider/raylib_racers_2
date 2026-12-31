@@ -78,10 +78,12 @@ struct RaceConfig {
     bool fullscreen = false;
     float timeScale = 1.0f;
     std::string screenshot;
+    float bench = 0;           // viewer: run this many seconds with vsync off and no frame cap, print FPS stats, exit
     float screenshotAt = -1;   // race time; the viewer exits after saving
     int camera = 0;
     int quality = 2;           // viewer graphics: 0 low, 1 medium, 2 high
-    int look = 0;              // viewer 2 lighting: 0 partly cloudy, 1 mud road, 2 overcast, 3 sunny haze
+    int look = -1;             // viewer 2 lighting: 0 partly cloudy, 1 mud road, 2 overcast, 3 sunny haze, 4 broadcast; -1 not given (as 4)
+    std::string preset;        // viewer 2 weather and time of day, picture only (assets/presets/<name>.json)
     float sunTurn = 0;         // viewer 2: turns the sky and its sun about the vertical, degrees
     int stockCar = 0;          // viewer 2: every team drives this stock 2013 car (1..11; 2 is the Mercedes), 0 = as set up
     int focus = -1;            // car index to follow (-1: the leader)

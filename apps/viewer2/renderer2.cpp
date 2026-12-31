@@ -11,9 +11,15 @@
 #include "effects.hpp"
 #include "gfx.hpp"
 #include "liveries.hpp"
+#include "presets.hpp"
 #include "raymath.h"
 #include "rlgl.h"
 #include "track_scene.hpp"
+#include <chrono>
+#include <future>
+
+#include "cam_stats.hpp"
+#include "tv_cameras.hpp"
 
 namespace fs = std::filesystem;
 
@@ -58,18 +64,27 @@ std::vector<float> loadExhaustImpulse(const std::string& assetsDir) {
     return ir;
 }
 
+// Shade as a TV camera balanced for daylight shows it: near neutral, so the blue of the sky light is taken back.
+static const Vector3 kTvShade = {1.12f, 1.03f, 0.90f};
+
 struct Renderer::Impl {
     gfx::Renderer gr;
     TrackScene scene;
     std::string assets;
     std::vector<std::unique_ptr<CarRender>> cars;
     std::vector<int> carModel;
+    std::vector<int> carSlot;      // the livery slot (team and number) each car was painted for
     std::vector<Color> carPaint;   // the team colour each car was painted with (model 0 only)
     std::vector<const rr::Car*> carPtrs;
     bool synced = false;
     double lastTime = -1;
-    int frame = 0;
     int skyIdx = 0;
+    bool broadcast = false;  // look 4: neutral TV picture
+    std::string trackName;
+    std::vector<Preset> presets;
+    int preset = -1;         // the one in use, or -1
+    const Preset* pre() const { return preset >= 0 ? &presets[preset] : nullptr; }
+    void applyPreset(int i);
     Effects fx;
     Decals decals;
 
@@ -79,10 +94,29 @@ struct Renderer::Impl {
     CamMode lastMode = CAM_COUNT;
     int lastFocus = -1;
     float orbitYaw = 0.6f, orbitPitch = 0.25f, orbitDist = 9.0f;
-    std::vector<Vector3> tvSpots;
+    tv::Cameras tvCams;
     int tvSpot = -1;
+    float userExposure = 1.0f;  // what , and . made of the look's own exposure
+    float tvHeld = 0;  // s the trackside camera on air has been on
+    float tvFrom = 0, tvUntil = 0;  // the track distances where it took the car and where the next one should
+    std::vector<int> tvGroup;       // the cars framed together with the followed one
+    std::future<void> tvReady;      // the placing of the cameras, on its own thread
+    void findCameras();
+    bool camerasFor(const rr::Track& track);
+    int tvCuts = 0;
+    float lastCarS = 0;
+    // the operator's aim and zoom: offsets from the followed car (rad, right and up) and the log of the
+    // horizontal field of view, each eased with its velocity
+    float panX = 0, panY = 0, panVX = 0, panVY = 0, zoom = 0, zoomV = 0, drift = 0;
+    Vector3 lastAim{};
+    // helicopter
+    float heliClock = 0, heliScan = 0, heliAz = 0, heliAzV = 0, heliWant = 0, heliR = 40, heliRV = 0;
+    Vector3 packOff{}, packVel{}, lastCarPos{};
+    void tvCamera(const rr::Race& race, int focus, float dt, Camera3D& c);
+    void heliCamera(const rr::Race& race, int focus, float dt, Camera3D& c);
     Vector3 lastCamPos{};
     int lastTvSpot = -1;
+    CamStats stats;
     bool haveCamPos = false;
     bool camCut = true;  // the camera jumped this frame (a new shot, car or camera): no motion blur
 
@@ -102,6 +136,21 @@ struct Renderer::Impl {
     // Post effects for the camera the frame was drawn with (see Renderer::draw).
     void setPost(const Camera3D& cam, const ViewOptions& opt);
     void updateSmoke(const rr::Race& race, float dt);
+    // Spray behind the cars in the wet: a capped pool of puffs, picture only.
+    struct Drop { Vector3 p, v, axis; float age, life, size0, size1, alpha0, rot; };
+    std::vector<Drop> spray;
+    std::vector<float> sprayCarry;
+    double sprayTime = -1;
+    void updateSpray(const rr::Race& race);
+    void prepareWeather(const rr::Race& race, const Camera3D& cam);
+    void drawWeather(const rr::Race& race, const Camera3D& cam);
+    static float rainLight(double t) { return std::fmod(t, 0.25) < 0.17 ? 1.0f : 0.25f; }  // the rear light flashes at 4 Hz
+    Vector3 rearLight(int i) const {
+        const CarRender& c = *cars[i];
+        return Vector3Add(c.origin(), Vector3Add(Vector3Scale(c.forward(), -2.40f), Vector3Scale(c.up(), 0.44f)));
+    }
+    Mesh lightBox{};
+    gfx::TextureSet white{};
     float cineClock = 0;
     Vector3 cineOff{};
 
@@ -117,6 +166,30 @@ struct Renderer::Impl {
         return t.empty() || t[carLivery(i)].model == 0 || !stockPresent(t[carLivery(i)].model);
     }
 
+    // The car's team (0, 1, ... in the livery table's order) picks its paint scheme, its number goes on it, and the
+    // driver wears the colours.
+    CarRender::Wish paintOf(int i) const {
+        const auto& t = liveryTable();
+        const int slot = t.empty() ? 0 : carLivery(i);
+        int team = i;
+        if (!t.empty()) {
+            std::vector<std::string> seen;
+            for (const CarLivery& l : t) {
+                if (std::find(seen.begin(), seen.end(), l.team) == seen.end()) seen.push_back(l.team);
+                if (l.team == t[slot].team) break;
+            }
+            team = (int)seen.size() - 1;
+        }
+        return {cars[i].get(), carPaint[i].a != 0, carPaint[i], team % 10, teamColor(i), t.empty() ? i + 1 : t[slot].number};
+    }
+    void applyPaint(int i) {
+        const CarRender::Wish w = paintOf(i);
+        if (w.painted) cars[i]->setPaint(w.paint, w.scheme, w.number);
+        else cars[i]->clearPaint();
+        cars[i]->setDriver(w.team, w.number);
+        carSlot[i] = liveryTable().empty() ? 0 : carLivery(i);
+    }
+
     // Glossy lacquer on every car; chrome on the McLaren and metallic silver on the Mercedes in their
     // own team livery (not the Mercedes standing in for a team that asked for its own colour).
     void applyFinish(int i) {
@@ -124,11 +197,18 @@ struct Renderer::Impl {
         CarRender::Finish f;
         f.roughness = 0.3f, f.metalness = 0.1f;
         if (carPaint[i].a == 0 && carModel[i] == 8) {
-            f.metalness = 1.0f, f.roughness = 0.08f, f.clearcoat = 0.0f;
+            f.metalness = 1.0f, f.roughness = 0.08f, f.clearcoat = 0.01f;  // (still a car to the shader: it mirrors tarmac)
         } else if (carPaint[i].a == 0 && carModel[i] == 2) {  // the Mercedes' metallic silver under the lacquer
             f.metalness = 0.7f, f.roughness = 0.28f;
         }
         cars[i]->setFinish(f);
+    }
+
+    // TV pictures: the distance goes a pale blue, not the white of the sky at the horizon.
+    void paleHaze(float amount) {
+        const Vector3 c = gr.ambientColor();
+        gr.over.fog = true;
+        gr.over.fogColor = Vector3Multiply(c, Vector3Lerp({1, 1, 1}, {0.80f, 0.93f, 1.12f}, amount));
     }
 
     CarRender* car(int i) { return i >= 0 && i < (int)cars.size() ? cars[i].get() : nullptr; }
@@ -142,10 +222,10 @@ struct Renderer::Impl {
             if (same) {
                 for (int i = 0; i < n; ++i) {
                     const Color c = ownColour(i) ? teamColor(i) : Color{0, 0, 0, 0};
-                    if (cars[i] && (c.r != carPaint[i].r || c.g != carPaint[i].g || c.b != carPaint[i].b || c.a != carPaint[i].a)) {
-                        if (c.a) cars[i]->setPaint(c);
-                        else cars[i]->clearPaint();
+                    if (cars[i] && (c.r != carPaint[i].r || c.g != carPaint[i].g || c.b != carPaint[i].b || c.a != carPaint[i].a ||
+                                    (!liveryTable().empty() && carSlot[i] != carLivery(i)))) {
                         carPaint[i] = c;
+                        applyPaint(i);
                         applyFinish(i);
                     }
                 }
@@ -155,6 +235,7 @@ struct Renderer::Impl {
         unloadCars();
         carModel.assign(n, 0);
         carPaint.assign(n, Color{0, 0, 0, 0});
+        carSlot.assign(n, 0);
         std::vector<CarRender*> loaded(kCarModels + 1, nullptr);  // by model: the car that owns its meshes
         for (int i = 0; i < n; ++i) {
             const int want = modelOf(i);
@@ -176,15 +257,22 @@ struct Renderer::Impl {
             std::string err;
             if (cars[i]->load(assets + dir, paint, &err)) {
                 loaded[m] = cars[i].get();
+                cars[i]->prepareTyres();
             } else {
                 std::fprintf(stderr, "car %d: %s\n", i, err.c_str());
                 cars[i].reset();
             }
         }
+        std::vector<CarRender::Wish> wishes;
         for (int i = 0; i < n; ++i)
             if (cars[i]) {
                 carPaint[i] = ownColour(i) ? teamColor(i) : Color{0, 0, 0, 0};
-                if (carPaint[i].a) cars[i]->setPaint(carPaint[i]);
+                wishes.push_back(paintOf(i));
+            }
+        CarRender::prepare(wishes);
+        for (int i = 0; i < n; ++i)
+            if (cars[i]) {
+                applyPaint(i);
                 applyFinish(i);
             }
     }
@@ -213,25 +301,6 @@ struct Renderer::Impl {
                 cars[i]->update(race.cars()[i], race.track(), scene, step);
             }
     }
-
-    // Trackside TV cameras on the outside of the bends, on the track side of the barrier (in front of any catch
-    // fence, tyre wall and tree, so the picture never looks through them), a little above the wall.
-    void buildTvSpots(const rr::Track& tr) {
-        tvSpots.clear();
-        for (float s = 60; s < tr.length(); s += 220) {
-            const auto& sm = tr.at(tr.indexAt(s));
-            if (tr.inPitArea(s)) continue;                                       // not in the pit lane
-            bool underBridge = false;                                            // nor beneath a footbridge
-            for (const auto& f : tr.features())
-                if (f.kind == "bridge" && std::fabs(std::remainder(f.s0 - s, tr.length())) < 25.0f) underBridge = true;
-            if (underBridge) continue;
-            const int side = sm.curvature > 0 ? -1 : 1;  // the outside of any bend
-            const float lat = side * (tr.barrierOffset(s, side, sm.halfWidth) - 2.4f);
-            Vector3 w = W2(tr.pointAt(s, lat));
-            w.y = tr.heightAt(s, lat) + 2.3f;
-            tvSpots.push_back(w);
-        }
-    }
 };
 
 namespace {
@@ -250,47 +319,374 @@ Renderer::~Renderer() = default;
 
 bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& assetsDir, std::string* err) {
     p_->assets = assetsDir;
+    p_->trackName = track.name();
+    p_->presets = loadPresets(assetsDir);
     p_->fx.setUseHeights(true);
     gImpl = p_.get();
     if (!p_->gr.init(std::max(2, GetScreenWidth()), std::max(2, GetScreenHeight()), err, 4)) return false;
     if (!p_->gr.loadSky(assetsDir + "/sky", "kloofendal_partly_cloudy", err)) return false;
-    if (!p_->scene.build(track, assetsDir, seed ? seed : 1, err)) return false;
+    if (!p_->scene.build(track, assetsDir, seed ? seed : 1, err, [this] { p_->findCameras(); })) return false;
     return true;
 }
 
 void Renderer::stepEffects(const rr::Race& race, float dt) {
     p_->fx.update(race, dt);
+    p_->updateSpray(race);
     p_->updateSmoke(race, dt > 0 ? dt : -1.0f);  // (shot mode calls this as it runs the race up to the saved frame)
 }
 
 void Renderer::setLook(int look) {
     static const char* skies[] = {"kloofendal_partly_cloudy", "mud_road", "overcast_soil"};
     Impl& p = *p_;
-    look = ((look % 4) + 4) % 4;
+    const int n = 5 + (int)p.presets.size();
+    look = ((look % n) + n) % n;
+    if (look >= 5) {
+        p.applyPreset(look - 5);
+        return;
+    }
+    if (p.preset >= 0) {  // back to a plain look
+        p.preset = -1;
+        const gfx::Renderer fresh;
+        p.gr.over = fresh.over;
+        p.gr.weather = fresh.weather;
+        p.gr.skyIntensity = fresh.skyIntensity, p.gr.sunIntensity = fresh.sunIntensity;
+        p.gr.fogDensity = fresh.fogDensity, p.gr.shadowDeepen = fresh.shadowDeepen;
+        p.gr.shadeColour = fresh.shadeColour;
+        p.scene.setLamps(false);
+        p.spray.clear();
+    }
     std::string err;
-    // four looks: the three skies, then the partly cloudy sky again as a hazy low-sun look
-    if (p.gr.loadSky(p.assets + "/sky", skies[look == 3 ? 0 : look], &err)) {
+    // five looks: the three skies, then the partly cloudy sky again as a hazy low-sun look (3) and as a
+    // neutral, crisp "broadcast" look (4): TV exposure, natural colour, a light vignette, little blur
+    if (p.gr.loadSky(p.assets + "/sky", skies[(look == 3 || look == 4) ? 0 : look], &err)) {
         p.skyIdx = look;
         p.gr.haze = look == 3 ? 1.0f : 0.0f;
+        p.broadcast = look == 4;
+        p.gr.exposure = look == 4 ? 1.05f : 0.8f;
+        const gfx::Renderer fresh;
+        p.gr.over = fresh.over;
+        p.gr.fogDensity = fresh.fogDensity;
+        p.gr.shadowDeepen = fresh.shadowDeepen, p.gr.shadeColour = fresh.shadeColour;
+        if (look == 4) {
+            p.gr.shadowDeepen = 0.05f, p.gr.shadeColour = kTvShade;
+            p.gr.fogDensity = 0.00042f;
+            p.paleHaze(1.0f);
+        }
     }
+}
+
+bool Renderer::setPreset(const std::string& name) {
+    for (size_t i = 0; i < p_->presets.size(); ++i)
+        if (p_->presets[i].name == name) {
+            setLook(5 + (int)i);
+            return true;
+        }
+    std::fprintf(stderr, "no preset \"%s\"; there are:", name.c_str());
+    for (const Preset& q : p_->presets) std::fprintf(stderr, " %s", q.name.c_str());
+    std::fprintf(stderr, "\n");
+    return false;
+}
+
+std::string Renderer::defaultPreset() const { return trackPreset(p_->assets, p_->trackName); }
+
+void Renderer::Impl::applyPreset(int i) {
+    const Preset& q = presets[i];
+    std::string err;
+    bool sky = false;
+    for (const std::string& s : q.skies)
+        if (!sky && fs::exists(assets + "/sky/" + s + ".json")) sky = gr.loadSky(assets + "/sky", s, &err);
+    if (!sky) std::fprintf(stderr, "preset %s: none of its skies is in assets/sky, keeping the last one\n", q.name.c_str());
+    skyIdx = 5 + i;
+    preset = i;
+    broadcast = true;
+    gr.haze = 0;
+    gr.exposure = q.exposure;
+    gr.skyIntensity = q.skyIntensity;
+    gr.fogDensity = q.fogDensity;
+    gr.shadowDeepen = q.shadowDeepen;
+    gr.shadeColour = q.tv > 0 && !q.lamps ? kTvShade : gfx::Renderer().shadeColour;
+    gr.sunIntensity = q.ownSun ? 1.0f : q.sunIntensity;
+    gfx::Renderer::SkyOverride o;
+    o.sun = q.ownSun;
+    o.irradiance = Vector3Scale(q.sunColor, q.sunIntensity);
+    o.elevation = q.sunElevation >= 0 ? q.sunElevation * DEG2RAD : -1.0f;
+    o.hasAzimuth = q.hasAzimuth;
+    o.azimuth = q.sunAzimuth * DEG2RAD;
+    o.disc = q.sunDisc;
+    o.fog = q.hasFogColor;
+    o.fogColor = q.fogColor;
+    o.mist = q.mist;
+    gr.over = o;
+    if (q.tv > 0 && !q.hasFogColor) paleHaze(q.tv);
+    gfx::Renderer::Weather w;
+    w.on = q.weather();
+    if (w.on) {
+        const TrackScene::GroundMap& m = scene.groundMap();
+        w.groundMap = m.tex, w.mapRect = m.rect, w.mapY = m.y;
+        w.wetness = q.wetness, w.dryLine = q.dryLine, w.puddles = q.puddles, w.rain = q.rain;
+        w.floodKey = q.floodKey, w.floodFill = q.floodFill;
+    }
+    gr.weather = w;
+    // (no floodlight mast between a TV camera and the cars it films)
+    if (q.lamps && tvReady.valid()) tvReady.get();
+    scene.setLamps(q.lamps, [this](Vector3 foot, float top) { return tvCams.inTheWay(foot, top); });
+    spray.clear();
+    std::printf("preset: %s (picture only)\n", q.title.c_str());
 }
 
 void Renderer::adjustLighting(bool nextSky, float turn, float exposureFactor) {
     Impl& p = *p_;
-    if (nextSky) setLook(p.skyIdx + 1);
+    if (nextSky) {
+        setLook(p.skyIdx + 1);
+        p.gr.exposure = std::clamp(p.gr.exposure * p.userExposure, 0.2f, 3.0f);
+    }
+    p.userExposure = std::clamp(p.userExposure * exposureFactor, 0.25f, 4.0f);
     p.gr.skyYaw += turn;
     p.gr.exposure = std::clamp(p.gr.exposure * exposureFactor, 0.2f, 3.0f);
 }
 
 void Renderer::shutdown() {
     if (gImpl == p_.get()) gImpl = nullptr;
+    if (p_->tvReady.valid()) p_->tvReady.wait();
     p_->unloadCars();
     p_->decals.release();
+    if (p_->lightBox.vertexCount) UnloadMesh(p_->lightBox);
+    if (p_->white.ok()) gfx::unloadTextureSet(p_->white);
     p_->scene.unload();
     p_->gr.shutdown();
 }
 
 
+
+// Placing the cameras takes a few seconds of looking around: done beside the game while it loads and starts, and only
+// waited for by the first picture that needs them. The scene's track, ground and occluders do not change meanwhile.
+void Renderer::Impl::findCameras() {
+    tvReady = std::async(std::launch::async, [this] {
+        const auto t0 = std::chrono::steady_clock::now();
+        tvCams.build(scene.track(), [this](float x, float z) { return scene.groundHeight(x, z); }, &scene.occluders());
+        int n[tv::KINDS] = {};
+        for (const tv::Spot& s : tvCams.spots) ++n[s.kind];
+        std::printf("tv cameras: %d (%d long, %d exit, %d wide, %d head, %d side, %d grid) in %.1f s, for a %.0f s lap\n", (int)tvCams.spots.size(), n[0], n[1],
+                    n[2], n[3], n[4], n[5], std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), tvCams.lapTime());
+    });
+}
+
+// The cameras, for this race's track: a restart or the next session brings a Track object of its own.
+bool Renderer::Impl::camerasFor(const rr::Track& track) {
+    if (tvReady.valid()) tvReady.get();
+    return tvCams.follow(track);
+}
+
+// The trackside camera: which one is on air, and how its operator frames the followed car and the
+// cars fighting with it.
+void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3D& c) {
+    if (!camerasFor(race.track())) return;
+    const rr::Track& tr = race.track();
+    const rr::Car& me = race.cars()[focus];
+    CarRender* cr = car(focus);
+    const Vector3 o = Vector3Add(cr->origin(), {0, 0.6f, 0});
+    const Vector3 fwd = cr->forward();
+    const float speed = std::hypot(me.state.vx, me.state.vy), s = me.trackS;
+    const bool jumped = init && std::fabs(std::remainder(s - lastCarS, tr.length())) > 60.0f;  // replay, scrub
+    lastCarS = s;
+    tvHeld += dt;
+
+    // stay with the camera until the running order's next cut, 2.5 s at the least unless the car is lost
+    bool cut = !init || jumped || tvSpot < 0;
+    if (!cut) {
+        const tv::Spot& t = tvCams.spots[tvSpot];
+        const float gone = std::remainder(s - tvFrom, tr.length()), due = tvCams.wrapped(tvUntil - tvFrom);
+        cut = tvHeld >= 2.5f && (gone >= due || (tvHeld > 14.0f && speed > 15.0f));
+        if (!cut && !tvCams.covers(t, s)) {
+            const float d = Vector3Distance(t.pos, o);
+            const float away = Vector3DotProduct(fwd, Vector3Normalize(Vector3Subtract(t.pos, o)));
+            cut = tvHeld >= 3.0f || d > 370.0f || (d > 160.0f && away < -0.5f && t.kind != tv::WIDE) || !tvCams.clearLine(t.pos, o);
+        }
+    }
+    struct Member { int i; float gap; };
+    std::vector<Member> near;
+    for (int i = 0; i < (int)race.cars().size(); ++i) {
+        if (i == focus || !car(i) || race.cars()[i].dnf) continue;
+        const float gap = Vector3Distance(Vector3Add(car(i)->origin(), {0, 0.6f, 0}), o);
+        if (gap < 90.0f) near.push_back({i, gap});
+    }
+    std::sort(near.begin(), near.end(), [](const Member& a, const Member& b) { return a.gap < b.gap; });
+    if (cut) {
+        float until = s;
+        int next = tvCams.choose(init && !jumped ? tvSpot : -1, s, o, near.empty(), tvCuts, &until);
+        // nobody is ready for the car: the camera on air holds it as long as it sees it
+        if (next >= 0 && init && !jumped && tvSpot >= 0 && !tvCams.covers(tvCams.spots[next], s) && tvCams.clearLine(tvCams.spots[tvSpot].pos, o) &&
+            Vector3Distance(tvCams.spots[tvSpot].pos, o) < 300.0f)
+            next = tvSpot, until = tvCams.wrapped(s + 15.0f);
+        if (next >= 0 && (next != tvSpot || !init || jumped)) {
+            tvSpot = next, tvHeld = 0, ++tvCuts;
+            tvGroup.clear();
+        } else {
+            cut = false;
+        }
+        tvFrom = s, tvUntil = until;
+    }
+    const tv::Spot& spot = tvCams.spots[tvSpot];
+
+    const Vector3 rel = Vector3Subtract(o, spot.pos);
+    const float d = std::max(Vector3Length(rel), 6.0f);
+    const float yaw = std::atan2(rel.x, rel.z), pitch = std::atan2(rel.y, std::hypot(rel.x, rel.z));
+    const float aspect = (float)std::max(GetScreenWidth(), 1) / std::max(GetScreenHeight(), 1);
+    const Vector3 toCar = Vector3Scale(rel, 1.0f / d);
+    const Vector3 right = Vector3Normalize(Vector3CrossProduct(toCar, {0, 1, 0}));
+
+    // the lens: a lone car fills its share of the width; the cars fighting with it are framed whole, from the nearest
+    // on, as long as that does not make the car small
+    const float side = std::fabs(Vector3DotProduct(fwd, right));  // how much of the car's length shows
+    const float lone = tv::lens(spot.kind, d, side, -toCar.y);
+    float hfov = lone;
+    float x0 = 0, x1 = 0, y0 = 0, y1 = 0;  // the group, in angles from the followed car
+    std::vector<int> kept;
+    for (const Member& m : near) {
+        const Vector3 r = Vector3Subtract(Vector3Add(car(m.i)->origin(), {0, 0.6f, 0}), spot.pos);
+        const float ax = -std::remainder(std::atan2(r.x, r.z) - yaw, 2 * PI);  // + right
+        const float ay = std::atan2(r.y, std::hypot(r.x, r.z)) - pitch;
+        const float half = std::atan(tv::apparent(side) * 0.5f / d);
+        const float a0 = std::min(x0, ax), a1 = std::max(x1, ax), b0 = std::min(y0, ay), b1 = std::max(y1, ay);
+        const float need = std::max(std::max(a1 - a0 + 2 * half, 1.25f * (half - a0)) / 0.80f, (b1 - b0 + 2 * half) * aspect / 0.62f);
+        const bool had = std::find(tvGroup.begin(), tvGroup.end(), m.i) != tvGroup.end();
+        if (std::fabs(ax) > 0.7f || need > lone * ((spot.kind == tv::WIDE ? 1.7f : 1.9f) + (had ? 0.3f : 0.0f))) break;
+        if (!tvCams.clearLine(spot.pos, Vector3Add(spot.pos, r))) break;  // still behind a fence
+        x0 = a0, x1 = a1, y0 = b0, y1 = b1;
+        hfov = std::max(hfov, need);
+        kept.push_back(m.i);
+    }
+    tvGroup = std::move(kept);
+    auto toH = [aspect](float vdeg) { return 2.0f * std::atan(std::tan(vdeg * DEG2RAD * 0.5f) * aspect); };
+    hfov = std::clamp(hfov, toH(1.0f), toH(50.0f));
+    // a car rushing past the lens needs a quick hand on the zoom
+    const float hand = std::clamp(0.7f * d / std::max(speed, 1.0f), 0.30f, 0.9f);
+    if (cut) {
+        zoom = std::log(hfov), zoomV = 0;
+    } else {
+        tv::damp(zoom, zoomV, std::log(hfov), hand, dt);
+        zoom = std::max(zoom, std::log(lone) - 0.22f);
+    }
+    const float h = std::exp(zoom);
+    const float v = 2.0f * std::atan(std::tan(h * 0.5f) / aspect);
+
+    // the aim: the middle of the group, room ahead of the car, trailing a little on a fast pan
+    const float heading = Vector3DotProduct(fwd, right);  // + : moving to the right of the picture
+    const float omega = speed * heading / d;              // rad/s
+    float wantX = 0.5f * (x0 + x1) + 0.04f * h + 0.09f * h * heading - std::clamp(0.10f * omega, -0.09f * h, 0.09f * h);
+    float wantY = 0.5f * (y0 + y1) + (tvGroup.empty() ? tv::kLow + 0.02f : 0.09f) * v;  // the car below the middle, what is behind it above
+    // the graphics: the car keeps clear of the timing board, upper left, and the telemetry, lower right (from 0.70 of
+    // the width and 0.67 of the height on). A car whose right end would reach the telemetry is held above it.
+    const float halfW = std::atan(tv::apparent(side) * 0.5f / d);
+    const float down = (0.65f + 2.4f * std::sqrt(std::max(0.0f, 1 - side * side)) * std::fabs(toCar.y)) / d;
+    const float maxX = std::max(0.10f * h, 0.32f * h - halfW);
+    auto lowest = [&](float x) { return std::max(0.0f, 0.155f * v - down) + 3.0f * v * std::max(0.0f, x / h - (halfW / h - 0.19f)); };
+    wantX = std::clamp(wantX, -0.17f * h, maxX);
+    wantY = std::clamp(wantY, -0.18f * v, std::min(0.2f * v, lowest(wantX)));
+    if (cut) {
+        panX = wantX, panY = wantY, panVX = panVY = 0;
+    } else {
+        if (focus != lastFocus) {  // a new car on the same camera: swing across from where it was looking
+            const Vector3 a = Vector3Subtract(lastAim, spot.pos);
+            panX = -std::remainder(std::atan2(a.x, a.z) - yaw, 2 * PI);
+            panY = std::atan2(a.y, std::hypot(a.x, a.z)) - pitch;
+            panVX = panVY = 0;
+        }
+        tv::damp(panX, panVX, wantX, 0.75f * hand, dt);
+        tv::damp(panY, panVY, wantY, 0.75f * hand, dt);
+        panX = std::clamp(panX, -0.3f * h, 0.34f * h);  // never lose the car
+        panY = std::clamp(panY, -0.3f * v, std::min(0.25f * v, lowest(panX) + 0.015f * v));
+    }
+    drift += dt;
+    const float ay = yaw - panX - 0.0015f * h * std::sin(drift * 1.3f);
+    const float ap = pitch + panY + 0.0015f * v * std::sin(drift * 1.9f);
+    c.position = spot.pos;
+    c.target = Vector3Add(spot.pos, Vector3Scale({std::sin(ay) * std::cos(ap), std::sin(ap), std::cos(ay) * std::cos(ap)}, d));
+    c.fovy = v * RAD2DEG;
+    lastAim = c.target;
+}
+
+// The helicopter: high over the side of the track, looking some 50 degrees down at the followed car, the cars running
+// with it and the road they are about to take. It holds its bearing and drifts to another only for a better view.
+void Renderer::Impl::heliCamera(const rr::Race& race, int focus, float dt, Camera3D& c) {
+    const rr::Track& tr = race.track();
+    const float L = tr.length(), s = race.cars()[focus].trackS;
+    const Vector3 o = car(focus)->origin();
+    // the train of cars this one is in, as track distances from it
+    std::vector<float> at;
+    for (int i = 0; i < (int)race.cars().size(); ++i) {
+        if (i == focus || !car(i) || race.cars()[i].dnf || Vector3Distance(car(i)->origin(), o) > 170.0f) continue;
+        at.push_back(std::remainder(race.cars()[i].trackS - s, L));
+    }
+    std::sort(at.begin(), at.end(), [](float a, float b) { return std::fabs(a) < std::fabs(b); });
+    float lo = 0, hi = 0;
+    for (float a : at)
+        if (a > lo - 65.0f && a < hi + 65.0f && std::max(hi, a) - std::min(lo, a) < 170.0f) lo = std::min(lo, a), hi = std::max(hi, a);
+    const bool alone = hi - lo < 1.0f;
+    auto road = [&](float ds) {
+        const float q = std::fmod(s + ds + 2 * L, L);
+        const rr::Vec2 p = tr.pointAt(q, 0);
+        return Vector3{p.x, tr.heightAt(q, 0), -p.y};
+    };
+    lo -= 15.0f, hi += alone ? 110.0f : 45.0f;
+    Vector3 mid{};
+    constexpr int kN = 9;
+    for (int k = 0; k < kN; ++k) mid = Vector3Add(mid, Vector3Scale(road(lo + (hi - lo) * k / (kN - 1)), 1.0f / kN));
+    float radius = 0;
+    for (int k = 0; k < kN; ++k) radius = std::max(radius, Vector3Distance(mid, road(lo + (hi - lo) * k / (kN - 1))));
+    radius = std::clamp(radius, 32.0f, alone ? 46.0f : 62.0f);
+    Vector3 wantOff = Vector3Subtract(mid, o);
+    if (const float l = Vector3Length(wantOff); l > (alone ? 0.5f : 0.75f) * radius)
+        wantOff = Vector3Scale(wantOff, (alone ? 0.5f : 0.75f) * radius / l);
+
+    constexpr float kTilt = 52.0f * DEG2RAD, kFov = 30.0f;
+    auto stand = [&](Vector3 centre, float az, float r) {
+        const float dist = 1.12f * r / std::tan(0.5f * kFov * DEG2RAD) * 0.62f;  // the group across the picture, not up it
+        return Vector3Add(centre, {dist * std::cos(kTilt) * std::sin(az), dist * std::sin(kTilt), dist * std::cos(kTilt) * std::cos(az)});
+    };
+    // the bearing with the clearest view of the next few hundred metres: along the road rather than square across it
+    auto look = [&](bool fresh) {
+        float best = -1e9f, want = heliWant;
+        for (int k = 0; k < 16; ++k) {
+            const float az = 2 * PI * k / 16;
+            float score = fresh ? 0.0f : -0.9f * std::fabs(std::remainder(az - heliAz, 2 * PI));
+            for (int j = 0; j < 8; ++j) {
+                const Vector3 p = road(35.0f * j), q = road(35.0f * j + 6.0f);
+                const Vector3 dir = Vector3Normalize(Vector3Subtract(q, p));
+                const float along = dir.x * std::sin(az) + dir.z * std::cos(az);  // 1: coming towards us
+                score += 0.35f * along * (1.6f - along) * 0.6f;
+                if (!tvCams.clearLine(stand(p, az, radius), Vector3Add(p, {0, 0.8f, 0}))) score -= 0.7f;
+            }
+            if (score > best) best = score, want = az;
+        }
+        heliWant = want;
+    };
+    if (camerasFor(race.track())) {
+        heliScan -= dt;
+        if (!init) look(true), heliScan = 1.0f;
+        else if (heliScan <= 0) look(false), heliScan = 1.0f;
+    }
+    if (!init) {
+        packOff = wantOff, packVel = {}, heliAz = heliWant, heliAzV = 0, heliR = radius, heliRV = 0, heliClock = 0;
+    } else if (focus != lastFocus) {
+        packOff = Vector3Add(packOff, Vector3Subtract(lastCarPos, o));  // the same patch of road, then ease over
+    }
+    lastCarPos = o;
+    tv::damp(packOff.x, packVel.x, wantOff.x, 2.2f, dt);
+    tv::damp(packOff.y, packVel.y, wantOff.y, 2.2f, dt);
+    tv::damp(packOff.z, packVel.z, wantOff.z, 2.2f, dt);
+    tv::damp(heliR, heliRV, radius, 3.0f, dt);
+    tv::damp(heliAz, heliAzV, heliAz + std::remainder(heliWant - heliAz, 2 * PI), 6.0f, dt);
+    heliClock += dt;
+    const Vector3 centre = Vector3Add(o, packOff);
+    c.position = stand(centre, heliAz + 0.05f * std::sin(heliClock * 0.3f), heliR);
+    c.position.y = std::max(c.position.y, scene.groundHeight(c.position.x, c.position.z) + 40.0f);
+    // (the group a little left of the middle and up: the lower right corner is the graphics')
+    const Vector3 down = Vector3Normalize(Vector3Subtract(centre, c.position));
+    const Vector3 right = Vector3Normalize(Vector3CrossProduct(down, {0, 1, 0}));
+    c.target = Vector3Add(centre, Vector3Scale(Vector3Subtract(right, Vector3CrossProduct(right, down)), 0.14f * heliR));
+    c.fovy = kFov;
+}
 
 void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float dt) {
     Impl& p = *p_;
@@ -301,9 +697,11 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
     CarRender* cr = p.car(focus);
     if (!cr) return;
     if (mode != p.lastMode || focus != p.lastFocus) {
-        p.init = false;
+        // the trackside and helicopter cameras swing across to a car close by; the rest start afresh
+        const bool near = mode == p.lastMode && (mode == CAM_TV || mode == CAM_HELI) && p.car(p.lastFocus) &&
+                          Vector3Distance(p.car(p.lastFocus)->origin(), cr->origin()) < (mode == CAM_HELI ? 110.0f : 45.0f);
+        if (!near) p.init = false;
         p.lastMode = mode;
-        p.lastFocus = focus;
     }
     const Vector3 o = cr->origin(), f = cr->forward(), u = cr->up();
     auto local = [&](float x, float y, float z) {
@@ -342,30 +740,12 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
             c.fovy = shot == 2 ? 44.0f : 52.0f;
             break;
         }
-        case CAM_TV: {
-            if (p.tvSpots.empty()) p.buildTvSpots(race.track());
-            int best = 0;
-            float bestScore = 1e30f;
-            for (int i = 0; i < (int)p.tvSpots.size(); ++i) {
-                const float score = Vector3Distance(p.tvSpots[i], o) - (i == p.tvSpot ? 40.0f : 0.0f);  // hold a camera a little
-                if (score < bestScore) bestScore = score, best = i;
-            }
-            p.tvSpot = best;
-            c.position = p.tvSpots[best];
-            c.target = Vector3Add(o, {0, 0.6f, 0});
-            const float d = Vector3Distance(c.position, c.target);
-            c.fovy = std::clamp(2.0f * std::atan(9.0f / d) * RAD2DEG, 6.0f, 60.0f);
+        case CAM_TV:
+            p.tvCamera(race, focus, std::min(dt, 0.1f), c);
             break;
-        }
-        case CAM_HELI: {
-            const Vector3 want = Vector3Add(Vector3Subtract(o, Vector3Scale(Vector3Normalize({f.x, 0, f.z}), 30.0f)), {0, 22.0f, 0});
-            if (!p.init) p.eye = want;
-            p.eye = Vector3Lerp(p.eye, want, 1.0f - std::exp(-std::min(dt, 0.1f) * 2.0f));
-            c.position = p.eye;
-            c.target = Vector3Add(o, Vector3Scale(Vector3Normalize({f.x, 0, f.z}), 8.0f));
-            c.fovy = 45;
+        case CAM_HELI:
+            p.heliCamera(race, focus, std::min(dt, 0.1f), c);
             break;
-        }
         case CAM_TOP: {
             c.position = Vector3Add(o, {0, 105.0f, 0});
             c.target = o;
@@ -397,7 +777,8 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
             break;
         }
         case CAM_TCAM:  // above and just behind the driver, the airbox camera of the era
-            c.position = local(0, 1.12f, -0.35f);
+            // (0.5 m, the near plane, behind the helmet: the camera's own housing and the roll hoop are cut away)
+            c.position = local(0, 1.14f, cr->head().z - 0.67f);
             c.target = local(0, 0.85f, 25.0f);
             c.up = u;
             c.fovy = 70;
@@ -426,11 +807,29 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
     p.camCut = !p.init || !p.haveCamPos || Vector3Distance(c.position, p.lastCamPos) > 30.0f ||
                (mode == CAM_TV && p.tvSpot != p.lastTvSpot);
     p.lastTvSpot = p.tvSpot;
+    p.lastFocus = focus;
     p.lastCamPos = c.position;
     p.haveCamPos = true;
     p.init = true;
     camera = c;
 }
+
+void Renderer::sampleCamera(const rr::Race& race, int focus, CamMode mode, float dt) {
+    Impl& p = *p_;
+    std::vector<CamStats::Car> cars;
+    for (int k = 0; k < (int)race.cars().size(); ++k) {
+        const int i = k == 0 ? focus : k <= focus ? k - 1 : k;  // the followed one first
+        if (const CarRender* c = p.car(i)) cars.push_back({c->origin(), c->forward(), c->left()});
+    }
+    const char* name = mode == CAM_TV && p.tvSpot >= 0 ? tv::kindName(p.tvCams.spots[p.tvSpot].kind) : mode == CAM_HELI ? "HELI" : "ONBOARD";
+    p.stats.sample(race.time(), p.camCut, name, camera, (float)GetScreenWidth() / std::max(GetScreenHeight(), 1), cars, p.scene.occluders(),
+                   [&p](float x, float z) { return p.scene.groundHeight(x, z); }, dt);
+    p.synced = false;
+}
+
+float Renderer::angleHeld() const { return p_->tvHeld; }
+
+void Renderer::reportCamera(const std::string& track) const { p_->stats.report(track); }
 
 // What each camera gets, in the picture's own terms:
 //  - lens depth of field where the shot is a real lens (cinematic, TV): the car in focus, the
@@ -456,9 +855,28 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
     P.grade = 1.0f;
     P.bloomThreshold = 0.7f + 0.3f * gr.haze;
     P.glare = gr.haze;
+    if (broadcast) {  // neutral, crisp TV picture: little blur, no heavy vignette, natural colour
+        P.neutral = 1.0f;
+        P.tv = 1.0f;
+        P.vignette = 0.12f;
+        P.bloom = 0.15f;
+        P.bloomThreshold = 1.0f;
+        P.ao = full ? 0.6f : 0.4f;
+    }
+    const Preset* q = pre();
+    if (q) {
+        P.grade = q->grade, P.neutral = q->neutral, P.tv = q->tv, P.vignette = q->vignette;
+        P.bloom = q->bloom, P.bloomThreshold = q->bloomThreshold;
+        if (q->rain > 0 && ground) {
+            P.rain = q->rain;
+            P.rainTime = gr.weather.time;
+            P.rainSlant = 0.10f;
+            P.rainLight = Vector3Add(Vector3Scale(gr.ambientColor(), 0.75f), Vector3Scale(q->floodFill, 0.25f));
+        }
+    }
 
     if (ground) {
-        P.hazeCoc = 2.4f;
+        P.hazeCoc = q ? q->hazeBlur : broadcast ? 0.8f : 2.4f;
         P.hazeStart = 70.0f;
         P.hazeEnd = 350.0f;
     }
@@ -468,8 +886,8 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
         constexpr float kHalfCar = 2.7f;  // m: the car stays sharp from nose to tail
         P.focusDist = f;
         P.focusTol = 0.6f * kHalfCar / (f * std::max(f - kHalfCar, 1.0f));
-        P.lensK = 70.0f / tanHalf;  // px per dioptre of defocus: a long lens is shallow
-        P.maxCoc = 14.0f;
+        P.lensK = (broadcast ? 95.0f : 70.0f) / tanHalf;  // px per dioptre of defocus: a long lens is shallow
+        P.maxCoc = q ? q->lensBlur : broadcast ? 8.0f : 14.0f;
     }
     P.taps = lens ? (full ? 32 : 16) : (full ? 14 : 8);
 
@@ -577,6 +995,152 @@ void Renderer::Impl::updateSmoke(const rr::Race& race, float dt) {
     }
 }
 
+// Spray: the rear tyres and the diffuser throw it up and the car drags it along, so it starts narrow and dense
+// behind each wheel, spreads into one plume and hangs over the road, drifting with the wind. How much depends on
+// the speed and on how wet the road is under the car.
+void Renderer::Impl::updateSpray(const rr::Race& race) {
+    const Preset* q = pre();
+    const double now = race.time();
+    const float dt = sprayTime >= 0 && now > sprayTime ? (float)(now - sprayTime) : 0.0f;
+    const bool jump = sprayTime < 0 || now < sprayTime || now - sprayTime > 0.5;
+    sprayTime = now;
+    if (!q || q->spray <= 0) { spray.clear(); return; }
+    if (sprayCarry.size() != race.cars().size() || jump) sprayCarry.assign(race.cars().size(), 0.0f), spray.clear();
+    if (dt <= 0 || jump) return;
+    const float drag = std::exp(-1.5f * dt);
+    const Vector3 wind = {1.6f, 0, 0.7f};
+    for (Drop& s : spray) {
+        s.age += dt;
+        s.v = Vector3Add(Vector3Scale(Vector3Subtract(s.v, wind), drag), wind);
+        s.v.y -= 0.35f * dt;
+        s.p = Vector3Add(s.p, Vector3Scale(s.v, dt));
+    }
+    spray.erase(std::remove_if(spray.begin(), spray.end(), [](const Drop& s) { return s.age >= s.life; }), spray.end());
+    constexpr size_t kMax = 1400;
+    for (size_t i = 0; i < race.cars().size(); ++i) {
+        const rr::Car& c = race.cars()[i];
+        const float v = std::hypot(c.state.vx, c.state.vy);
+        const float k = std::clamp((v - 9.0f + 5.0f * q->rain) / (60.0f - 22.0f * q->rain), 0.0f, 1.0f) * q->spray;
+        if (c.dnf || k <= 0.01f) continue;
+        // a far-off car makes do with half as many, larger puffs
+        const Vector3 here = W2(c.state.pos);
+        const float far = haveCamPos ? std::hypot(here.x - lastCamPos.x, here.z - lastCamPos.z) : 0.0f;
+        if (far > 1100.0f) continue;
+        const float gap = far > 350.0f ? 3.6f : 1.4f;
+        sprayCarry[i] += v * dt;
+        const rr::Vec2 vw = c.state.velWorld();
+        const Vector3 vel = {vw.x, 0, -vw.y}, dir = Vector3Scale(vel, 1.0f / std::max(v, 1.0f));
+        const float cy = std::cos(c.state.yaw), sy = std::sin(c.state.yaw);
+        while (sprayCarry[i] >= gap && spray.size() < kMax) {
+            sprayCarry[i] -= gap;
+            const int lane = (int)(rnd() * 3) - 1;  // left tyre, diffuser, right tyre
+            const float lx = -2.1f - sprayCarry[i], ly = lane * 0.75f + (rnd() - 0.5f) * 0.4f;
+            Drop s;
+            s.p = W2(c.state.pos + rr::Vec2{lx * cy - ly * sy, lx * sy + ly * cy});
+            s.p.y = scene.groundHeight(s.p.x, s.p.z) + 0.35f + 0.5f * rnd();
+            const float lift = (lane ? 1.3f : 2.4f) * (0.5f + 0.7f * rnd()) * (0.4f + 0.6f * v / 70.0f);
+            s.v = Vector3Add(Vector3Scale(vel, 0.30f + 0.12f * rnd()), {(rnd() - 0.5f) * 2.4f, lift, (rnd() - 0.5f) * 2.4f});
+            s.axis = dir;
+            s.age = 0;
+            s.life = (1.1f + 1.3f * rnd()) * (0.6f + 0.7f * k);
+            s.size0 = 0.9f + 0.4f * rnd();
+            s.size1 = (3.2f + 3.2f * k + 1.4f * rnd()) * (gap > 3 ? 1.35f : 1.0f);
+            s.alpha0 = (0.32f + 0.20f * q->rain) * std::sqrt(k) * (0.7f + 0.5f * rnd());
+            s.rot = rnd() * 6.2832f;
+            spray.push_back(s);
+        }
+        sprayCarry[i] = std::min(sprayCarry[i], gap);
+    }
+}
+
+// The bright things near the view that wet road and lacquer mirror, and the cars' colours for theirs.
+void Renderer::Impl::prepareWeather(const rr::Race& race, const Camera3D& cam) {
+    auto& w = gr.weather;
+    const Preset& q = *pre();
+    w.time = (float)std::fmod(race.time(), 600.0);
+    w.lights.clear();
+    const Vector3 to = Vector3Subtract(cam.target, cam.position);
+    const float reach = std::clamp(Vector3Length(to), 40.0f, 400.0f);
+    const Vector3 dir = Vector3Normalize(to);
+    // how far a point is from the line of sight
+    auto off = [&](Vector3 p) {
+        const float t = std::clamp(Vector3DotProduct(Vector3Subtract(p, cam.position), dir), 0.0f, reach + 40.0f);
+        return Vector3Distance(p, Vector3Add(cam.position, Vector3Scale(dir, t)));
+    };
+    struct Cand { float d; Vector3 p, c; };
+    std::vector<Cand> c;
+    if (q.wetness > 0) {
+        const float on = rainLight(race.time());
+        for (int i = 0; i < (int)cars.size(); ++i)
+            if (cars[i] && !race.cars()[i].dnf) {
+                // (seen from ahead the car itself is in the way)
+                const Vector3 p = rearLight(i), back = Vector3Negate(cars[i]->forward());
+                const float k = on * std::clamp(Vector3DotProduct(Vector3Normalize(Vector3Subtract(cam.position, p)), back) * 3.0f, 0.0f, 1.0f);
+                if (k > 0.01f) c.push_back({off(p), p, {2.2f * k, 0.05f * k, 0.03f * k}});
+            }
+        std::sort(c.begin(), c.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
+        if (c.size() > 8) c.resize(8);
+    }
+    if (q.lamps) {
+        std::vector<Cand> l;
+        constexpr float kReach = 170.0f;
+        for (const Vector3& h : scene.lampHeads())
+            if (const float d = off(h); d < kReach) {
+                const float e = 330.0f * q.lampPower * std::min(1.0f, (1.0f - d / kReach) * 4.0f);
+                l.push_back({d, h, {e, e * 1.03f, e * 1.06f}});
+            }
+        std::sort(l.begin(), l.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
+        for (size_t i = 0; i < l.size() && c.size() < (size_t)gfx::Renderer::kLights; ++i) c.push_back(l[i]);
+    }
+    for (const Cand& x : c) w.lights.push_back({x.p, x.c});
+}
+
+// After the resolve: the spray, then the halos of lamps and rear lights over it.
+void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
+    const Preset& q = *pre();
+    std::vector<gfx::Renderer::Soft> list;
+    const bool onboard = lastMode == CAM_TCAM || lastMode == CAM_NOSE;
+    if (!spray.empty()) {
+        const TrackScene::GroundMap& m = scene.groundMap();
+        list.reserve(spray.size());
+        for (const Drop& s : spray) {
+            const float t = s.age / s.life;
+            const float grow = std::sqrt(t), fade = std::min(1.0f, s.age / 0.05f) * (1.0f - t) * (1.0f - 0.5f * t);
+            const float young = std::max(0.0f, 1.0f - s.age / 0.7f);
+            const float lit = q.lamps ? (q.floodKey > 0 ? 0.12f + 0.88f * m.floodAt(s.p.x, s.p.z) : 1.0f) : 1.0f;
+            list.push_back({s.p, s.axis, s.size0 + (s.size1 - s.size0) * grow, 1.6f * young, s.alpha0 * fade, s.rot, {lit, lit, lit}});
+        }
+        const Vector3 sun = gr.sun().irradiance;
+        const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 0.86f), Vector3Add(Vector3Scale(q.floodFill, 0.22f), Vector3Scale(sun, 0.07f)));
+        gr.drawSoft(list, light, 12.0f, false);
+        list.clear();
+    }
+    if (q.wetness > 0) {
+        const float on = rainLight(race.time()), mist = 0.25f + 0.75f * q.spray;
+        for (int i = 0; i < (int)cars.size(); ++i) {
+            if (!cars[i] || race.cars()[i].dnf || (onboard && i == lastFocus)) continue;
+            const Vector3 p = rearLight(i), d = Vector3Subtract(cam.position, p);
+            const float facing = Vector3DotProduct(Vector3Normalize(d), Vector3Negate(cars[i]->forward()));
+            if (facing < 0.05f) continue;
+            const float a = std::min(1.0f, facing * 2.0f) * on;
+            const Vector3 at = Vector3Add(p, Vector3Scale(Vector3Normalize(d), 0.15f));
+            list.push_back({at, {}, 0.6f + 1.1f * mist, 0, 0.42f * a, 0, {1.0f, 0.10f, 0.05f}});
+        }
+        gr.drawSoft(list, {3.0f, 3.0f, 3.0f}, 1.0f, true);
+        list.clear();
+    }
+    if (q.lamps && q.lampPower > 0) {
+        for (const Vector3& h : scene.lampHeads()) {
+            const Vector3 d = Vector3Subtract(cam.position, h);
+            const float z = Vector3Length(d);
+            if (z > 1500.0f) continue;
+            // (a halo keeps a little size far off, as a bright point does in a lens)
+            list.push_back({Vector3Add(h, Vector3Scale(d, 1.2f / z)), {}, 5.0f + 0.018f * z + 6.0f * q.rain, 0, 0.30f * q.lampPower, 0, {0.93f, 0.97f, 1.0f}});
+        }
+        gr.drawSoft(list, {1.6f, 1.6f, 1.6f}, 1.5f, true);
+    }
+}
+
 void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     Impl& p = *p_;
     p.sync(race, 0);
@@ -589,7 +1153,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     auto shown = [&](int i) { return p.cars[i] && i < (int)race.cars().size() && !race.cars()[i].dnf; };
 
     // shadows: a sharp cascade round the view's middle, a coarse one out to about a kilometre
-    // (redrawn every third frame: it changes slowly), and a fine one just for the cars round
+    // (kept between frames, see beginFarShadows), and a fine one just for the cars round
     // the one in view (the middle cascade's 5 cm texels and bias lose an F1 car's shadow under it)
     const float kCarRadius = 12.0f;
     int lookAt = -1;
@@ -602,6 +1166,19 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
             }
         if (lookAt >= 0 && (best > 8.0f || Vector3Distance(p.cars[lookAt]->origin(), cam.position) > 150.0f)) lookAt = -1;
     }
+    {
+        // the ground that the near cascade reaches: a slanted column round its middle, 110 m in radius
+        const Vector3 sun = p.gr.sun().dir;
+        Vector3 at = Vector3Add(cam.position, Vector3Scale(fwd, 60.0f));
+        const float low = std::max(sun.y, 0.15f), drop = std::max(at.y - p.scene.groundHeight(at.x, at.z), 0.0f) / low;
+        at = Vector3Subtract(at, Vector3Scale(sun, drop));
+        p.gr.lookFrom(cam, p.scene.lowestGround(at, 110.0f / low + 20.0f));
+    }
+    gfx::prof::mark("shadows cars");
+    auto boxOf = [&](int i) {
+        const Vector3 o = p.cars[i]->origin();
+        return BoundingBox{Vector3Subtract(o, {3.6f, 1.5f, 3.6f}), Vector3Add(o, {3.6f, 2.5f, 3.6f})};
+    };
     std::vector<char> fine(p.cars.size(), 0);
     if (lookAt >= 0) {
         const Vector3 c = p.cars[lookAt]->origin();
@@ -609,20 +1186,23 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
             fine[i] = shown(i) && Vector3Distance(p.cars[i]->origin(), c) < kCarRadius - 3.5f;
         p.gr.beginShadows(c, kCarRadius, gfx::Renderer::kCarCascade);
         for (int i = 0; i < (int)p.cars.size(); ++i)
-            if (fine[i]) p.cars[i]->drawShadow(p.gr);
+            if (fine[i] && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
         p.gr.endShadows();
     }
+    gfx::prof::mark("shadows near");
+    // under floodlights only the cars throw shadows: the light comes from masts all round, over the fences and trees
+    const bool night = p.pre() && p.pre()->floodKey > 0.5f;
     p.gr.beginShadows(Vector3Add(cam.position, Vector3Scale(fwd, 60.0f)), 110.0f, 0);
-    p.scene.drawShadows(p.gr);
+    if (!night) p.scene.drawShadows(p.gr);
     for (int i = 0; i < (int)p.cars.size(); ++i)
-        if (shown(i) && !fine[i]) p.cars[i]->drawShadow(p.gr);
+        if (shown(i) && !fine[i] && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
     p.gr.endShadows();
-    if (p.frame % 3 == 0) {
-        p.gr.beginShadows(Vector3Add(cam.position, Vector3Scale(fwd, 550.0f)), 750.0f, 1);
-        p.scene.drawShadows(p.gr);
+    gfx::prof::mark("shadows far");
+    int slice = 0, slices = 1;
+    if (p.gr.beginFarShadows(Vector3Add(cam.position, Vector3Scale(fwd, 550.0f)), 750.0f, night ? 1 : 0, &slice, &slices)) {
+        if (!night) p.scene.drawShadows(p.gr, slice, slices);
         p.gr.endShadows();
     }
-    ++p.frame;
 
     // contact shadows under the cars nearest the camera, and on their own lower bodies
     struct Near { float d; int i; };
@@ -631,18 +1211,67 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
         if (shown(i)) near.push_back({Vector3Distance(p.cars[i]->origin(), cam.position), i});
     std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
     p.gr.blobs.clear();
-    for (int k = 0; k < (int)near.size() && k < gfx::Renderer::kBlobs; ++k) {
+    if (near.size() > gfx::Renderer::kBlobs) near.resize(gfx::Renderer::kBlobs);
+    // (every fragment goes through the list: only the ones that reach into the view, 20 m for their reflections in wet road)
+    const float reach = p.gr.weather.on ? 20.5f : 6.5f;
+    near.erase(std::remove_if(near.begin(), near.end(), [&](const Near& c) {
+        const Vector3 o = p.cars[c.i]->origin();
+        return !p.gr.willSee({Vector3Subtract(o, {reach, 6, reach}), Vector3Add(o, {reach, 6, reach})});
+    }), near.end());
+    for (int k = 0; k < (int)near.size(); ++k) {
         const Vector3 o = p.cars[near[k].i]->origin();
         p.gr.blobs.push_back({o.x, o.z, race.cars()[near[k].i].state.yaw, o.y});
+        const Color c = teamColor(near[k].i);
+        p.gr.weather.blobTint[k] = {std::pow(c.r / 255.0f, 2.2f) * 0.5f + 0.02f, std::pow(c.g / 255.0f, 2.2f) * 0.5f + 0.02f, std::pow(c.b / 255.0f, 2.2f) * 0.5f + 0.02f};
     }
+    const bool weather = p.gr.weather.on;
+    if (weather) p.prepareWeather(race, cam);
+    gfx::prof::mark("scene");
     p.gr.beginScene(cam);
     p.scene.draw(p.gr);
+    gfx::prof::mark("cars");
     for (int i = 0; i < (int)p.cars.size(); ++i)
-        if (shown(i)) p.cars[i]->draw(p.gr);
+        if (shown(i) && p.gr.inView(boxOf(i))) p.cars[i]->draw(p.gr);
     p.gr.blobs.clear();
+    if (weather && p.pre()->wetness > 0) {  // the red light on the tail
+        if (!p.white.ok()) {
+            Image im = GenImageColor(1, 1, WHITE);
+            p.white = gfx::flatTextureSet(LoadTextureFromImage(im), 0.4f);
+            UnloadImage(im);
+            gfx::MeshBuilder mb;  // the lens: one face, looking back (built here for its tangents)
+            const float x = 0.08f, y = 0.045f, c[4][2] = {{-x, -y}, {-x, y}, {x, y}, {x, -y}};
+            for (const auto& q : c) {
+                gfx::Vertex v{};
+                v.p = {q[0], q[1], 0};
+                v.n = {0, 0, -1};
+                v.uv = {q[0] * 10, q[1] * 10};
+                v.c[0] = v.c[1] = v.c[2] = v.c[3] = 255;
+                mb.add(v);
+            }
+            mb.tri(0, 1, 2);
+            mb.tri(0, 2, 3);
+            p.lightBox = mb.build()[0];
+        }
+        gfx::Material m;
+        m.layer[0] = &p.white;
+        m.tint = {0.9f, 0.03f, 0.02f};
+        m.normalStrength = 0;
+        m.doubleSided = true;
+        m.glow = 9.0f * Impl::rainLight(race.time());
+        for (int i = 0; i < (int)p.cars.size(); ++i)
+            if (shown(i) && p.gr.inView(boxOf(i))) {
+                Matrix at = p.cars[i]->body();
+                const Vector3 o = p.rearLight(i);
+                at.m12 = o.x, at.m13 = o.y, at.m14 = o.z;
+                p.gr.draw(p.lightBox, m, at);
+            }
+    }
+    gfx::prof::mark("decals");
     p.fx.setLevel(opt.quality);
     p.decals.draw(p.gr, p.fx, race, cam.position);
+    gfx::prof::mark("sky, smoke");
     p.gr.drawSky();
+    p.scene.drawCutouts(p.gr);  // fences go over the sky and the cars behind them
     p.updateSmoke(race, std::min(GetFrameTime(), 0.1f));
     {
         std::vector<gfx::Renderer::Puff> puffs;
@@ -654,7 +1283,14 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
         }
         p.gr.drawPuffs(puffs);
     }
+    gfx::prof::mark("resolve");
     p.gr.endScene();
+    if (weather) {
+        gfx::prof::mark("spray, halos");
+        p.updateSpray(race);
+        p.drawWeather(race, camera);
+    }
+    gfx::prof::mark("post");
     p.setPost(camera, opt);
 
     rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());

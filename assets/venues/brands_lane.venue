@@ -1,0 +1,136 @@
+# Trackside of "Brands Lane" (tracks/brands.trk): a compact circuit in a wooded natural bowl. Spectator banks all round,
+# old club stands, hospitality marquees, the woods close behind.
+# Viewer only; see docs/visual_overhaul/VENUES.md. The pits are on the right, 3722..298.
+
+feature clearing both 0 3900
+feature forest right 660 1000 0.9 26 0.8
+feature forest left 660 1040 0.85 30 0.75
+feature forest both 1250 1900 0.95 16 0.7
+feature forest both 2550 2850 0.95 14 0.7
+feature forest both 2940 3420 0.9 30 0.75
+feature forest left 300 660 0.8 46 0.8
+feature forest right 400 660 0.8 42 0.8
+feature forest both 1040 1250 0.8 40 0.75
+feature forest both 1900 2550 0.85 38 0.8
+feature forest left 3420 3900 0.7 52 0.8
+feature forest left 0 300 0.7 52 0.8
+
+# --- the bowl: banks behind the fences
+feature bank left 240 720 8
+feature bank right 1020 1250 7
+feature bank left 1150 1350 6
+feature bank left 1880 2580 8
+feature bank right 2820 2990 5
+feature bank left 3000 3180 6
+feature bank left 3440 3760 7
+
+# --- the start straight: club stands, hospitality
+feature gantry both 0 0 rr2_r
+feature grandstand left 3760 3890 11 6 1 0.95 0.45 kestrel_t
+feature grandstand left 0 120 11 6 1 0.93 0.4 aurelia_n
+feature grandstand left 135 250 8 7 2 0.92 0.45 fontana_g
+feature crowd left 60 200 20 30 0.5 0.4
+feature building left 215 245 7 34 9
+feature tents right 310 420 16 8
+feature houses right 420 500 50 1 1 18
+feature timingtower left 128 128 4 18
+feature flags left 3760 280 22 3.5
+feature hoarding left 3700 300 kestrel_t 0 0.95
+feature fence left 3760 250 3.8
+
+# --- the first corners: the amphitheatre
+feature grandstand left 318 392 9 9 0 0.93 0.5 veloce_y
+feature crowd left 395 505 8 30 0.7 0.4
+feature grandstand left 512 640 10 8 0 0.95 0.5 nordwind_g
+feature crowd left 650 730 8 28 0.65 0.4
+feature screen left 650 650 24 -10
+feature hoarding both 300 780 mixed 0 0.95 veloce_y veloce_y apex_b
+feature fence right 300 440 3.6
+feature paint left 500 660 1.3 5 tarmac
+
+# --- out into the woods
+feature crowd left 800 960 8 20 0.35 0.45
+feature tents right 820 940 14 10
+feature grandstand right 1075 1215 9 8 2 0.93 0.45 rr2_r
+feature crowd right 1220 1300 8 24 0.6 0.4
+feature crowd left 1080 1280 9 26 0.45 0.4
+feature hoarding both 1000 1320 mixed 0 0.95 nordwind_w orbis_o
+feature fence left 1020 1300 3.6
+feature crowd left 1400 1700 6 11 0.2 0.45
+feature serviceroad right 1300 1850 5 4
+feature hoarding both 1320 1880 mixed 0 0.95 solaria_w meridio_w
+
+# --- the far loop
+feature grandstand left 1950 2060 10 8 0 0.93 0.45 voltara_v
+feature crowd left 1870 1945 8 26 0.55 0.4
+feature crowd left 2065 2170 8 28 0.65 0.4
+feature grandstand left 2185 2300 9 9 2 0.92 0.45 apex_w
+feature crowd left 2310 2560 8 28 0.55 0.4
+feature camping right 2100 2250 18 30 0.65
+feature parking right 2300 2450 22 4 0.85
+feature screen right 2250 2250 14 0
+feature hoarding both 1880 2580 mixed 0 0.95 veloce_k nordwind_g rr2_k
+feature fence right 1900 2560 3.6
+feature paint left 2190 2500 1.3 4 tarmac
+
+# --- back through the trees
+feature crowd right 2860 2950 8 20 0.55 0.4
+feature grandstand left 3045 3130 8 9 2 0.92 0.45 veloce_y
+feature crowd left 3135 3220 8 22 0.5 0.45
+feature hoarding both 2580 3420 mixed 0 0.95 apex_b kestrel_t fontana_g
+
+# --- the last long corner into the bowl
+feature grandstand left 3520 3640 10 9 0 0.94 0.5 nordwind_g
+feature crowd left 3420 3515 8 24 0.6 0.4
+feature crowd left 3645 3750 8 24 0.65 0.4
+feature screen left 3440 3440 22 8
+feature hoarding both 3420 3720 mixed 0 0.95 veloce_y rr2_r
+
+# --- all round
+feature poles both 300 3650 60 3.5 8 1
+feature marshal both 300 3680 180
+feature tvtower left 800 3400 5 5 520
+feature brakeboards left 0 3899
+
+# ================ round 3: the farm inside the lap, the yards, and the mill
+style kerbs green white
+style grass -0.02 0.7 0.7
+
+# --- the landmark: the white weatherboarded mill on the rise inside the last bend
+feature windmill right 3600 3600 26 15
+feature lane right 3600 3700 14 40 3 1 3
+feature lane right 660 1010 11 12 3.6 1 2
+feature lane right 1860 2540 12 10 3.6 1 2
+feature lane right 2440 2450 14 120 3 2 5
+feature lane right 3420 3560 16 12 3.6 1 2
+feature lane right 3430 3440 16 120 3 2 5
+feature lane left 640 1040 18 22 3.4 1 2
+feature lane right 2860 3400 14 14 3.4 1 2
+feature lane left 1050 1400 16 20 3.4 1 2
+feature lane left 2080 2180 14 12 3.4 1 2
+feature lane left 3130 3430 16 14 3.4 1 2
+feature depot right 540 580 10
+feature depot right 640 680 14
+feature depot right 1000 1050 14
+feature depot left 1180 1240 9
+feature depot right 1950 2010 16
+feature depot right 2040 2080 14
+feature depot right 2500 2550 14
+feature depot left 2880 2910 9
+feature depot right 3060 3120 16
+feature depot right 3480 3540 16
+feature depot left 3650 3700 12
+feature depot left 1420 1460 7
+feature depot left 1700 1750 7
+feature depot right 2700 2740 7
+feature scatter right 1880 2540 14 60 28
+feature scatter right 3420 3720 14 70 26
+feature scatter right 3440 3640 40 80 40 1
+feature scatter both 640 1040 13 12 26
+feature scatter left 1050 1240 12 26 26
+feature pond right 3500 3500 70 26 14
+feature pond right 1960 1960 50 26 14
+feature patches both 400 3760 6 30 27 6 0
+feature patches right 1880 2540 20 100 36 9 0
+feature patches right 3420 3760 14 100 32 9 0
+feature patches right 1880 3760 20 110 52 13 3
