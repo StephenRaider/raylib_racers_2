@@ -106,6 +106,7 @@ struct Builder {
     const Feature& f;
     int side;
     float L, len;
+    bool weathered;  // brick, render and tiles of buildings.cpp instead of the plain shapes
 
     float wrapS(float s) const { s = std::fmod(s, L); return s < 0 ? s + L : s; }
     float barrier(float s) const { return ctx.track.barrierOffset(s, side, ctx.track.at(ctx.track.indexAt(s)).halfWidth); }
@@ -375,7 +376,8 @@ struct Builder {
                 Frame fr = frame(s, setback + r * 17.0f + 5.0f * rnd(seed, 5, 43)).turned((rnd(seed, 6, 43) - 0.5f) * (style == 2 ? 0.25f : 0.8f));
                 if (!settle(fr, -w * 0.5f - 0.5f, w * 0.5f + 0.5f, -0.5f, dp + 0.5f, 3.0f)) continue;
                 const Sink k = ctx.at(s);
-                house(fr, *k.solid, *k.glass, style, w, dp, h, seed);
+                if (weathered && style == 2) buildings::house(k.walls, {fr.o, fr.x, fr.z}, w, dp, h, seed);
+                else house(fr, *k.solid, *k.glass, style, w, dp, h, seed);
             }
     }
     // ---------------- church SIDE s s setback: a tower and spire over the village roofs
@@ -384,6 +386,7 @@ struct Builder {
         if (!settle(fr, -10, 10, -4, 8, 3.0f)) return;
         const Sink k = ctx.at(f.s0);
         const Col stone{0.36f, 0.33f, 0.27f}, slate{0.06f, 0.07f, 0.09f};
+        if (weathered) return buildings::church(k.walls, {fr.o, fr.x, fr.z}, (int)f.s0);
         house(fr, *k.solid, *k.glass, 1, 17, 9, 8, (int)f.s0);
         Frame t = fr;
         t.o = fr.at(-10.5f, 0, 2);
@@ -927,7 +930,9 @@ struct Builder {
             wheels(-0.95f, 0.9f, 0.3f, 0.72f);
         }
     }
-    void container(const Frame& fr, gfx::MeshBuilder& mb, int seed) {
+    void container(const Frame& fr, const Sink& k, int seed) {
+        if (weathered) return buildings::container(k.walls, {fr.o, fr.x, fr.z}, seed);
+        gfx::MeshBuilder& mb = *k.solid;
         static const Col cs[] = {{0.42f, 0.43f, 0.44f}, {0.04f, 0.11f, 0.24f}, {0.22f, 0.055f, 0.03f}, {0.055f, 0.105f, 0.075f}, {0.34f, 0.33f, 0.29f}};
         const Col c = cs[hash3(seed, 3, 141) % 5];
         const float L2 = seed % 3 ? 3.03f : 6.1f;
@@ -941,6 +946,7 @@ struct Builder {
         for (float z : {-0.6f, 0.6f}) box(mb, fr, L2, L2 + 0.05f, 0.1f, 2.4f, z - 0.05f, z + 0.05f, {0.4f, 0.4f, 0.4f}, 1);
     }
     void cabin(const Frame& fr, const Sink& k, int seed) {
+        if (weathered) return buildings::cabin(k.walls, {fr.o, fr.x, fr.z}, seed);
         const Col c = seed % 3 ? Col{0.50f, 0.51f, 0.50f} : Col{0.20f, 0.27f, 0.22f};
         box(*k.solid, fr, -3.6f, 3.6f, 0.25f, 2.85f, -1.45f, 1.45f, c);
         box(*k.solid, fr, -3.7f, 3.7f, 2.85f, 3.0f, -1.55f, 1.55f, {0.62f, 0.62f, 0.60f}, 1);
@@ -1059,7 +1065,7 @@ struct Builder {
             Frame fr;
             if (spotFor(s + 13 * (rnd(seed, 5, 161) - 0.5f), z + 7.5f, 0.12f * (rnd(seed, 6, 161) - 0.5f), 3.8f, 1.6f, &fr)) {
                 if (seed % 2) cabin(fr, ctx.at(s), seed);
-                else container(fr, *ctx.at(s).solid, seed);
+                else container(fr, ctx.at(s), seed);
             }
             if (spotFor(s + 15, z + 2, rnd(seed, 7, 161), 1.6f, 1.0f, &fr)) thing(fr, ctx.at(s), (int)(hash3(seed, 8, 161) % 5), s, seed);
         }
@@ -1084,7 +1090,7 @@ struct Builder {
                     if (pick < 5) {
                         static const int kinds[] = {0, 1, 0, 6, 2};
                         vehicle(fr, k, kinds[pick], seed);
-                    } else if (pick < 7) container(fr, *k.solid, seed);
+                    } else if (pick < 7) container(fr, k, seed);
                     else if (pick < 9) cabin(fr, k, seed);
                     else thing(fr, k, pick % 6, s, seed);
                     if (pick != 14) blot(fr.o, 4.5f + 2 * rnd(seed, 8, 171), 3.0f, std::atan2(-fr.x.z, fr.x.x), soil(), surface(1), 0.72f, 0.8f, s, seed, 0.08f);
@@ -1296,6 +1302,7 @@ struct Builder {
         Frame fr = frame(f.s0, arg(f, 0, 45));
         if (!settle(fr, -5, 5, -5, 5, 2.0f)) return;
         const Sink k = ctx.at(f.s0);
+        if (weathered) return buildings::lighthouse(k.walls, {fr.o, fr.x, fr.z}, H);
         const int N = 12;
         auto ring = [&](gfx::MeshBuilder& mb, float r0, float y0, float r1, float y1, Col c) {
             for (int j = 0; j < N; ++j) {
@@ -1512,14 +1519,14 @@ bool footprint(const Feature& f, float* from, float* to) {
     return false;
 }
 
-void build(const Ctx& ctx, const Feature& f, int side) {
+void build(const Ctx& ctx, const Feature& f, int side, bool weathered) {
     const float L = ctx.track.length();
     float len = L;
     if (f.s1 - f.s0 < L - 1.0f) {
         len = std::fmod(f.s1 - f.s0, L);
         if (len < 0) len += L;
     }
-    Builder b{ctx, f, side, L, len};
+    Builder b{ctx, f, side, L, len, weathered};
     if (f.kind == "dunes") b.dunes();
     else if (f.kind == "houses") b.houses();
     else if (f.kind == "church") b.church();

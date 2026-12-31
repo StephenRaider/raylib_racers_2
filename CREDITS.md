@@ -25,6 +25,15 @@ drifts evened out by `tools/import_ground.py`:
 | `earth` | [Grass Ground](https://polyhaven.com/a/grass_ground) by Charlotte Baglioni |
 | `turf` | drawn by `tools/import_ground.py`, no outside source |
 
+The walls and roofs of the weathered buildings come from Poly Haven too, CC0 1.0, repacked by `tools/import_buildings.py`:
+
+| Folder | Source material |
+|---|---|
+| `wall_brick` | [Brick Wall 006](https://polyhaven.com/a/brick_wall_006) |
+| `wall_plaster` | [Painted Plaster Wall](https://polyhaven.com/a/painted_plaster_wall) |
+| `wall_clad` | [Exterior Wall Cladding 03](https://polyhaven.com/a/exterior_wall_cladding_03) |
+| `roof_tiles` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02) |
+
 `chainlink` (the catch fences) is the wire texture of Poly Haven's
 [Modular Chainlink Fence](https://polyhaven.com/a/modular_chainlink_fence), CC0 1.0,
 with its alpha mask packed in.

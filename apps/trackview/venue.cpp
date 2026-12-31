@@ -7,6 +7,7 @@
 // is culled and a full view costs a few dozen draw calls. Signs, people and windows share one atlas
 // (tools/make_venue_atlas.py). Nothing here touches the simulation.
 #include "track_scene.hpp"
+#include "buildings.hpp"
 #include "venue_a.hpp"
 
 #ifdef _MSC_VER
@@ -86,7 +87,8 @@ struct Region { float x = 0, y = 0, w = 1, h = 1; };  // of the atlas, 0..1
 using Atlas = std::map<std::string, Region>;
 
 // thin: posts, tubes and rails, which nobody misses far away; crowd: the single people, likewise (their rows stay in sign)
-struct Cell { gfx::MeshBuilder solid, thin, sign, crowd, glass, fence, paint, turf; };  // turf: sand, matt
+// brick .. lit: the weathered buildings (buildings.hpp)
+struct Cell { gfx::MeshBuilder solid, thin, sign, crowd, glass, fence, paint, turf, brick, plaster, tiles, clad, panel, pane, lit; };  // turf: sand, matt
 
 // An object's own axes: x along the track, y up, z away from it.
 struct Frame {
@@ -114,6 +116,8 @@ public:
     void build(const Feature& f, const std::vector<Feature>& all);
     void extras(const Feature& f, int side);  // the kinds of venue_a.cpp
     void pitBuilding(float s0, float s1);
+    bool weathered = false;  // "style buildings 2"
+    buildings::Sink sink() { return {&c_->brick, &c_->plaster, &c_->tiles, &c_->clad, &c_->panel, &c_->pane, &c_->lit, &c_->thin}; }
 
 private:
     std::function<float(Vec2)> ground_;
@@ -1070,7 +1074,13 @@ void Kit::timingtower(const Feature& f, int side) {
     if (!settle(fr, -2, 2, -2, 2, 0.8f)) { std::fprintf(stderr, "venue: no room for the timing tower at %.0f\n", s); return; }
     at(s);
     const float w = 1.45f, ph = std::min(h - 4.0f, w * 8.0f), y0 = h - ph - 0.8f;
-    block(fr, -w * 0.6f, w * 0.6f, -0.5f, y0, -w * 0.6f, w * 0.6f, kWhite);
+    if (weathered) {
+        const buildings::Frame bf{fr.o, fr.x, fr.z};
+        buildings::box(c_->clad, bf, -w * 0.6f, w * 0.6f, -0.5f, y0, -w * 0.6f, w * 0.6f, {0.27f, 0.27f, 0.26f}, 0.6f);
+        for (float x : {-1.0f, 1.0f})
+            for (float z : {-1.0f, 1.0f}) buildings::beam(c_->plaster, bf.at(x * w * 0.6f, -0.5f, z * w * 0.6f), bf.at(x * w * 0.6f, y0, z * w * 0.6f), 0.16f, {0.11f, 0.11f, 0.11f});
+        buildings::box(c_->plaster, bf, -w, w, -0.6f, 0.35f, -w, w, {0.24f, 0.235f, 0.22f}, 0.6f);
+    } else block(fr, -w * 0.6f, w * 0.6f, -0.5f, y0, -w * 0.6f, w * 0.6f, kWhite);
     block(fr, -w, w, y0, h, -w, w, kDarkSteel, true);
     const Region t = region("tower");
     sign(fr, -w + 0.05f, w - 0.05f, y0 + 0.2f, y0 + 0.2f + ph, -w - 0.03f, t, side);
@@ -1316,7 +1326,11 @@ void Kit::paddock(const Feature& f, int side) {
             at(s);
             const int seed = k * 5 + row + (int)f.s0;
             if (rnd(seed, 2, 111) < 0.45f) truck(fr, side, seed);
-            else {  // a motorhome: two storeys of glass and panel, an awning, a team colour
+            else if (weathered) {
+                const buildings::Col cs[] = {{0.47f, 0.022f, 0.025f}, {0.025f, 0.075f, 0.30f}, {0.02f, 0.17f, 0.16f}, {0.62f, 0.60f, 0.56f}, {0.09f, 0.095f, 0.10f}, {0.60f, 0.16f, 0.03f}, {0.40f, 0.40f, 0.385f}};
+                buildings::motorhome(sink(), {fr.o, fr.x, fr.z}, drop, cs[hash3(seed, 3, 111) % 7], seed);
+                for (int q = 0; q < 5; ++q) person(fr.at(-6.0f + 12 * rnd(seed, q, 113), 0, -3.2f - 1.5f * rnd(seed, q, 114)), fr.x * (q % 2 ? 1.0f : -1.0f), region("staff"), 1.76f, seed * 9 + q);
+            } else {  // a motorhome: two storeys of glass and panel, an awning, a team colour
                 const Col cs[] = {kRed, kBlue, {0.02f, 0.17f, 0.16f}, kOrange, kDarkSteel, kGreen, kWhite};
                 const Col c = cs[hash3(seed, 3, 111) % 7];
                 block(fr, -7.5f, 7.5f, -drop - 0.3f, 3.0f, -1.8f, 2.8f, kPanel);
@@ -1359,19 +1373,48 @@ void Kit::pitBuilding(float s0, float s1) {
             picture(T(a + x0, l, g + y0), T(a + x1, l, g + y0), T(a + x1, l, g + y1), T(a + x0, l, g + y1), r, tint);
         };
         const Vector3 look = Vector3Normalize(T(a, 0, 0) - T(a, (float)ps, 0));
+        const buildings::Sink bk = sink();
+        // the front and the back as walls for buildings.hpp, x from 0 to `wide`
+        const auto wallAt = [&](float z, bool front, float uo) {
+            const Vector3 p = T(a, ps * (F + z), g), q = T(e, ps * (F + z), g);
+            return buildings::Face{p, Vector3Normalize(q - p), front ? look : look * -1.0f, b * bay + uo, 0};
+        };
+        const buildings::Face fw = wallAt(0.45f, true, 0), bw = wallAt(D, false, 400.0f);
+        const float wideF = Vector3Distance(T(a, ps * (F + 0.45f), g), T(e, ps * (F + 0.45f), g)), wideB = Vector3Distance(T(a, ps * (F + D), g), T(e, ps * (F + D), g));
+        // a block of the weathered kind: into `to` instead of the plain solid
+        auto W = [&](gfx::MeshBuilder& to, float x0, float x1, float z0, float z1, float y0, float y1, Col c, bool bottom = false, float ao = 0.8f) {
+            const float l0 = ps * (F + z0), l1 = ps * (F + z1);
+            const Vector3 c8[8] = {T(a + x0, l0, g + y0), T(a + x1, l0, g + y0), T(a + x1, l1, g + y0), T(a + x0, l1, g + y0), T(a + x0, l0, g + y1), T(a + x1, l0, g + y1), T(a + x1, l1, g + y1), T(a + x0, l1, g + y1)};
+            hexa(to, c8, c, bottom, ao);
+        };
+        const Col render{0.52f, 0.515f, 0.495f}, slabCol{0.29f, 0.285f, 0.265f}, skin{0.55f, 0.55f, 0.53f}, dark{0.075f, 0.078f, 0.082f};
         const int tm = (b / 2) % 10;
         // ground floor: pillars, the garage inside, the header with the team's colour and number
-        B(0, 0.7f, 0, D, -4, 4.3f, kWhite, false, 0.6f);
-        B(0, bay, 3.0f, D, -4, 4.3f, kPanel, false, 0.5f);
+        if (weathered) {
+            W(c_->panel, 0, 0.7f, 0, 3.0f, -4, 4.3f, render, false, 0.6f);
+            W(c_->plaster, 0, bay, 3.0f, D - 0.02f, -4, 4.3f, skin, false, 0.5f);
+        } else {
+            B(0, 0.7f, 0, D, -4, 4.3f, kWhite, false, 0.6f);
+            B(0, bay, 3.0f, D, -4, 4.3f, kPanel, false, 0.5f);
+        }
         B(0, bay, 0, 3.0f, -4, 0.01f, kTarmac);
-        pic(0.7f, bay, 0.01f, 3.45f, 2.95f, garage, true, {0.85f, 0.85f, 0.85f});
-        B(0.7f, bay, -0.02f, 0.25f, 3.3f, 4.3f, team[tm], true);
+        const float dim = weathered ? 0.62f + 0.3f * rnd(b, 1, 141) : 0.85f;  // (some are lit better than others)
+        const bool shut = weathered && rnd(b, 2, 141) < 0.16f;
+        if (shut) {  // a roller door let down
+            const buildings::Face dw = wallAt(0.55f, true, 0);
+            buildings::rect(c_->clad, dw, 0.7f, wideF, 0.0f, 1.1f, 0, {0.25f, 0.255f, 0.26f}, 0.6f, 1);
+            buildings::rect(c_->clad, dw, 0.7f, wideF, 1.1f, 3.35f, 0, {0.25f, 0.255f, 0.26f}, 1, 0.7f);
+        }
+        pic(0.7f, bay, 0.01f, 3.45f, 2.95f, garage, true, {dim, dim, dim});
+        if (weathered) W(c_->panel, 0.7f, bay, -0.02f, 0.25f, 3.3f, 4.3f, {team[tm].r * 0.8f + 0.012f, team[tm].g * 0.8f + 0.012f, team[tm].b * 0.8f + 0.012f}, true, 0.9f);
+        else B(0.7f, bay, -0.02f, 0.25f, 3.3f, 4.3f, team[tm], true);
         pic(bay * 0.5f - 0.1f, bay * 0.5f + 0.8f, 3.35f, 4.25f, -0.05f, region("box_" + std::to_string(tm + 1)));
         for (int q = 0; q < 3; ++q)
-            if (rnd(b, q, 121) < 0.75f)
+            if (!shut && rnd(b, q, 121) < 0.75f)
                 person(T(a + 1.2f + (bay - 2.0f) * rnd(b, q, 122), ps * (F + 0.4f + 1.8f * rnd(b, q, 123)), g + 0.01f), Vector3Normalize(look + Vector3{rnd(b, q, 124) - 0.5f, 0, rnd(b, q, 125) - 0.5f}), staff, 1.76f, b * 11 + q);
         // the balcony along the pit lane, with its guests
-        B(0, bay, -1.7f, 0.4f, 4.3f, 4.55f, kWhite, true, 0.9f);
+        if (weathered) W(c_->panel, 0, bay, -1.7f, 0.4f, 4.3f, 4.55f, {0.50f, 0.50f, 0.485f}, true, 0.9f);
+        else B(0, bay, -1.7f, 0.4f, 4.3f, 4.55f, kWhite, true, 0.9f);
         {
             const float l = ps * (F - 1.62f);
             face(c_->glass, T(a, l, g + 4.6f), T(e, l, g + 4.6f), T(e, l, g + 5.5f), T(a, l, g + 5.5f), look, {1, 1, 1});
@@ -1381,14 +1424,89 @@ void Kit::pitBuilding(float s0, float s1) {
             if (rnd(b, q, 126) < 0.35f + 0.5f * wave(b * 0.4f, 9))
                 person(T(a + bay * (q + rnd(b, q, 127)) / 12, ps * (F - 1.35f + 0.9f * rnd(b, q, 128)), g + 4.56f), look, mix, 1.74f, b * 31 + q);
         // two floors of suites, set back behind the balcony
-        B(0, bay, 0.45f, D, 4.3f, 10.6f, kWhite);
-        pic(0.15f, bay - 0.15f, 4.65f, 7.15f, 0.41f, office);
-        B(0, bay, 0.1f, 0.5f, 7.2f, 7.75f, kPanel, true);
-        pic(0.15f, bay - 0.15f, 7.85f, 10.2f, 0.41f, office);
-        for (int fl = 0; fl < 3; ++fl) pic(0.15f, bay - 0.15f, 0.9f + fl * 3.3f, 3.0f + fl * 3.3f, D + 0.04f, office, false);
+        if (weathered) {
+            using namespace buildings;
+            const buildings::Col sk{skin.r, skin.g, skin.b}, dk{dark.r, dark.g, dark.b}, alu{0.17f, 0.175f, 0.18f}, slabs{slabCol.r, slabCol.g, slabCol.b};
+            const auto R = [&](int i) { return rnd(b, i, 142); };
+            // the front: dark cladding, glass from slab to slab, but for a solid panel here and there; a door to the balcony
+            rect(c_->panel, fw, 0, wideF, 4.3f, 10.6f, 0, dk);
+            for (int fl = 0; fl < 2; ++fl) {
+                const float y0 = fl ? 7.90f : 4.62f, y1 = fl ? 10.15f : 7.10f;
+                const int kind = (int)(rnd(b, fl, 143) * 5);
+                const float solid = kind == 0 ? 1.7f : kind == 1 ? 3.1f : 0.0f, x0 = kind == 1 ? 0.12f : 0.12f + solid, x1 = kind == 1 ? wideF - 0.12f - solid : wideF - 0.12f;
+                glazing(bk, fw, x0, x1, y0, y1, 0.03f, fl ? 1.25f : 1.55f, alu, b * 7 + fl, 0.45f, fl ? 0.34f : 0.12f);
+                if (solid > 0) slab(c_->panel, fw, kind == 1 ? x1 + 0.05f : 0.1f, kind == 1 ? wideF - 0.1f : x0 - 0.05f, y0 - 0.05f, y1 + 0.05f, 0, 0.10f, sk);
+                rect(c_->thin, fw, wideF - 0.06f, wideF + 0.06f, y0 - 0.2f, y1 + 0.2f, 0.12f, alu);
+            }
+            W(c_->panel, 0, bay, 0.1f, 0.5f, 7.2f, 7.75f, {0.56f, 0.56f, 0.545f}, true, 0.9f);
+            // the back: cladding in long panels, windows of the rooms behind it, doors and shutters, pipes and boxes
+            const buildings::Col back = b % 9 < 5 ? sk : buildings::Col{0.34f, 0.35f, 0.355f};
+            rect(c_->panel, bw, 0, wideB, 0, 1.2f, 0, back, 0.55f, 1);
+            rect(c_->panel, bw, 0, wideB, 1.2f, 10.6f, 0, back);
+            for (float x : {0.0f, 0.5f}) rect(c_->thin, bw, x * wideB - 0.012f, x * wideB + 0.012f, 0, 10.6f, 0.012f, dk);
+            for (float y : {2.9f, 6.0f, 9.2f}) rect(c_->thin, bw, 0, wideB, y - 0.010f, y + 0.010f, 0.010f, dk);
+            for (float y : {4.35f, 7.45f}) slab(c_->plaster, bw, 0, wideB, y, y + 0.22f, 0, 0.07f, slabs);
+            const int use = (int)(R(1) * 4);  // of the ground floor behind
+            if (use == 0) {
+                rect(c_->clad, bw, 1.4f, 5.4f, 0.02f, 3.3f, 0.03f, {0.20f, 0.21f, 0.215f}, 0.6f, 0.8f);
+                slab(c_->plaster, bw, 1.2f, 5.6f, 3.3f, 3.6f, 0, 0.35f, dk);
+                window(bk, bw, 6.0f, 1.3f, 1.2f, 0.9f, 1, 1, alu, b * 17, 0.4f);
+            } else if (use == 1) {
+                door(bk, bw, 1.0f, 0.02f, 1.7f, 2.3f, {0.14f, 0.15f, 0.15f}, alu);
+                slab(c_->plaster, bw, 0.6f, 3.1f, 2.7f, 2.85f, 0, 1.1f, slabs);
+                for (int q = 0; q < 2; ++q) window(bk, bw, 3.8f + q * 2.0f, 1.2f, 1.4f, 1.2f, 1, 1, alu, b * 17 + q, 0.5f);
+            } else if (use == 2) {
+                glazing(bk, bw, 0.9f, wideB - 1.2f, 0.5f, 3.2f, 0.02f, 1.5f, alu, b * 11, 0.6f, 0.2f);
+            } else {
+                for (int q = 0; q < 3; ++q) window(bk, bw, 0.8f + q * 2.3f, 1.9f, 1.3f, 0.7f, 1, 1, alu, b * 17 + q, 0.4f);
+                slab(c_->plaster, bw, 2.3f, 3.5f, 0.1f, 1.4f, 0, 0.55f, {0.26f, 0.26f, 0.25f}, 0.7f);
+            }
+            for (int fl = 0; fl < 2; ++fl) {
+                const float y = 5.15f + fl * 3.15f;
+                const int kind = (int)(rnd(b, fl, 144) * 4);
+                if (kind == 0) glazing(bk, bw, 0.8f, wideB - 0.8f, y, y + 1.65f, 0.02f, 1.2f, alu, b * 19 + fl, 0.4f, 0.4f);
+                else if (kind == 1) for (int q = 0; q < 2; ++q) window(bk, bw, 0.9f + q * wideB * 0.5f, y, 2.3f, 1.5f, 2, 1, alu, b * 23 + fl * 5 + q, 0.4f);
+                else if (kind == 2) for (int q = 0; q < 3; ++q) window(bk, bw, 0.7f + q * wideB / 3, y, 1.25f, 1.5f, 1, 1, alu, b * 23 + fl * 5 + q, 0.4f);
+                else {
+                    window(bk, bw, 0.9f, y, 2.3f, 1.5f, 2, 1, alu, b * 23 + fl * 5, 0.4f);
+                    slab(c_->panel, bw, 4.6f, 6.3f, y - 0.1f, y + 1.5f, 0, 0.08f, {0.13f, 0.135f, 0.14f});  // a louvre
+                }
+            }
+            if (b % 2) buildings::beam(c_->thin, bw.at(0.35f, 0, 0.1f), bw.at(0.35f, 10.6f, 0.1f), 0.13f, {0.17f, 0.175f, 0.18f});
+            if (b % 7 == 4) {  // an escape stair, zigzagging up
+                for (int fl = 0; fl < 3; ++fl) {
+                    const float y0 = fl * 3.3f, y1 = y0 + 3.3f, xa = fl % 2 ? wideB - 0.8f : 0.8f, xb = fl % 2 ? 0.8f : wideB - 0.8f;
+                    for (float z : {0.6f, 1.6f}) {
+                        buildings::beam(c_->plaster, bw.at(xa, y0, z), bw.at(xb, y1, z), 0.16f, dk);
+                        buildings::beam(c_->thin, bw.at(xa, y0 + 1.0f, z), bw.at(xb, y1 + 1.0f, z), 0.05f, alu);
+                    }
+                    for (int q = 1; q < 14; ++q) slab(c_->thin, bw, xa + (xb - xa) * q / 14 - 0.14f, xa + (xb - xa) * q / 14 + 0.14f, y0 + 3.3f * q / 14 - 0.02f, y0 + 3.3f * q / 14 + 0.02f, 0.6f, 1.6f, alu);
+                    slab(c_->plaster, bw, std::min(xb, xb + (fl % 2 ? -0.7f : 0.7f)), std::max(xb, xb + (fl % 2 ? -0.7f : 0.7f)), y1 - 0.08f, y1, 0, 1.7f, dk);
+                }
+                for (float x : {0.2f, wideB - 0.2f}) buildings::beam(c_->thin, bw.at(x, -1, 1.65f), bw.at(x, 10.9f, 1.65f), 0.12f, dk);
+            }
+        } else {
+            B(0, bay, 0.45f, D, 4.3f, 10.6f, kWhite);
+            pic(0.15f, bay - 0.15f, 4.65f, 7.15f, 0.41f, office);
+            B(0, bay, 0.1f, 0.5f, 7.2f, 7.75f, kPanel, true);
+            pic(0.15f, bay - 0.15f, 7.85f, 10.2f, 0.41f, office);
+            for (int fl = 0; fl < 3; ++fl) pic(0.15f, bay - 0.15f, 0.9f + fl * 3.3f, 3.0f + fl * 3.3f, D + 0.04f, office, false);
+        }
         // the roof, and a terrace on it
-        B(0, bay, -1.2f, D + 0.3f, 10.6f, 10.95f, mul(kConcrete, 0.9f), true, 0.9f);
-        B(0, bay, -1.24f, -1.2f, 10.62f, 10.93f, kRed);
+        if (weathered) {
+            W(c_->plaster, 0, bay, -1.2f, D + 0.3f, 10.6f, 10.95f, {0.215f, 0.21f, 0.195f}, true, 0.85f);
+            W(c_->plaster, 0, bay, -1.24f, -1.2f, 10.62f, 10.93f, {0.30f, 0.026f, 0.024f}, false, 1.0f);
+            // what stands on the roof behind the terrace: air handling, vents, a parapet
+            W(c_->panel, 0, bay, D + 0.05f, D + 0.3f, 10.95f, 11.45f, skin, false, 1.0f);
+            if (rnd(b, 1, 145) < 0.6f && b < bays - control) {
+                const float x = 0.6f + 2.5f * rnd(b, 2, 145), w = 1.6f + 1.8f * rnd(b, 3, 145);
+                W(c_->panel, x, x + w, D - 3.4f, D - 1.6f, 10.95f, 12.2f + 0.5f * rnd(b, 4, 145), {0.27f, 0.275f, 0.275f}, false, 0.8f);
+                W(c_->plaster, x + w + 0.6f, x + w + 1.2f, D - 2.6f, D - 2.0f, 10.95f, 11.8f, {0.20f, 0.20f, 0.195f}, false, 0.8f);
+            }
+        } else {
+            B(0, bay, -1.2f, D + 0.3f, 10.6f, 10.95f, mul(kConcrete, 0.9f), true, 0.9f);
+            B(0, bay, -1.24f, -1.2f, 10.62f, 10.93f, kRed);
+        }
         const bool tower = b >= bays - control;
         for (const auto& [z, y] : {std::pair{-1.72f, 4.42f}, std::pair{-1.26f, 10.55f}})
             strips.push_back({T(a, ps * (F + z), g + y), T(e, ps * (F + z), g + y)});
@@ -1408,13 +1526,21 @@ void Kit::pitBuilding(float s0, float s1) {
             if (b % 5 == 3) {  // a sail roof over part of the terrace
                 const Vector3 c[8] = {T(a, ps * (F + 1.0f), g + 13.6f), T(e, ps * (F + 1.0f), g + 13.6f), T(e, ps * (F + 9), g + 13.0f), T(a, ps * (F + 9), g + 13.0f),
                                       T(a, ps * (F + 1.0f), g + 13.75f), T(e, ps * (F + 1.0f), g + 13.75f), T(e, ps * (F + 9), g + 13.15f), T(a, ps * (F + 9), g + 13.15f)};
-                hexa(mb, c, kWhite, true, 0.9f);
+                hexa(weathered ? c_->plaster : mb, c, weathered ? Col{0.46f, 0.455f, 0.43f} : kWhite, true, 0.9f);
                 for (float x : {0.1f, 0.9f})
                     for (float z : {1.4f, 8.6f}) beam(T(a + x * bay, ps * (F + z), g + 10.9f), T(a + x * bay, ps * (F + z), g + 13.3f), 0.1f, kPanel);
             }
         } else {
             for (int fl = 0; fl < 2; ++fl) {
                 const float y = 10.95f + fl * 3.6f;
+                if (weathered) {
+                    const buildings::Face cw = wallAt(-0.6f + fl * 0.3f, true, 0);
+                    W(c_->panel, 0, bay, -0.6f + fl * 0.3f, D * 0.6f, y, y + 3.3f, skin, false, 0.9f);
+                    buildings::glazing(bk, cw, 0.05f, wideF - 0.05f, y + 0.7f, y + 2.9f, 0.03f, 1.6f, {0.05f, 0.052f, 0.055f}, b * 41 + fl, 0.8f, 0.08f);
+                    buildings::glazing(bk, wallAt(D * 0.6f, false, 90), 0.8f, wideB - 0.8f, y + 1.0f, y + 2.5f, 0.02f, 1.3f, {0.17f, 0.175f, 0.18f}, b * 43 + fl, 0.6f, 0.3f);
+                    W(c_->plaster, -0.2f, bay + 0.2f, -1.2f, D * 0.6f + 0.3f, y + 3.3f, y + 3.6f, slabCol, true, 0.85f);
+                    continue;
+                }
                 B(0, bay, -0.6f + fl * 0.3f, D * 0.6f, y, y + 3.3f, kWhite);
                 const float l = ps * (F - 0.66f + fl * 0.3f);
                 face(c_->glass, T(a, l, g + y + 0.8f), T(e, l, g + y + 0.8f), T(e, l, g + y + 2.8f), T(a, l, g + y + 2.8f), look, {1, 1, 1});
@@ -1427,8 +1553,32 @@ void Kit::pitBuilding(float s0, float s1) {
             }
         }
         // the closed ends
-        if (b == 0) B(-0.5f, 0, 0, D, -4, 10.6f, kWhite);
-        if (b == bays - 1) B(bay, bay + 0.5f, 0, D, -4, 18.1f, kWhite);
+        if (weathered && (b == 0 || b == bays - 1)) {
+            using namespace buildings;
+            const bool last = b != 0;
+            const float x = last ? bay : -0.5f, top = 10.6f;
+            W(c_->plaster, x, x + 0.5f, 0, D, -4, 4.3f, render, false, 0.55f);
+            W(c_->panel, x, x + 0.5f, 0, D, 4.3f, top, skin, false, 1.0f);
+            if (last) W(c_->panel, x, x + 0.5f, 0, D * 0.6f, top, 18.1f, {0.27f, 0.275f, 0.275f}, false, 1.0f);
+            const Vector3 p = T(last ? e + 0.5f : a - 0.5f, ps * F, g), q = T(last ? e + 0.5f : a - 0.5f, ps * (F + D), g), in = Vector3Normalize(T(e, ps * F, g) - T(a, ps * F, g));
+            const buildings::Face ew{p, Vector3Normalize(q - p), last ? in : in * -1.0f, 700.0f, 0};
+            const buildings::Col alu{0.17f, 0.175f, 0.18f}, dk{dark.r, dark.g, dark.b}, slabs{slabCol.r, slabCol.g, slabCol.b};
+            for (float y : {4.25f, 7.45f}) slab(c_->plaster, ew, 0, D, y, y + 0.25f, 0, 0.07f, slabs);
+            slab(c_->plaster, ew, -0.05f, D + 0.05f, 10.45f, 10.95f, 0, 0.12f, slabs);
+            for (float z : {3.5f, 7.0f, 10.5f}) rect(c_->thin, ew, z - 0.015f, z + 0.015f, 4.5f, 10.45f, 0.012f, dk);
+            glazing(bk, ew, 5.6f, 7.8f, 0.9f, 10.2f, 0.09f, 1.1f, alu, 900 + b, 0.5f, 0.05f);  // the staircase
+            for (float y : {3.1f, 5.4f, 7.6f}) slab(c_->thin, ew, 5.6f, 7.8f, y - 0.04f, y + 0.04f, 0.09f, 0.16f, alu);
+            door(bk, ew, 9.4f, 0.02f, 1.1f, 2.2f, {0.14f, 0.15f, 0.15f}, alu);
+            slab(c_->plaster, ew, 9.0f, 10.9f, 2.5f, 2.62f, 0, 0.9f, slabs);
+            for (float y : {5.1f, 8.2f}) {
+                window(bk, ew, 1.3f, y, 1.9f, 1.4f, 2, 1, alu, 910 + (int)y, 0.4f);
+                window(bk, ew, 10.6f, y, 1.9f, 1.4f, 2, 1, alu, 920 + (int)y, 0.4f);
+            }
+            buildings::beam(c_->thin, ew.at(D - 0.4f, 0, 0.1f), ew.at(D - 0.4f, 10.5f, 0.1f), 0.13f, alu);
+        } else {
+            if (b == 0) B(-0.5f, 0, 0, D, -4, 10.6f, kWhite);
+            if (b == bays - 1) B(bay, bay + 0.5f, 0, D, -4, 18.1f, kWhite);
+        }
     }
     // the teams' stands on the pit wall: a canopy, screens, three engineers
     if (tr.inPitLane(s0)) {
@@ -1455,7 +1605,7 @@ void Kit::pitBuilding(float s0, float s1) {
 
 void Kit::extras(const Feature& f, int side) {
     const venue_a::Ctx ctx{tr,
-                           [this](float s) { at(s); return venue_a::Sink{&c_->solid, &c_->thin, &c_->glass, &c_->turf, &c_->paint}; },
+                           [this](float s) { at(s); return venue_a::Sink{&c_->solid, &c_->thin, &c_->glass, &c_->turf, &c_->paint, sink()}; },
                            ground_, clear_, built, &taken_,
                            [this](Vector3 p, Vector3 look, bool sitting, float r, float g, float b, int seed) {
                                const bool orange = g < 0.6f * r;  // (asked for by a tint, which would dye the faces too)
@@ -1463,7 +1613,7 @@ void Kit::extras(const Feature& f, int side) {
                                if (sitting) person(p - up(0.12f), look, region(orange ? "sit_orange" : "sit_mix"), 1.16f, seed, 0.3f, c);
                                else person(p, look, region(orange ? "stand_orange" : "stand_mix"), 1.74f, seed, 0.0f, c);
                            }};
-    venue_a::build(ctx, f, side);
+    venue_a::build(ctx, f, side, weathered);
 }
 
 void Kit::build(const Feature& f, const std::vector<Feature>& all) {
@@ -1539,6 +1689,12 @@ bool TrackScene::parseStyle(const std::string& line) {
         else style_.runoff = cols;
         return true;
     }
+    if (key == "buildings") {
+        int n = 0;
+        if (!(ss >> n) || (n != 1 && n != 2)) return false;
+        style_.buildings = n;
+        return true;
+    }
     std::vector<float> v;
     float x;
     while (ss >> x) v.push_back(x);
@@ -1575,7 +1731,7 @@ void TrackScene::loadVenue(const std::string& assetsDir) {
             }
             if (key == "style") {
                 std::getline(ss, tok);
-                if (!parseStyle(tok)) warn("expected 'style kerbs|runoff COLOURS' or 'style grass|turf N N N'");
+                if (!parseStyle(tok)) warn("expected 'style kerbs|runoff COLOURS' or 'style grass|turf N N N' or 'style buildings 1|2'");
                 continue;
             }
             Feature f{};
@@ -1807,6 +1963,12 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
         forestStyle(loc.s, side, &back, &park);
         return forestBias(loc.s, side) > 0.3f && beyond > std::max(back, 3.0f) + 1.0f;
     };
+    if (style_.buildings == 2) {
+        const std::string m = assetsDir + "/materials/";
+        std::string err;
+        kit.weathered = gfx::loadTextureSets({{m + "wall_brick", &wallBrick_}, {m + "wall_plaster", &wallPlaster_}, {m + "wall_clad", &wallClad_}, {m + "roof_tiles", &roofTiles_}}, &err);
+        if (!kit.weathered) std::fprintf(stderr, "venue: %s, the plain buildings instead\n", err.c_str());
+    }
     if (tr.hasPit()) kit.pitBuilding(tr.pit().lane_start_s + 10.0f, tr.pit().lane_end_s - 10.0f);
     for (const Feature& f : features_) kit.build(f, features_);
     lampHeads_ = kit.lampHeads;
@@ -1892,6 +2054,38 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     glass.metalness = 0.6f;
     glass.doubleSided = true;
     part(&Cell::glass, glass, true, false);
+    if (kit.weathered) {
+        // the tints take out the textures' mean colours (printed by tools/import_buildings.py)
+        const auto wallMaterial = [&](const gfx::TextureSet& set, float metres, Vector3 tint, float bumps, float rough, float weathering) {
+            gfx::Material m;
+            m.layer[0] = &set;
+            m.scale[0] = metres;
+            m.tint = tint;
+            m.vertexTint = true;
+            m.normalStrength = bumps;
+            m.roughness = rough;
+            m.weathering = weathering;
+            m.doubleSided = true;
+            return m;
+        };
+        part(&Cell::brick, wallMaterial(wallBrick_, 2.9f, {2.33f, 5.43f, 11.02f}, 0.8f, 1.1f, 0.85f), true, false);
+        part(&Cell::plaster, wallMaterial(wallPlaster_, 3.7f, {2.41f, 2.68f, 2.79f}, 0.7f, 1.1f, 0.72f), true, false);
+        part(&Cell::tiles, wallMaterial(roofTiles_, 4.6f, {3.27f, 12.20f, 45.75f}, 1.0f, 1.0f, 0.9f), true, false);
+        part(&Cell::clad, wallMaterial(wallClad_, 3.9f, {2.35f, 2.54f, 3.00f}, 1.0f, 0.9f, 0.9f), true, false);
+        part(&Cell::panel, wallMaterial(wallPlaster_, 5.3f, {2.41f, 2.68f, 2.79f}, 0.25f, 0.75f, 0.45f), true, false);
+        gfx::Material pane;
+        pane.layer[0] = &metal_;
+        pane.scale[0] = 6.0f;
+        pane.vertexTint = true;
+        pane.tint = {1.6f, 1.6f, 1.6f};
+        pane.roughness = 0.12f;
+        pane.normalStrength = 0.0f;
+        pane.metalness = 0.75f;
+        pane.doubleSided = true;
+        part(&Cell::pane, pane, false, false);
+        pane.glow = 2.6f;
+        part(&Cell::lit, pane, false, false);
+    }
     gfx::Material paint;  // on the ground: blended, opacity in the vertex alpha
     paint.layer[0] = &asphaltWorn_;
     paint.scale[0] = 4.0f;

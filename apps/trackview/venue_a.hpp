@@ -5,12 +5,13 @@
 #include <functional>
 #include <vector>
 
+#include "buildings.hpp"
 #include "gfx.hpp"
 #include "track.hpp"
 
 namespace venue_a {
 
-struct Sink { gfx::MeshBuilder *solid, *thin, *glass, *turf, *paint; };  // thin is not drawn far off; turf is matt; paint is blended onto the ground
+struct Sink { gfx::MeshBuilder *solid, *thin, *glass, *turf, *paint; buildings::Sink walls; };  // thin is not drawn far off; turf is matt; paint is blended onto the ground
 
 struct Ctx {
     const rr::Track& track;
@@ -26,6 +27,6 @@ struct Ctx {
 bool isKind(const std::string& kind);
 // How far beyond the barrier the piece reaches (no trees there); false when it takes no ground near the track.
 bool footprint(const rr::Track::Feature& f, float* from, float* to);
-void build(const Ctx& ctx, const rr::Track::Feature& f, int side);
+void build(const Ctx& ctx, const rr::Track::Feature& f, int side, bool weathered);  // weathered: the buildings of buildings.hpp
 
 }  // namespace venue_a

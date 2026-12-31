@@ -256,6 +256,7 @@ uniform vec3 layerMean[3];    // the ground's own colours
 uniform vec3 landParams;      // how dry it is, how much farmland, how long the grass
 uniform sampler2D noiseMap;
 uniform float grime;
+uniform float weathering;
 uniform float shadowDeepen;
 uniform vec3 shadeColour;
 uniform vec3 viewPos;
@@ -655,6 +656,20 @@ void main() {
         float rubber = grime * fragColor.b * exp(-d * d) * (0.5 + 0.5 * smoothstep(0.25, 0.75, k.r));
         albedo = mix(albedo, vec3(0.030, 0.029, 0.028), 0.88 * rubber);
         grimeDust = 0.5 + 0.3 * rubber;  // (paint is matt: no sheen of sky over the colours)
+    }
+    if (weathering > 0.0) {
+        float lie = clamp(normalize(fragNormal).y, 0.0, 1.0), foot = 1.0 - fragColor.a;
+        vec4 big = texture(noiseMap, fragUV * 0.017), mid = texture(noiseMap, fragUV.yx * 0.083 + 0.4);
+        float run = texture(noiseMap, vec2(fragUV.x * 0.29, fragUV.y * 0.0105)).r;  // where the rain runs down
+        float w = weathering;
+        albedo *= mix(1.0, (0.70 + 0.52 * big.r) * (0.84 + 0.30 * mid.g), w);
+        float streak = smoothstep(0.52, 0.90, run) * (0.35 + 0.65 * smoothstep(0.30, 0.75, big.g)) * (1.0 - lie);
+        albedo *= mix(vec3(1.0), vec3(0.50, 0.475, 0.43), 0.75 * w * streak);
+        float splash = clamp(foot * 2.4 * (0.45 + 0.9 * mid.r), 0.0, 1.0) * (1.0 - lie);
+        albedo = mix(albedo, albedo * vec3(0.46, 0.43, 0.36) + vec3(0.008, 0.009, 0.004), 0.85 * w * splash);
+        float moss = lie * smoothstep(0.50, 0.85, 0.55 * big.g + 0.45 * mid.r);
+        albedo = mix(albedo, vec3(0.060, 0.062, 0.036), 0.62 * w * moss);
+        grimeDust = max(grimeDust, 0.7 * w * max(streak, splash));
     }
     float ao = s.orm.r * (decal != 0 || ground == 2 ? 1.0 : fragColor.a);
     float rough = clamp(mix(s.orm.g * roughMul, 0.95, grimeDust * 0.6), 0.04, 1.0);
@@ -1884,7 +1899,7 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     l.skyYaw = U("skyYaw"); l.fog = U("fogDensity"); l.specMax = U("specScale");
     l.layerScale = U("layerScale"); l.tint = U("tint"); l.layerTint = U("layerTint"); l.roughMul = U("roughMul"); l.metalMul = U("metalMul");
     l.normalStrength = U("normalStrength"); l.clearcoat = U("clearcoat"); l.ccRough = U("ccRough");
-    l.grime = U("grime"); l.shadowDeepen = U("shadowDeepen"); l.shadeColour = U("shadeColour");
+    l.grime = U("grime"); l.weathering = U("weathering"); l.shadowDeepen = U("shadowDeepen"); l.shadeColour = U("shadeColour");
     l.layers = U("layers"); l.decal = U("decal"); l.depthBias = U("depthBias");
     l.alphaCut = U("alphaCut"); l.translucency = U("translucency"); l.vertexTint = U("vertexTint");
     l.a2c = U("alphaToCoverage");
@@ -2587,6 +2602,7 @@ void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix
         rlSetUniform(L.alphaCut, &mat.alphaCut, RL_SHADER_UNIFORM_FLOAT, 1);
         rlSetUniform(L.translucency, &mat.translucency, RL_SHADER_UNIFORM_FLOAT, 1);
         rlSetUniform(L.grime, &mat.grime, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.weathering, &mat.weathering, RL_SHADER_UNIFORM_FLOAT, 1);
         flag(L.decal, mat.decal);
         flag(L.vertexTint, mat.vertexTint);
         rlSetUniform(L.ground, &mat.ground, RL_SHADER_UNIFORM_INT, 1);

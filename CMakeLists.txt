@@ -132,6 +132,7 @@ if(RR_BUILD_VIEWER)
     apps/trackview/track_scene.cpp
     apps/trackview/track_features.cpp
     apps/trackview/venue.cpp
+    apps/trackview/buildings.cpp
     apps/trackview/venue_a.cpp
     apps/trackview/venue_b.cpp
     apps/trackview/atmosphere.cpp)

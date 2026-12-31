@@ -64,6 +64,9 @@ struct Material {
     float translucency = 0.0f;    // sunlight through leaves seen from the shady side
     bool detile = false;          // hide the texture's repetition (large flat surfaces: tarmac)
     float grime = 0.0f;           // 0..1: rubber marks, dust and grit on the surface (kerbs)
+    // 0..1: a building's years out of doors: uneven fading, rain streaks, splashed dirt where the vertex alpha is low
+    // (the foot of a wall), moss on what lies flat. UVs: metres along the wall, height (or up the roof's slope).
+    float weathering = 0.0f;
     bool vertexTint = false;      // one-layer materials: the vertex colour's rgb multiplies the albedo
     // Far-off land: a baked map (over world x/z) of what the vertices say (g bare earth, b gravel as a plain
     // amount) replaces them between colorMapRange.x and .y metres from the camera.
@@ -356,7 +359,7 @@ private:
     struct Locs {
         int mvp, model, normalMat, viewPos, lightVP, sunDir, sunColor, sh, skyYaw, fog, exposure, specMax;
         int layerScale, tint, layerTint, depthBias, alphaCut, translucency, vertexTint, roughMul, metalMul, normalStrength, clearcoat, ccRough, ground, layerMean, landParams, layers, decal, shadowDeepen;
-        int tex[9], shadow[kCascades], spec, skyMap, blob, blobTilt, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap;
+        int tex[9], shadow[kCascades], spec, skyMap, blob, blobTilt, blobCount, a2c, fogColor, detile, grime, weathering, colorMap, colorMapRect, colorMapRange, useColorMap;
         int carShadow;
         int trackMap, trackMapRect, trackMapY, wet, weatherTime, floodFill, glow, glowRect, glowGain, shadeColour, lightPos, lightCol, lightCount, blobTint;
     } L_[3]{}, Lw_[3]{};  // by Prog, then the same with weather

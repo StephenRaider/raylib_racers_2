@@ -33,6 +33,8 @@ Lines of a venue file that do not place anything (all optional; the last of a ki
                                              # on the outside, where no `paint` line has seen to it and not in the pits
     style grass DRY FARMLAND LONG            # -0.2 lush .. 0.25 parched; hedged fields beyond 45 m 0..1; uncut 0..1
     style turf R G B                         # the grass colour (linear)
+    style buildings 2                        # the weathered buildings (buildings.cpp): pit building, paddock blocks, seaside houses, church,
+                                             # lighthouse, cabins, containers, timing tower; 1 or no line: the plain ones
 
 It is paint only: kerb shape, grip and surfaces stay the track file's.
 

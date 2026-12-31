@@ -101,6 +101,7 @@ feature brakeboards left 0 4259
 
 # ================ round 3
 style kerbs orange white
+style buildings 2
 # --- the landmark: the lighthouse on the dunes behind the last bends
 feature lighthouse left 3560 3560 44 32
 feature lighthouse right 1840 1840 46 26
