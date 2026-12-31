@@ -6,23 +6,19 @@
 #include <cstring>
 
 #include "hud.hpp"
+#include "hud_style.hpp"
 #include "liveries.hpp"
+
+using namespace style;
 
 namespace {
 
-const Color kText = {238, 240, 245, 255};
-const Color kDim = {160, 166, 180, 255};
-const Color kFaint = {95, 100, 115, 255};
-const Color kAccent = {255, 196, 40, 255};
-const Color kBest = {190, 110, 255, 255};   // personal best, F1 purple
-const Color kGood = {90, 200, 120, 255};
-const Color kBad = {240, 90, 70, 255};
-const Color kThrottle = {80, 210, 110, 255};
-const Color kBrake = {235, 70, 60, 255};
-const Color kFront = {80, 190, 255, 255};
-const Color kRear = {255, 120, 200, 255};
-const Color kRef = {120, 150, 190, 255};
-const Color kPanel = {12, 14, 20, 255};
+const Color kThrottle = {246, 247, 249, 255};
+const Color kBrake = {232, 32, 38, 255};
+const Color kFront = {246, 247, 249, 255};
+const Color kRear = {255, 88, 82, 255};
+const Color kRef = {140, 142, 150, 255};
+const Color kPanel = {10, 10, 12, 255};
 
 float speedOf(const rr::TestSample& s) { return std::hypot(s.s.vx, s.s.vy) * 3.6f; }
 
@@ -32,7 +28,7 @@ float progressOf(const rr::TestSample& s, float L) {
 
 Color speedColour(float kmh) {
     const float t = std::clamp((kmh - 60.0f) / 260.0f, 0.0f, 1.0f);
-    const Color stops[] = {{60, 90, 255, 255}, {40, 210, 230, 255}, {90, 220, 90, 255}, {250, 220, 40, 255}, {245, 60, 50, 255}};
+    const Color stops[] = {{84, 86, 92, 255}, {150, 152, 158, 255}, {246, 247, 249, 255}, {255, 130, 124, 255}, {232, 32, 38, 255}};
     const float f = t * 4;
     const int i = std::min(3, (int)f);
     const float u = f - i;
@@ -43,10 +39,10 @@ Color speedColour(float kmh) {
 
 Color eventColour(const std::string& kind) {
     if (kind == "contact" || kind == "out_of_fuel" || kind == "stopped") return kBad;
-    if (kind == "spin") return Color{255, 70, 200, 255};
-    if (kind == "off_track") return Color{255, 150, 40, 255};
-    if (kind == "wheelspin") return Color{150, 220, 120, 255};
-    return Color{240, 220, 90, 255};  // oversteer, understeer
+    if (kind == "spin") return kAccent;
+    if (kind == "off_track") return Color{255, 150, 120, 255};
+    if (kind == "wheelspin") return Color{150, 152, 158, 255};
+    return kText;  // oversteer, understeer
 }
 
 const char* eventName(const std::string& kind) {
@@ -275,7 +271,7 @@ void Hud::distGraph(const TestView& tv, Rectangle box, int which, int lap, int r
             series(rf, re, b, [](const rr::TestSample& s) { return s.s.kersCharge / 1e6f; });
             series(f, e, a, [](const rr::TestSample& s) { return s.s.kersCharge / 1e6f; });
             plotSeries(p, b, kRef, 1.5f);
-            plotSeries(p, a, Color{255, 170, 60, 255}, 2.0f);
+            plotSeries(p, a, kAccent, 2.0f);
             break;
         }
         case 6: {  // KERS: power, up = deploying, down = harvesting
@@ -292,7 +288,7 @@ void Hud::distGraph(const TestView& tv, Rectangle box, int which, int lap, int r
             DrawLineEx({p.r.x, z0.y}, {p.r.x + p.r.width, z0.y}, 1, Fade(kDim, 0.6f));
             series(f, e, a, [](const rr::TestSample& s) { return std::max(0.0f, s.s.kersPowerNow) / 1000.0f; });
             series(f, e, c, [](const rr::TestSample& s) { return std::min(0.0f, s.s.kersPowerNow) / 1000.0f; });
-            plotSeries(p, a, Color{255, 170, 60, 255}, 2.0f);
+            plotSeries(p, a, kAccent, 2.0f);
             plotSeries(p, c, kGood, 2.0f);
             break;
         }
@@ -409,7 +405,7 @@ void Hud::sessionGraph(const TestView& tv, Rectangle box, int which, bool big) {
                           bestS[0] < 1e8f ? lapTime(bestS[0]).c_str() + 2 : "-", bestS[1] < 1e8f ? lapTime(bestS[1]).c_str() + 2 : "-",
                           bestS[2] < 1e8f ? lapTime(bestS[2]).c_str() + 2 : "-");
             p = plotFrame(box, title, 0.5f, std::max(2.5f, (float)tv.laps + 0.5f), 0, 1.5f, "+%.1f", 3, true);
-            const Color sc[3] = {Color{255, 90, 90, 255}, Color{90, 200, 255, 255}, Color{250, 210, 60, 255}};
+            const Color sc[3] = {kAccentText, kText, Color{140, 142, 150, 255}};
             for (int k = 0; k < 3; ++k) {
                 std::vector<Vector2> pts;
                 for (int i = 0; i < n; ++i)
@@ -435,11 +431,11 @@ void Hud::sessionGraph(const TestView& tv, Rectangle box, int which, bool big) {
             else std::snprintf(title, sizeof title, "Fuel   %.1f L   avg %.2f L/lap   runs dry at lap %.1f", cur.s.fuel, fpl, dry);
             p = plotFrame(box, title, 0, xEnd, 0, std::max(5.0f, std::ceil(start / 5) * 5), "%.0f", big ? 4 : 2, true);
             overTime([](const rr::TestSample& s, int) { return s.s.fuel; }, 0, a, p.r.width);
-            plotSeries(p, a, Color{90, 170, 235, 255}, 2);
+            plotSeries(p, a, kText, 2);
             if (fpl > 0) {  // projection at the average rate
                 const float xe = std::min(xEnd, dry);
                 std::vector<Vector2> pr = {{curX, cur.s.fuel}, {xe, cur.s.fuel - (xe - curX) * fpl}};
-                plotSeries(p, pr, Fade(Color{90, 170, 235, 255}, 0.45f), 1.5f);
+                plotSeries(p, pr, Fade(kText, 0.45f), 1.5f);
             }
             cursorLine(p, curX);
             break;
@@ -500,17 +496,17 @@ void Hud::drawTrackMap(const TestView& tv, Rectangle box, int lap, bool big) {
     auto P = [&](rr::Vec2 p) { return Vector2{ox + (p.x - minX_) * scale, oy + (maxY_ - p.y) * scale}; };
     const float thick = std::max(3.0f, trackWidth_ * scale);
     for (size_t i = 0; i < outline_.size(); ++i)
-        DrawLineEx(P(outline_[i]), P(outline_[(i + 1) % outline_.size()]), thick, Color{60, 64, 74, 255});
+        DrawLineEx(P(outline_[i]), P(outline_[(i + 1) % outline_.size()]), thick, Color{66, 67, 72, 255});
     int f = 0, e = 0;
     rec.lapRange(lap, f, e);
     const auto& S = rec.samples;
     for (int i = f + 1; i < e; ++i) {
         const rr::TestSample& s = S[i];
         Color c;
-        if (tv.mapColour == 1) c = s.brake > 0.05f ? kBrake : s.accel > 0.95f ? kThrottle : s.accel > 0.05f ? Color{170, 200, 90, 255} : kDim;
+        if (tv.mapColour == 1) c = s.brake > 0.05f ? kBrake : s.accel > 0.95f ? kThrottle : s.accel > 0.05f ? Color{150, 152, 158, 255} : kDim;
         else if (tv.mapColour == 2) {
             const float g = std::max(s.s.gripUse[0], s.s.gripUse[1]);
-            c = g > 1.1f ? kBad : g > 0.9f ? kAccent : g > 0.6f ? kGood : Color{70, 120, 220, 255};
+            c = g > 1.1f ? kBad : g > 0.9f ? kAccent : g > 0.6f ? kGood : Color{96, 98, 104, 255};
         } else c = speedColour(speedOf(s));
         DrawLineEx(P(S[i - 1].s.pos), P(s.s.pos), big ? 3.5f : 2.5f, c);
     }
@@ -561,12 +557,12 @@ void Hud::drawTrackMap(const TestView& tv, Rectangle box, int lap, bool big) {
 void Hud::drawTestSession(const rr::Race& race, const TestView& tv, std::vector<TestHit>& hits) {
     const rr::TestRecorder& rec = *tv.rec;
     const float x = 16, y = 16, w = 372;
-    const float bottom = GetScreenHeight() - 90.0f - 276 - 18;
+    const float bottom = GetScreenHeight() * 0.55f;
     const float content = 196 + 20.0f * (rec.laps.size() + 1) + (tv.message.empty() ? 0 : 36) + 10;
     const float h = std::max(200.0f, std::min(bottom - y, content));
     panel({x, y, w, h}, 0.72f);
     char buf[160];
-    text(tv.replay ? "TESTING  REPLAY" : "TESTING", x + 14, y + 10, 14, kAccent, true);
+    text(tv.replay ? "Testing  replay" : "Testing", x + 14, y + 10, 14, kDim);
     textRight(race.track().name().c_str(), x + w - 14, y + 10, 14, kDim);
     {
         float size = 18;
@@ -578,7 +574,7 @@ void Hud::drawTestSession(const rr::Race& race, const TestView& tv, std::vector<
     }
     const rr::TestSample cur = cursorSample(tv);
     const int lap = rec.empty() ? 1 : cur.lap;
-    std::snprintf(buf, sizeof buf, "LAP %d / %d", std::min(lap, std::max(1, tv.laps)), tv.laps);
+    std::snprintf(buf, sizeof buf, "Lap %d / %d", std::min(lap, std::max(1, tv.laps)), tv.laps);
     text(buf, x + 14, y + 76, 24, kText, true);
     if (!rec.empty() && lap <= tv.laps) textRight(lapTime(std::max(0.0f, cur.lapTime)).c_str(), x + w - 14, y + 80, 20, kText, false, true);
     // delta to the comparison lap at this point of the lap
@@ -598,22 +594,22 @@ void Hud::drawTestSession(const rr::Race& race, const TestView& tv, std::vector<
     const int best = rec.bestLap();
     float wpl[2];
     rec.wearPerLap(wpl);
-    std::snprintf(buf, sizeof buf, "BEST %s", best >= 0 ? lapTime(rec.laps[best].time).c_str() : "-:--.---");
+    std::snprintf(buf, sizeof buf, "Best %s", best >= 0 ? lapTime(rec.laps[best].time).c_str() : "-:--.---");
     text(buf, x + 14, ly, 14, best >= 0 ? kBest : kDim, true, true);
-    std::snprintf(buf, sizeof buf, "AVG %s", lapTime(rec.averageLap()).c_str());
+    std::snprintf(buf, sizeof buf, "Avg %s", lapTime(rec.averageLap()).c_str());
     textRight(buf, x + w - 14, ly, 14, kDim, false, true);
     ly += 20;
-    std::snprintf(buf, sizeof buf, "FUEL %.2f L/lap", rec.fuelPerLap());
+    std::snprintf(buf, sizeof buf, "Fuel %.2f L/lap", rec.fuelPerLap());
     text(buf, x + 14, ly, 13, kDim, false, true);
-    std::snprintf(buf, sizeof buf, "WEAR %.3f / %.3f", wpl[0], wpl[1]);
+    std::snprintf(buf, sizeof buf, "Wear %.3f / %.3f", wpl[0], wpl[1]);
     textRight(buf, x + w - 14, ly, 13, kDim, false, true);
     ly += 26;
     // laps: newest at the bottom; click one to jump to it
-    text("LAP", x + 14, ly, 12, kFaint, true);
-    text("TIME", x + 56, ly, 12, kFaint, true);
-    text("GAP", x + 150, ly, 12, kFaint, true);
-    text("FUEL", x + 222, ly, 12, kFaint, true);
-    text("WEAR", x + 278, ly, 12, kFaint, true);
+    text("Lap", x + 14, ly, 13, kDim);
+    text("Time", x + 56, ly, 13, kDim);
+    text("Gap", x + 150, ly, 13, kDim);
+    text("Fuel", x + 222, ly, 13, kDim);
+    text("Wear", x + 278, ly, 13, kDim);
     ly += 18;
     const float rowH = 20;
     const float msgH = tv.message.empty() ? 0 : 36;
@@ -649,7 +645,7 @@ void Hud::drawTestSession(const rr::Race& race, const TestView& tv, std::vector<
     if (!tv.message.empty()) {
         float size = 13;
         while (size > 9 && width(tv.message.c_str(), size) > w - 28) size -= 1;
-        text(tv.message.c_str(), x + 14, y + h - 30, size, kAccent);
+        text(tv.message.c_str(), x + 14, y + h - 30, size, kAccentText);
     }
 }
 
@@ -695,17 +691,20 @@ void Hud::drawTimeline(const TestView& tv, std::vector<TestHit>& hits) {
 }
 
 void Hud::drawDashboard(const TestView& tv, Rectangle area, std::vector<TestHit>& hits) {
-    const int cols = 2, rows = 5;
-    const float gap = 8;
-    const float tw = (area.width - gap * (cols - 1)) / cols, th = (area.height - gap * (rows - 1)) / rows;
+    // the lap's graphs down the right, the run's under the session panel on the left: the car keeps the middle
+    constexpr int kRight = 7, kLeft = 3;
+    const float gap = 8, leftTop = GetScreenHeight() * 0.55f + gap;
+    const float th = (area.height - gap * (kRight - 1)) / kRight, lh = (area.y + area.height - leftTop - gap * (kLeft - 1)) / kLeft;
     const rr::TestRecorder& rec = *tv.rec;
     const int lap = rec.empty() ? 1 : cursorSample(tv).lap;
     const int ref = refLapFor(rec, tv.compareLap, lap);
     const Vector2 mp = GetMousePosition();
-    for (int k = 0; k < cols * rows; ++k) {
-        const Rectangle r = {area.x + (k % cols) * (tw + gap), area.y + (k / cols) * (th + gap), tw, th};
+    for (int k = 0; k < kRight + kLeft; ++k) {
+        const bool left = k >= 6 && k < 9;
+        const Rectangle r = left ? Rectangle{16, leftTop + (k - 6) * (lh + gap), area.width, lh}
+                                 : Rectangle{area.x, area.y + (k < 6 ? k : 6) * (th + gap), area.width, th};
         const bool hover = CheckCollisionPointRec(mp, r);
-        DrawRectangleRounded(r, 6.0f / std::min(r.width, r.height), 6, Fade(kPanel, hover ? 0.85f : 0.72f));
+        DrawRectangleRec(r, Fade(kPanel, hover ? 0.85f : 0.72f));
         const Rectangle in = {r.x + 4, r.y + 4, r.width - 8, r.height - 8};
         int window = 1;
         switch (k) {
@@ -734,9 +733,9 @@ void Hud::drawDrivingWindow(const TestView& tv, Rectangle area, std::vector<Test
     const int ref = refLapFor(rec, tv.compareLap, lap);
     char buf[200];
     if (ref > 0 && ref != lap)
-        std::snprintf(buf, sizeof buf, "DRIVING   lap %d against lap %d%s", lap, ref, tv.compareLap == 0 ? " (best)" : "");
-    else std::snprintf(buf, sizeof buf, "DRIVING   lap %d", lap);
-    text(buf, area.x + 16, area.y + 12, 20, kAccent, true);
+        std::snprintf(buf, sizeof buf, "Driving   lap %d against lap %d%s", lap, ref, tv.compareLap == 0 ? " (best)" : "");
+    else std::snprintf(buf, sizeof buf, "Driving   lap %d", lap);
+    text(buf, area.x + 16, area.y + 12, 20, kText, true);
     textRight("[ / ] lap to compare   PgUp/PgDn lap shown   click a graph to move there", area.x + area.width - 60, area.y + 16, 14, kDim);
     const int n = 8;
     const float top = area.y + 44, gap = 6, gh = (area.height - 44 - 10 - gap * (n - 1)) / n;
@@ -746,7 +745,7 @@ void Hud::drawDrivingWindow(const TestView& tv, Rectangle area, std::vector<Test
 }
 
 void Hud::drawSessionWindow(const TestView& tv, Rectangle area, std::vector<TestHit>& hits) {
-    text("SESSION", area.x + 16, area.y + 12, 20, kAccent, true);
+    text("Session", area.x + 16, area.y + 12, 20, kText, true);
     textRight("lap times, sectors, fuel and tyres over the run (dashed: the average rate carried on)", area.x + area.width - 60,
               area.y + 16, 14, kDim);
     const int n = 5;
@@ -760,8 +759,8 @@ void Hud::drawTrackWindow(const TestView& tv, Rectangle area, std::vector<TestHi
     const int lap = rec.empty() ? 1 : cursorSample(tv).lap;
     static const char* modes[] = {"speed", "throttle and brake", "grip use"};
     char buf[200];
-    std::snprintf(buf, sizeof buf, "TRACK AND EVENTS   lap %d, coloured by %s", lap, modes[tv.mapColour % 3]);
-    text(buf, area.x + 16, area.y + 12, 20, kAccent, true);
+    std::snprintf(buf, sizeof buf, "Track and events   lap %d, coloured by %s", lap, modes[tv.mapColour % 3]);
+    text(buf, area.x + 16, area.y + 12, 20, kText, true);
     textRight("M colour   click an event to go there", area.x + area.width - 60, area.y + 16, 14, kDim);
     const Rectangle map = {area.x + 10, area.y + 44, area.width * 0.52f, area.height - 54};
     DrawRectangleRec(map, Fade(BLACK, 0.2f));
@@ -773,7 +772,7 @@ void Hud::drawTrackWindow(const TestView& tv, Rectangle area, std::vector<TestHi
         text("60", lx, lyy - 16, 12, kDim);
         textRight("320 km/h", lx + 162, lyy - 16, 12, kDim);
     } else if (tv.mapColour == 1) {
-        const std::pair<Color, const char*> l[] = {{kThrottle, "full throttle"}, {Color{170, 200, 90, 255}, "part"},
+        const std::pair<Color, const char*> l[] = {{kThrottle, "full throttle"}, {Color{150, 152, 158, 255}, "part"},
                                                     {kDim, "coasting"}, {kBrake, "braking"}};
         for (auto& [c, s] : l) {
             DrawRectangle((int)lx, (int)lyy, 12, 10, c);
@@ -781,7 +780,7 @@ void Hud::drawTrackWindow(const TestView& tv, Rectangle area, std::vector<TestHi
             lx += width(s, 12) + 34;
         }
     } else {
-        const std::pair<Color, const char*> l[] = {{Color{70, 120, 220, 255}, "< 0.6"}, {kGood, "0.6-0.9"}, {kAccent, "at the limit"},
+        const std::pair<Color, const char*> l[] = {{Color{96, 98, 104, 255}, "< 0.6"}, {kGood, "0.6-0.9"}, {kAccent, "at the limit"},
                                                     {kBad, "sliding"}};
         for (auto& [c, s] : l) {
             DrawRectangle((int)lx, (int)lyy, 12, 10, c);
@@ -792,15 +791,15 @@ void Hud::drawTrackWindow(const TestView& tv, Rectangle area, std::vector<TestHi
     // events list
     const float ex = map.x + map.width + 16, ew = area.x + area.width - 10 - ex;
     float ey = area.y + 48;
-    std::snprintf(buf, sizeof buf, "EVENTS (%d)", (int)rec.events.size());
+    std::snprintf(buf, sizeof buf, "Events (%d)", (int)rec.events.size());
     text(buf, ex, ey, 15, kText, true);
     ey += 22;
-    text("TIME", ex, ey, 12, kFaint, true);
-    text("LAP", ex + 80, ey, 12, kFaint, true);
-    text("AT", ex + 116, ey, 12, kFaint, true);
-    text("WHAT", ex + 172, ey, 12, kFaint, true);
-    text("FOR", ex + ew - 150, ey, 12, kFaint, true);
-    text("PEAK", ex + ew - 80, ey, 12, kFaint, true);
+    text("Time", ex, ey, 13, kDim);
+    text("Lap", ex + 80, ey, 13, kDim);
+    text("At", ex + 116, ey, 13, kDim);
+    text("What", ex + 172, ey, 13, kDim);
+    text("For", ex + ew - 150, ey, 13, kDim);
+    text("Peak", ex + ew - 80, ey, 13, kDim);
     ey += 18;
     const float listH = (area.y + area.height) * 0.5f - ey + area.y * 0.5f;
     const float rowH = 19;
@@ -834,11 +833,11 @@ void Hud::drawTrackWindow(const TestView& tv, Rectangle area, std::vector<TestHi
     }
     // lap table
     float ty = area.y + area.height * 0.5f + 20;
-    text("LAPS", ex, ty, 15, kText, true);
+    text("Laps", ex, ty, 15, kText, true);
     ty += 22;
-    const char* cols[] = {"LAP", "TIME", "S1", "S2", "S3", "FUEL", "WEAR F/R", "TEMP F/R", "TOP", "FLAGS"};
+    const char* cols[] = {"Lap", "Time", "S1", "S2", "S3", "Fuel", "Wear F/R", "Temp F/R", "Top", "Flags"};
     const float cx[] = {0, 34, 110, 170, 230, 290, 340, 430, 510, 560};
-    for (int k = 0; k < 10; ++k) text(cols[k], ex + cx[k], ty, 12, kFaint, true);
+    for (int k = 0; k < 10; ++k) text(cols[k], ex + cx[k], ty, 13, kDim);
     ty += 18;
     const int nl = (int)rec.laps.size();
     const int roomL = std::max(1, (int)((area.y + area.height - 10 - ty) / 18));
@@ -880,23 +879,22 @@ void Hud::drawTest(const rr::Race& race, const HudState& st, const TestView& tv,
     if (st.showHud) {
         if (tv.window == 0) {
             drawTestSession(race, tv, hits);
-            if (!tv.replay) drawCarPanel(race, st, 16, sh - 90 - 276);
-            else drawCarPanel(race, st, 16, sh - 90 - 276);
-            const float dashX = std::max(400.0f, sw * (2.0f / 3.0f));  // the graphs take a third of the screen
+            if (st.figures()) drawFigures(race, st);
+            const float dashX = sw - 16 - std::clamp(sw * 0.2f, 250.0f, 372.0f);
             if (tv.dashboard) drawDashboard(tv, {dashX, 16, sw - 16 - dashX, sh - 90 - 16 - 8}, hits);
             // state, top centre of the 3D view
             char buf[120];
-            const char* what = tv.replay    ? (tv.playing ? "REPLAY  PLAYING" : "REPLAY")
-                               : tv.live    ? (st.paused ? "PAUSED" : "LIVE")
-                               : tv.playing ? "PLAYBACK"
-                               : tv.runOver ? "RUN FINISHED"
-                                            : "SCRUBBING";
-            if (tv.fastForward && tv.live && !st.paused) std::snprintf(buf, sizeof buf, "%s   FAST FORWARD", what);
-            else std::snprintf(buf, sizeof buf, "%s   x%g   %s CAM", what, st.timeScale, camName(st.camera));
-            const float cxm = tv.dashboard ? (388 + dashX) / 2 : sw / 2;
+            const char* what = tv.replay    ? (tv.playing ? "Replay  playing" : "Replay")
+                               : tv.live    ? (st.paused ? "Paused" : "Live")
+                               : tv.playing ? "Playback"
+                               : tv.runOver ? "Run finished"
+                                            : "Scrubbing";
+            if (tv.fastForward && tv.live && !st.paused) std::snprintf(buf, sizeof buf, "%s   fast forward", what);
+            else std::snprintf(buf, sizeof buf, "%s   x%g   %s camera", what, st.timeScale, sentence(camName(st.camera)).c_str());
+            const float cxm = sw / 2;
             const float w = width(buf, 15, true) + 28;
             panel({cxm - w / 2, 12, w, 30});
-            text(buf, cxm - w / 2 + 14, 18, 15, tv.live && !st.paused ? kGood : kAccent, true);
+            text(buf, cxm - w / 2 + 14, 18, 15, tv.live && !st.paused ? kText : kAccentText, true);
         } else {
             const Rectangle area = {16, 16, sw - 32, sh - 90 - 24};
             panel(area, 0.93f);
@@ -904,7 +902,7 @@ void Hud::drawTest(const rr::Race& race, const HudState& st, const TestView& tv,
             else if (tv.window == 2) drawSessionWindow(tv, area, hits);
             else drawTrackWindow(tv, area, hits);
             const Rectangle close = {area.x + area.width - 42, area.y + 10, 30, 26};
-            DrawRectangleRounded(close, 0.3f, 6, Fade(WHITE, 0.12f));
+            DrawRectangleRec(close, Fade(WHITE, 0.12f));
             text("X", close.x + 10, close.y + 4, 16, kText, true);
             hits.push_back({close, TestHit::Close, 0});
         }
@@ -917,14 +915,15 @@ void Hud::drawTest(const rr::Race& race, const HudState& st, const TestView& tv,
 
 void Hud::drawTestStatsPage(const MenuState& m, std::vector<MenuHit>& hits) {
     const float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
-    DrawRectangle(0, 0, (int)sw, (int)sh, Fade(Color{8, 10, 16, 255}, 0.5f));
+    menuShade(0.35f);
     const StatRules& r = m.statRules;
     const int ns = (int)r.keys.size();
     const float w = std::min(sw - 20, 1240.0f), rowH = 46;
     const float h = std::min(sh - 20, 150 + std::max(ns * rowH + 150, (float)m.figures.size() * 30 + 80) + 70);
     const float x = (sw - w) / 2, y = std::max(10.0f, (sh - h) / 2);
-    panel({x, y, w, h}, 0.92f);
-    text("TESTING SETUP", x + 28, y + 22, 18, kAccent, true);
+    panel({x, y, w, h}, 0.84f);
+    DrawRectangleRec({x, y, w, 3}, kAccent);
+    text("Testing setup", x + 28, y + 22, 17, kDim);
     text("Car stats", x + 28, y + 44, 32, kText, true);
     int sum = 0;
     for (int v : m.testStats) sum += v;
@@ -938,7 +937,7 @@ void Hud::drawTestStatsPage(const MenuState& m, std::vector<MenuHit>& hits) {
     for (int k = 0; k < ns; ++k, ry += rowH) {
         const bool sel = k == m.testStatRow;
         const Rectangle row = {lx - 8, ry - 6, lw, rowH - 6};
-        if (sel) DrawRectangleRounded(row, 0.25f, 6, Fade(kAccent, 0.16f));
+        if (sel) DrawRectangleRec(row, kWellHi);
         const int v = k < (int)m.testStats.size() ? m.testStats[k] : r.neutral;
         text(r.labels[k].c_str(), lx, ry + 4, 18, sel ? kText : kDim, true);
         const float vx = lx + 240;
@@ -946,7 +945,7 @@ void Hud::drawTestStatsPage(const MenuState& m, std::vector<MenuHit>& hits) {
         for (int side = 0; side < 2; ++side) {
             const Rectangle b = {side ? vx + 54 : vx - 6, ry - 2, 30, 30};
             const bool hot = CheckCollisionPointRec(GetMousePosition(), b);
-            DrawRectangleRounded(b, 0.35f, 6, hot ? Color{44, 50, 66, 255} : Color{30, 34, 46, 255});
+            DrawRectangleRec(b, hot ? kWellHi : kWell);
             const float cx = b.x + 15, cy = b.y + 15;
             const Color ic = hot || sel ? kText : kDim;
             DrawRectangle((int)cx - 6, (int)cy - 1, 12, 2, ic);
@@ -983,18 +982,18 @@ void Hud::drawTestStatsPage(const MenuState& m, std::vector<MenuHit>& hits) {
     }
     std::snprintf(buf, sizeof buf, "%d", r.budget - sum);
     text("Points left", lx, y + h - 120, 16, kDim, true);
-    text(buf, lx + 110, y + h - 122, 20, r.budget - sum > 0 ? kAccent : kDim, true);
+    text(buf, lx + 110, y + h - 122, 20, r.budget - sum > 0 ? kAccentText : kDim, true);
     // figures
     const float fx = lx + lw + 30, fw = x + w - 28 - fx;
     float fy = y + 150;
-    text("FIGURE", fx, fy - 26, 12, kFaint, true);
-    textRight("STOCK", fx + fw - 230, fy - 26, 12, kFaint, true);
-    textRight("THIS CAR", fx + fw - 110, fy - 26, 12, kFaint, true);
-    textRight("CHANGE", fx + fw - 6, fy - 26, 12, kFaint, true);
+    text("Figure", fx, fy - 26, 13, kDim);
+    textRight("Stock", fx + fw - 230, fy - 26, 13, kDim);
+    textRight("This car", fx + fw - 110, fy - 26, 13, kDim);
+    textRight("Change", fx + fw - 6, fy - 26, 13, kDim);
     const unsigned selMask = 1u << std::max(0, m.testStatRow);
     for (const FigureLine& f : m.figures) {
         const bool hl = (f.statMask & selMask) != 0;
-        if (hl) DrawRectangleRounded({fx - 8, fy - 4, fw + 12, 26}, 0.3f, 6, Fade(kAccent, 0.14f));
+        if (hl) DrawRectangleRec({fx - 8, fy - 4, fw + 12, 26}, kWellHi);
         std::snprintf(buf, sizeof buf, "%s%s", f.name.c_str(), f.approx ? "  (est.)" : "");
         text(buf, fx, fy, 15, hl ? kText : kDim, hl);
         char fmt[16];
@@ -1018,13 +1017,13 @@ void Hud::drawTestStatsPage(const MenuState& m, std::vector<MenuHit>& hits) {
     auto button = [&](const char* label, float bx, int code, bool primary) {
         const float bw = width(label, 18, true) + 40;
         const Rectangle b = {bx - bw, y + h - 58, bw, 40};
-        DrawRectangleRounded(b, 0.25f, 8, primary ? kAccent : Fade(WHITE, 0.14f));
-        text(label, b.x + 20, b.y + 10, 18, primary ? Color{20, 20, 24, 255} : kText, true);
+        DrawRectangleRec(b, primary ? kAccent : Fade(WHITE, 0.14f));
+        text(label, b.x + 20, b.y + 10, 18, kText, true);
         hits.push_back({b.x, b.y, b.width, b.height, code, 0});
         return b.x - 12;
     };
     float bx = x + w - 28;
-    bx = button("DONE", bx, 99, true);
+    bx = button("Done", bx, 99, true);
     bx = button("Style defaults", bx, 98, false);
     button("All stock", bx, 97, false);
     text("Up/Down stat    Left/Right change    D style defaults    0 all stock    Enter done", x + 28, y + h - 46, 15, kDim);
@@ -1032,18 +1031,19 @@ void Hud::drawTestStatsPage(const MenuState& m, std::vector<MenuHit>& hits) {
 
 void Hud::drawRunsPage(const MenuState& m, std::vector<MenuHit>& hits) {
     const float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
-    DrawRectangle(0, 0, (int)sw, (int)sh, Fade(Color{8, 10, 16, 255}, 0.5f));
+    menuShade(0.35f);
     const float w = std::min(sw - 20, 1500.0f), h = sh - 20;
     const float x = (sw - w) / 2, y = 10;
-    panel({x, y, w, h}, 0.93f);
-    text("TESTING", x + 28, y + 20, 18, kAccent, true);
+    panel({x, y, w, h}, 0.84f);
+    DrawRectangleRec({x, y, w, 3}, kAccent);
+    text("Testing", x + 28, y + 20, 17, kDim);
     text("Saved runs", x + 28, y + 42, 32, kText, true);
     char buf[200];
     auto button = [&](const char* label, float bx, float by, int code, bool primary, bool enabled = true) {
         const float bw = width(label, 16, true) + 32;
         const Rectangle b = {bx, by, bw, 34};
-        DrawRectangleRounded(b, 0.25f, 8, primary ? (enabled ? kAccent : Fade(kAccent, 0.3f)) : Fade(WHITE, enabled ? 0.14f : 0.05f));
-        text(label, b.x + 16, b.y + 8, 16, primary ? Color{20, 20, 24, 255} : enabled ? kText : kFaint, true);
+        DrawRectangleRec(b, primary ? (enabled ? kAccent : Fade(kAccent, 0.3f)) : Fade(WHITE, enabled ? 0.14f : 0.05f));
+        text(label, b.x + 16, b.y + 8, 16, enabled ? kText : kFaint, true);
         if (enabled) hits.push_back({b.x, b.y, b.width, b.height, code, 0});
         return bx + bw + 10;
     };
@@ -1055,12 +1055,12 @@ void Hud::drawRunsPage(const MenuState& m, std::vector<MenuHit>& hits) {
     std::snprintf(buf, sizeof buf, "%d of %d runs", (int)m.runLines.size(), m.runsTotal);
     textRight(buf, x + w - 28, y + 54, 15, kDim);
     // table
-    const char* cols[] = {"RUN", "DATE", "TRACK", "ALGORITHM", "STATS", "TYRES", "FUEL", "LAPS", "BEST", "AVERAGE", "L/LAP", "WEAR/LAP", "DATA"};
+    const char* cols[] = {"Run", "Date", "Track", "Algorithm", "Stats", "Tyres", "Fuel", "Laps", "Best", "Average", "L/lap", "Wear/lap", "Data"};
     const float cx[] = {0, 52, 210, 330, 520, 800, 870, 930, 1000, 1090, 1180, 1240, 1320};
     const float scale = std::min(1.0f, (w - 56) / 1380.0f);
     const float tx = x + 28;
     float ty = y + 100;
-    for (int k = 0; k < 13; ++k) text(cols[k], tx + cx[k] * scale, ty, 12, kFaint, true);
+    for (int k = 0; k < 13; ++k) text(cols[k], tx + cx[k] * scale, ty, 13, kDim);
     ty += 20;
     const float rowH = 26;
     const int vis = std::max(1, (int)((y + h - 120 - ty) / rowH));
@@ -1075,7 +1075,7 @@ void Hud::drawRunsPage(const MenuState& m, std::vector<MenuHit>& hits) {
     for (int i = top; i < n && i < top + vis; ++i, ty += rowH) {
         const MenuState::RunLine& l = m.runLines[i];
         const Rectangle r = {tx - 8, ty - 4, w - 40, rowH - 2};
-        if (i == m.runsRow) DrawRectangleRounded(r, 0.3f, 6, Fade(kAccent, 0.16f));
+        if (i == m.runsRow) DrawRectangleRec(r, kWellHi);
         hits.push_back({r.x, r.y, r.width, r.height, 3000 + i, 0});
         auto col = [&](int k, const std::string& s, Color c, bool mono = false) {
             float size = fs;
@@ -1094,7 +1094,7 @@ void Hud::drawRunsPage(const MenuState& m, std::vector<MenuHit>& hits) {
         col(4, l.stats.empty() ? "stock" : l.stats, kDim);
         const float cyc = ty + fs / 2 + 1;
         DrawCircleV({tx + cx[5] * scale + 7, cyc}, 6.5f, compoundColor(l.compound));
-        DrawCircleV({tx + cx[5] * scale + 7, cyc}, 4.0f, Color{25, 25, 30, 255});
+        DrawCircleV({tx + cx[5] * scale + 7, cyc}, 4.0f, kCard);
         std::snprintf(buf, sizeof buf, "%.0f L", l.fuel);
         col(6, buf, kDim, true);
         std::snprintf(buf, sizeof buf, "%d/%d", l.lapsDone, l.laps);

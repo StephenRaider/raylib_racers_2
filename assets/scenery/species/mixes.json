@@ -1,0 +1,18 @@
+{
+ "default":     {"forest": ["oak", 3, "lime", 3, "pine", 1], "park": ["oak", 3, "lime", 4, "poplar", 1],
+                 "single": ["oak", 2, "lime", 2], "scrub": ["laurel", 3, "scrub", 1]},
+ "woodland":    {"forest": ["oak", 5, "lime", 3, "pine", 1], "single": ["oak", 3, "lime", 2, "pine", 1], "scrub": ["laurel", 1]},
+ "parkland":    {"forest": ["oak", 3, "lime", 4, "poplar", 1, "pine", 1], "park": ["oak", 3, "lime", 5, "poplar", 1],
+                 "single": ["lime", 2, "oak", 2, "poplar", 1], "scrub": ["laurel", 1]},
+ "classic":     {"forest": ["lime", 3, "oak", 3, "pine", 2], "single": ["lime", 2, "oak", 2, "poplar", 2]},
+ "hills":       {"forest": ["fir", 3, "spruce", 2, "pine", 2], "park": ["oak", 2, "lime", 2, "pine", 1],
+                 "single": ["pine", 2, "oak", 2, "spruce", 1], "scrub": ["scrub", 2, "laurel", 1]},
+ "forest":      {"forest": ["fir", 7, "spruce", 4, "lime", 1], "park": ["lime", 3, "oak", 2, "spruce", 1],
+                 "single": ["spruce", 2, "oak", 2, "lime", 2], "scrub": ["laurel", 3, "scrub", 1]},
+ "tropical":    {"forest": ["raintree", 4, "palm", 3], "park": ["raintree", 2, "palm", 2],
+                 "single": ["palm", 3, "raintree", 1], "scrub": ["laurel", 1]},
+ "airfield":    {"forest": ["oak", 4, "lime", 3, "poplar", 1], "single": ["oak", 3, "lime", 1, "poplar", 1], "scrub": ["laurel", 1]},
+ "dunes":       {"forest": ["pine", 3, "holmoak", 2], "park": ["holmoak", 2, "pine", 2], "single": ["holmoak", 3, "pine", 1], "scrub": ["scrub", 1]},
+ "Magyar Park": {"forest": ["oak", 3, "lime", 2, "poplar", 2, "holmoak", 2], "park": ["lime", 2, "poplar", 2, "holmoak", 1],
+                 "single": ["poplar", 2, "holmoak", 2, "oak", 1], "scrub": ["scrub", 3, "laurel", 1]}
+}

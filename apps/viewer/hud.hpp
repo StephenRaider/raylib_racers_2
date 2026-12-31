@@ -12,6 +12,7 @@
 std::string lapTime(double t);         // "1:05.432", "-:--.---" for 0
 Color compoundColor(int compound);     // red soft, yellow medium, white hard
 const char* compoundName(int compound);
+std::string sentence(const std::string& s);  // "TV CAM" -> "Tv cam"; words with digits keep their capitals
 
 // One line of the qualifying classification.
 struct QualiLine {
@@ -45,6 +46,19 @@ struct HudState {
     // Race-end screen: which window, and whether it is shown at all (G).
     int resultsWindow = 0;
     bool showResults = true;
+    // Where the followed car stands on the screen, in a follow view: its HUD is built round it. Empty: in the corners.
+    Rectangle carBox{};
+    float footer = 0;   // height kept free at the bottom of the screen (the testing timeline)
+    // Labels over the cars in the picture (V): the point over the roof, the car's length on the screen, whether it is in sight and seen from above.
+    struct Label { int car; Vector2 at; float size; bool seen, above; };
+    bool showLabels = false;
+    // The positions tower (O): on in the views with figures, off in the others, and each kind remembers its own choice.
+    bool towerWithFigures = true, towerOutside = false;
+    bool tower() const { return figures() ? towerWithFigures : towerOutside; }
+    void toggleTower() { bool& t = figures() ? towerWithFigures : towerOutside; t = !t; }
+    std::vector<Label> labels;
+    // The figures and the order go with the views from the car; from outside the picture is left alone.
+    bool figures() const { return camera == CAM_CHASE || camera == CAM_DYNAMIC || camera == CAM_TCAM; }
 };
 
 // The testing screen: what is shown and where the cursor is.
@@ -102,19 +116,9 @@ private:
     float width(const char* s, float size, bool bold = false, bool mono = false);
     void textRight(const char* s, float right, float y, float size, Color c, bool bold = false, bool mono = false);
     void panel(Rectangle r, float alpha = 0.62f);
-    // text with a soft drop shadow, for text drawn straight over the 3D view
-    void textS(const char* s, float x, float y, float size, Color c, bool bold = false, bool mono = false);
-    // the race HUD's building blocks: a slanted band, a tyre compound badge
-    void band(Rectangle r, Color c, float slant = 8);
-    void compoundBadge(Vector2 c, float r, int compound, float alpha = 1);
-    void towerHeader(float x, float w, const char* label, int now, int total, const char* line2, const char* clock,
-                     const char* corner);
     // readies 2D drawing and advances the HUD's animations; resets them when a new race starts
     void animate(const rr::Race& race);
 
-    void drawTower(const rr::Race& race, const HudState& st);
-    void drawMinimap(const rr::Race& race, const HudState& st);
-    void drawCarPanel(const rr::Race& race, const HudState& st, float px = -1, float py = -1);
     // testing screen parts (hud_test.cpp)
     struct Plot {
         Rectangle r;
@@ -140,6 +144,10 @@ private:
     void drawHelp();
     // the setup menu (hud_menu.cpp): widgets, then the pages
     void card(Rectangle r, const char* title, const char* sub = nullptr);
+    void menuShade(float middle);   // darkens the picture behind a page, the middle less
+    void drawRulesCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r);
+    void drawStatsCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r);
+    void drawRunCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r);
     void button(Rectangle r, const char* label, int style, bool focus, int row, std::vector<MenuHit>& hits,
                 int value = -1);  // style 0 primary, 1 secondary, 2 quiet
     void stepper(Rectangle r, const char* value, bool focus, int row, std::vector<MenuHit>& hits);
@@ -149,9 +157,8 @@ private:
     void field(float x, float y, float w, const char* label, const char* note, bool focus);
     void trackShape(const std::vector<rr::Vec2>& pts, Rectangle box, Color c, float thick);
     void drawTopBar(const MenuState& m, std::vector<MenuHit>& hits, float& top);
-    void drawRaceSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle area);
+    void drawSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle area);
     void drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle area);
-    void drawTestSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle area);
     void drawTrackCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r);
     void drawGridCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r, bool teamList);
     void drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits);
@@ -163,7 +170,18 @@ private:
     void drawGridPage(const MenuState& m, std::vector<MenuHit>& hits);
     void drawTestStatsPage(const MenuState& m, std::vector<MenuHit>& hits);
     void drawRunsPage(const MenuState& m, std::vector<MenuHit>& hits);
-    void drawQualiTower(const rr::Race& race, const HudState& st);
+    // the race HUD (hud_follow.cpp): beside the car in the follow views, in the lower corners in the others; align -1 left, 0 middle, 1 right; label: the small slanted face
+    void drawFollow(const rr::Race& race, const HudState& st);
+    void drawSignals(const rr::Race& race, const HudState& st);   // start lights, pause, what to press next
+    void drawFollowQuali(const rr::Race& race, const HudState& st);
+    void drawFigures(const rr::Race& race, const HudState& st);
+    void drawNotices(const rr::Race& race, const HudState& st);
+    void drawLabels(const rr::Race& race, const HudState& st);
+    void drawFollowTower(const rr::Race& race, const HudState& st);
+    void drawFollowMap(const rr::Race& race, const HudState& st);
+    void fig(const char* s, float x, float y, float size, Color c, int align, bool label);
+    float figWidth(const char* s, float size, bool label);
+    void digits(const char* s, float x, float y, float size, Color c, int align);
 public:
     // Qualifying classification between the sessions, with the race start prompt.
     void drawQualiResults(const HudState& st);
@@ -185,22 +203,30 @@ private:
     };
     anim::Keyed<int, RowAnim> towerRows_;
     anim::Keyed<std::string, RowAnim> qualiRows_;
-    struct PanelAnim {
-        float drs = 0, zone = 0, shift = 0;          // DRS and zone lettering, the rev limit glow
-        anim::Light blue, yellow, penalty, pit;      // banners above the panel
-        std::string blueMsg, yellowMsg, penaltyMsg, pitMsg;  // kept while a banner fades out
-        anim::Crossfade<int> pos, gear, car;
-        float rpm = 0;
+    struct FollowAnim {
         bool started = false;
-    } panelAnim_;
+        int camera = -1;
+        int car = -1;
+        float x = 0, y = 0, half = 0;      // where the figures stand
+        float rpm = 0, store = 0, shift = 0;
+        anim::Crossfade<int> pos;
+        std::string said;                  // the camera line, and s since it changed
+        float saidAge = 99;
+    } followAnim_;
+    struct LabelAnim { float alpha = 0, lift = 0, side = 0; bool left = false; };
+    anim::Keyed<int, LabelAnim> labelAnims_;
     int fastestCar_ = -1;                // holder of the race's fastest lap, its time, s since it was set
     float fastestTime_ = 0, fastestAge_ = 99;
     float dt_ = 0, clock_ = 0;
     const rr::Race* animRace_ = nullptr;
     double animTime_ = 0;
 
-    Font regular_{}, bold_{}, mono_{};
+    Font figures_{}, small_{}, label_{};  // (small_: the figures cut for small sizes)
     bool ownFonts_ = false;
     std::vector<rr::Vec2> outline_;  // centreline samples for the minimap
+    // The map's track never changes in a race: drawn once, large, into a texture. The scale it was drawn at.
+    RenderTexture2D followMap_{};
+    Texture2D shade_{};  // the soft patch behind the labels
+    float followMapScale_ = 0;
     float minX_ = 0, minY_ = 0, maxX_ = 1, maxY_ = 1, trackWidth_ = 14;
 };

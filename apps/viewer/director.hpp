@@ -1,6 +1,6 @@
 #pragma once
 // The TV director (camera F9): watches the race and cuts to whatever is worth
-// seeing: incidents, imminent overtakes, battles and pit stops, with the leader
+// seeing: incidents, imminent overtakes, packs, battles and pit stops, with the leader
 // when nothing is happening. It picks a car and a shot; the renderer films it.
 #include <string>
 #include <vector>
@@ -15,6 +15,8 @@ public:
     void update(const rr::Race& race, float dt);
     int focus() const { return focus_; }
     CamMode shot() const { return shot_; }
+    // How long the trackside angle on air has been on (s), when the renderer knows: no cut away from one just taken.
+    void angleHeld(float seconds) { angle_ = seconds; }
     const std::string& caption() const { return caption_; }
 
 private:
@@ -27,15 +29,21 @@ private:
     };
     std::vector<Story> stories(const rr::Race& race);
     void cut(const Story& s);
+    void turnTo(const Story& s);
+    bool inPicture(const rr::Race& race, const Story& s) const;
 
     int focus_ = -1;
-    CamMode shot_ = CAM_CINEMATIC;
+    CamMode shot_ = CAM_TV;
     std::string caption_;
     Story current_;
     float held_ = 0;        // s on the current story
     float shotHeld_ = 0;    // s on the current shot
+    float over_ = 0;        // s since there was last something to the story
     float scan_ = 0;        // s until the next look round
-    int shots_ = 0;         // shots taken, to vary the angles
+    float tvRun_ = 0;       // s on the trackside cameras since the last other angle
+    float angle_ = 99.0f;   // s, see angleHeld()
+    float ledAt_ = 0;       // race time the leader was last on air
+    std::vector<float> aired_;         // race time each car was last the one filmed
     // what the cars were doing at the last look
     std::vector<int> collisions_, pit_;
     std::vector<bool> dnf_;

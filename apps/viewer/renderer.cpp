@@ -639,7 +639,7 @@ void Renderer::buildTrack(const rr::Track& tr) {
 // ---------------------------------------------------------------- camera
 
 const char* camName(CamMode mode) {
-    static const char* names[] = {"FOLLOW", "CINEMATIC", "TV", "HELICOPTER", "TOP DOWN", "ORBIT", "OVERVIEW", "T-CAM", "NOSE", "DIRECTOR"};
+    static const char* names[] = {"FOLLOW", "CINEMATIC", "TV", "HELICOPTER", "TOP DOWN", "ORBIT", "DYNAMIC FOLLOW", "T-CAM", "NOSE", "DIRECTOR"};
     return mode >= 0 && mode < CAM_COUNT ? names[mode] : "?";
 }
 
@@ -837,10 +837,12 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
             camera.fovy = 50.0f;
             break;
         }
+        case CAM_DYNAMIC:
         default: {
-            camera.target = trackCenter_;
-            camera.position = Vector3Add(trackCenter_, {0, trackExtent_ * 0.95f, trackExtent_ * 0.55f});
-            camera.fovy = 50.0f;
+            DynamicCam::Input in{p, fwd, Wdir(vel), c.state.ax, c.state.ay, c.state.yawRate,
+                                 std::max(c.state.drsFlap, c.state.kersPowerNow > 1000 ? 1.0f : 0.0f), !c.onTrack};
+            if (cut) dynamic_.reset();
+            dynamic_.update(in, dt, camera);
             break;
         }
     }
@@ -1052,7 +1054,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     rlSetClipPlanes(0.5, 5000.0);
     lightVP_ = MatrixMultiply(lightView, lightProj);
 
-    // --- main pass (thin the fog for the high overview camera)
+    // --- main pass (thin the fog for the high cameras)
     float camHeight = std::max(1.0f, camera.position.y);
     float fogDensity = 0.0016f * std::clamp(40.0f / camHeight, 0.08f, 1.0f);
     SetShaderValue(lit_, locFog_, &fogDensity, SHADER_UNIFORM_FLOAT);

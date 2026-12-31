@@ -1,0 +1,107 @@
+# Trackside of "Oval" (tracks/oval.trk): a superspeedway, walled and fenced all the way round.
+# Viewer only; see docs/visual_overhaul/VENUES.md. Metres round the lap (2087). Pits on the left (infield), 60..380.
+# The right is the outside everywhere. Front straight 1900..580, turns 580..970 and 1620..2000, back straight 970..1620.
+
+feature clearing both 0 2087
+feature forest right 900 1750 0.6 75 0.9
+feature forest right 0 500 0.3 120 0.9
+feature skyline right 0 2087 700 30 0
+
+# --- the wall and catch fence, and boards on the wall
+feature concrete right 0 2087
+feature concrete left 480 2087
+feature fence right 0 2087 5.5
+feature fence left 480 2087 3.2
+feature hoarding right 0 520 mixed 0 0.95 voltara_v voltara_v kestrel_t
+feature hoarding right 520 1000 mixed 0 0.95 veloce_k apex_b
+feature hoarding right 1000 1580 mixed 0 0.95 solaria_w orbis_o fontana_g
+feature hoarding right 1580 2087 mixed 0 0.95 rr2_r meridio_w
+feature hoarding left 500 2087 mixed 0 0.95 nordwind_g veloce_y aurelia_n
+
+# --- front straight: the main stands, flag stand, pylon
+feature gantry both 0 0 rr2_r
+feature flagstand right 12 12
+feature grandstand right 1940 5 30 6 1 0.95 0.55 voltara_v
+feature grandstand right 5 180 34 6 1 0.96 0.55 veloce_y
+feature grandstand right 180 365 34 6 1 0.95 0.3 kestrel_t
+feature grandstand right 365 565 30 6 1 0.94 0.55 apex_b
+# --- turns 1-2
+feature grandstand right 565 700 26 6 0 0.93 0.5 veloce_y
+feature grandstand right 702 850 26 6 0 0.92 0.35 orbis_o
+feature grandstand right 852 985 22 6 0 0.9 0.5 solaria_w
+# --- back straight
+feature grandstand right 1080 1230 12 8 0 0.85 0.4 fontana_g
+feature grandstand right 1360 1510 12 8 0 0.82 0.4 meridio_w
+feature crowd right 1235 1355 7 18 0.4 0.45
+feature screen right 1300 1300 22 0
+feature parking right 1000 1600 34 6 0.9
+feature trucks right 1520 1600 18 18
+# --- turns 3-4
+feature grandstand right 1615 1745 22 6 0 0.9 0.5 rr2_r
+feature grandstand right 1747 1845 26 6 0 0.92 0.35 meridio_w
+feature grandstand right 1847 1935 26 6 0 0.93 0.55 veloce_y
+feature screen right 2010 2010 40 0
+
+# --- light towers behind the stands and along the infield
+feature floodlight right 20 560 38 40 135
+feature floodlight right 620 980 32 38 130
+feature floodlight right 1650 2040 32 38 130
+feature floodlight right 1040 1580 24 34 180
+feature floodlight left 460 1940 16 30 240
+feature flags right 1960 560 42 9
+feature parking right 40 520 46 6 0.9
+
+# --- the infield: pit road and garages (automatic), paddock, motorhomes, scoring pylon, car parks, tents
+feature paddock left 70 370
+feature timingtower left 470 470 6 30
+feature screen left 1980 1980 16 0
+feature serviceroad left 500 2000 8 6
+feature trucks left 560 720 24 28
+feature trucks left 730 810 30 31
+feature parking left 850 1000 22 5 0.85
+feature trucks left 1080 1260 22 17
+feature tents left 1270 1325 20 10
+feature parking left 1410 1600 20 7 0.85
+feature trucks left 1610 1720 26 29
+feature tents left 1900 1990 22 9
+feature crowd left 1100 1250 6 14 0.35 0.4
+
+# --- all round
+feature marshal both 500 2000 260
+feature paint left 560 2000 1.3 3.6 blue
+feature paint right 0 2087 5.6 6.6 yellow
+feature tvtower left 800 1900 6 7 500
+
+# ================ round 3: the infield, and the landmarks
+style kerbs black yellow
+style grass 0.0 0.5 0.45
+
+# --- the landmarks: lamps on tall curved masts leaning over the banking, the tower in the middle of the infield
+feature banklights right 600 1050 1.6 27 45
+feature banklights right 1590 2040 1.6 27 45
+feature spire left 1310 1310 62 62 0.50 0.04 0.02
+# --- the tunnel under the back straight, its cutting stepped down and up
+feature bank left 1318 1326 -2
+feature bank left 1326 1334 -4
+feature bank left 1334 1376 -6
+feature bank left 1376 1384 -4
+feature bank left 1384 1392 -2
+feature tunnel left 1355 1355 17
+feature lane left 1370 1394 58 74 5 0 2
+feature lane left 500 2010 46 46 4.4 0 2
+feature lane left 1040 1050 14 100 4 1 3
+feature lane left 1700 1712 14 100 4 1 3
+feature pond left 860 860 58 44 20
+feature pond left 1900 1900 62 40 19
+feature camping left 1030 1240 52 36 0.5
+feature camping left 1420 1640 54 30 0.45
+feature parking left 1110 1250 32 2 0.8
+feature depot left 520 560 14
+feature depot left 830 850 14
+feature depot left 1010 1060 14
+feature depot left 1740 1880 16 90
+feature depot left 1990 2030 14
+feature scatter left 500 2020 16 60 27
+feature patches left 500 2020 8 90 30 8 0
+feature patches left 500 2020 30 100 48 13 4
+feature patches right 1000 1620 24 60 40 9 0

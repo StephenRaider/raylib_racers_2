@@ -1,0 +1,117 @@
+# Trackside of "Dunes of Zandhoek" (tracks/zandvoort.trk): a circuit folded into the sand dunes by the sea. Marram grass,
+# crowds in orange on the dunes, low scaffold stands, the beach town's roofs behind the main straight.
+# Viewer only; see docs/visual_overhaul/VENUES.md. The pits are on the right, 3960..244.
+
+feature clearing both 0 4260
+feature forest right 2900 3100 0.35 60 0.9
+
+# --- the main straight and the town behind it
+feature gantry both 0 0 rr2_r
+feature grandstand left 4120 40 16 6 2 0.95 0.8 veloce_y
+feature grandstand left 55 200 14 6 2 0.95 0.75 rr2_r
+feature grandstand left 3990 4105 10 7 2 0.93 0.7 nordwind_w
+feature houses left 3950 210 48 2 3 13
+feature church left 120 120 110
+feature skyline left 3900 300 340 34 0
+feature timingtower left 210 210 4 20
+feature flags left 3940 240 16 3.5
+feature hoarding left 3950 260 mixed 0 0.95 veloce_y rr2_r
+feature fence left 3950 250 4
+
+# --- the banked hairpin after the straight
+feature grandstand left 265 420 12 8 2 0.95 0.8 apex_w
+feature dunes left 430 590 10 5 0.9
+feature dunes right 290 560 12 4 0.4
+feature screen left 250 250 12 10
+feature tyrewall left 300 410 3 1.05 1
+feature paint left 270 420 1.3 7 sand
+
+# --- through the first dunes
+feature dunes left 590 720 8 5 0.9
+feature dunes right 600 690 12 5 0.5
+feature dunes right 710 900 8 6 0.8
+feature dunes left 730 1100 10 6 0.55
+feature dunes right 900 1100 16 6 0.3
+feature grandstand right 1140 1250 10 8 2 0.93 0.75 nordwind_g
+feature dunes left 1130 1300 10 6 0.5
+feature dunes right 1260 1310 9 5 0.8
+feature grandstand left 1320 1405 9 9 2 0.92 0.7 voltara_v
+feature dunes right 1330 1600 10 7 0.7
+feature dunes left 1415 1590 9 6 0.85
+feature camping left 1450 1580 44 30 0.6
+
+# --- the far banking
+feature grandstand left 1620 1780 14 8 2 0.95 0.8 veloce_y
+feature dunes right 1610 1830 9 5 0.6
+feature dunes left 1790 1900 9 6 0.9
+feature dunes right 1850 2060 14 7 0.5
+feature dunes left 1920 2070 10 5 0.7
+feature dunes left 2090 2360 9 6 0.95
+feature dunes right 2080 2340 10 4 0.3
+feature paint left 2090 2340 1.3 6 sand
+feature flags left 2090 2340 7 9
+
+# --- the middle section, between the folds
+feature dunes right 2400 2620 8 5 0.8
+feature dunes left 2380 2600 10 4 0.4
+feature dunes left 2620 2900 8 5 0.6
+feature dunes right 2640 2900 9 6 0.7
+feature grandstand left 2900 3040 9 7 2 0.93 0.75 meridio_w
+feature dunes right 2900 3070 9 5 0.6
+feature dunes left 3060 3240 8 5 0.8
+feature dunes right 3090 3280 10 6 0.55
+feature dunes left 3270 3430 8 6 0.9
+feature dunes right 3290 3500 14 6 0.4
+
+# --- the last great banked corner
+feature grandstand left 3460 3580 12 9 2 0.95 0.8 apex_b
+feature dunes left 3590 3680 9 6 0.9
+feature grandstand left 3690 3860 14 8 2 0.95 0.75 veloce_y
+feature dunes right 3430 3700 10 5 0.45
+feature screen right 3760 3760 20 0
+feature tyrewall left 3660 3830 2 1.05 1
+feature paint left 3450 3880 1.3 5 sand
+
+# --- sand drifting at the edges, fences low, boards
+feature fence left 260 290 3.2
+feature fence left 1140 1250 3.2
+feature fence left 1320 1405 3.2
+feature fence left 1620 1780 3.2
+feature fence left 2900 3040 3.2
+feature fence left 3460 3580 3.2
+feature fence left 3690 3860 3.2
+feature hoarding both 260 1000 mixed 0 0.95 nordwind_w kestrel_t orbis_o
+feature hoarding both 1100 1450 mixed 0 0.95 veloce_y nordwind_g
+feature hoarding both 1600 2100 mixed 0 0.95 rr2_r apex_w voltara_v
+feature hoarding both 2400 2650 mixed 0 0.95 solaria_w
+feature hoarding both 2900 3300 mixed 0 0.95 meridio_w veloce_k
+feature hoarding both 3440 3900 mixed 0 0.95 veloce_y veloce_y apex_b
+feature paint right 700 840 1.3 4 sand
+feature paint right 1120 1260 1.3 5 sand
+feature paint left 1600 1810 1.3 5 sand
+feature paint right 2420 2600 1.3 4 sand
+feature paint left 3080 3140 1.3 4 sand
+
+# --- all round
+feature tents left 2660 2760 40 9
+feature poles both 260 3900 70 3 8 1
+feature marshal both 280 3880 190
+feature tvtower left 700 3500 5 5 620
+feature brakeboards left 0 4259
+
+# ================ round 3
+style kerbs orange white
+# --- the landmark: the lighthouse on the dunes behind the last bends
+feature lighthouse left 3560 3560 44 32
+feature lighthouse right 1840 1840 46 26
+feature depot right 560 595 9
+feature depot left 1110 1130 9
+feature depot right 1112 1140 9
+feature depot right 1830 1850 9
+feature depot right 2350 2395 9
+feature depot left 2600 2622 9
+feature depot left 3245 3270 8
+feature depot right 3505 3530 9
+feature depot right 3780 3880 10 60
+feature lane right 3700 3940 14 12 3.4 1 2
+feature patches both 420 3950 6 40 36 8 3

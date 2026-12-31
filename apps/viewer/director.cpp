@@ -6,18 +6,34 @@
 
 namespace {
 
-enum { LEADER, BATTLE, PIT, OVERTAKE, INCIDENT };
+enum { LEADER, PACK, BATTLE, PIT, OVERTAKE, FINISH, INCIDENT };
 
-constexpr float kMinHold = 5.0f;   // s on a story before cutting away (an incident can cut in)
-constexpr float kMaxHold = 14.0f;  // s before looking for something else
-constexpr float kShotLen = 6.0f;   // s per shot of a long story
+// A programme has patience: a few long shots a minute, on what the cars do together.
+constexpr float kMinHold = 12.0f;  // s on a story before cutting away (an incident can cut in)
+constexpr float kMaxHold = 32.0f;  // s before looking for something else
+constexpr float kMinShot = 7.0f;   // s: never cut sooner than this
+constexpr float kNewsShot = 4.0f;  // s: but for an incident elsewhere
+constexpr float kOver = 4.0f;      // s a story is still watched when there is nothing more to it
+constexpr float kTvLen = 40.0f;    // s on the trackside cameras before the next cut may change angle
+constexpr float kAuxLen = 10.0f;   // s onboard before going back to them
+constexpr float kTogether = 80.0f; // m: cars this near each other are in one picture
+
+#ifdef RR2_RENDERER
+constexpr CamMode kOnboard = CAM_TCAM;
+#else
+constexpr CamMode kOnboard = CAM_CHASE;
+#endif
 
 }  // namespace
 
 void Director::reset() {
     focus_ = -1;
-    held_ = shotHeld_ = scan_ = 0;
+    held_ = shotHeld_ = scan_ = over_ = 0;
     current_ = Story{};
+    shot_ = CAM_TV;
+    tvRun_ = 0;
+    ledAt_ = 0;
+    aired_.clear();
     collisions_.clear();
     lastTime_ = -1;
 }
@@ -61,7 +77,7 @@ std::vector<Director::Story> Director::stories(const rr::Race& race) {
         collisions_[i] = c.collisions;
         dnf_[i] = c.dnf;
         if (!what.empty() && incidentUntil_[i] < now) {
-            incidentUntil_[i] = (float)now + 6.0f;
+            incidentUntil_[i] = (float)now + 9.0f;
             incident_[i] = what;
         }
         if (incidentUntil_[i] >= now) out.push_back({INCIDENT, (int)i, -1, 100.0f - 0.5f * pos((int)i), incident_[i]});
@@ -94,43 +110,78 @@ std::vector<Director::Story> Director::stories(const rr::Race& race) {
             out.push_back({BATTLE, me, ahead, 40.0f - 0.8f * (float)p + 10.0f * (1.0f - gapNow), buf});
         }
     }
+    // a run of cars nose to tail is worth more than any one of them: watched from its middle
+    for (size_t p = 0; p < order.size();) {
+        size_t q = p;
+        auto racing = [&](size_t k) { const rr::Car& c = cars[order[k]]; return !c.finished && !c.dnf && c.pitState == RR_PIT_NONE && c.gap >= 0; };
+        if (racing(p))
+            while (q + 1 < order.size() && racing(q + 1) && cars[order[q + 1]].gap - cars[order[q]].gap < 1.3f) ++q;
+        if (const int size = (int)(q - p) + 1; size >= 3) {
+            const int mid = order[p + (q - p) / 2];
+            std::snprintf(buf, sizeof buf, "%d CARS TOGETHER FROM P%d", size, (int)p + 1);
+            out.push_back({PACK, mid, -1, 40.0f + 3.5f * (float)std::min(size, 6) - 0.8f * (float)p, buf});
+        }
+        p = q + 1;
+    }
     if (!order.empty()) {
         const rr::Car& l = cars[order[0]];
         std::snprintf(buf, sizeof buf, race.isOver() ? "WINNER: %s" : "LEADER: %s", l.name.c_str());
-        out.push_back({LEADER, order[0], -1, 10.0f, buf});
+        // (the viewers want to be told now and then who is winning)
+        out.push_back({LEADER, order[0], -1, 10.0f + std::min(36.0f, 0.25f * std::max(0.0f, (float)now - ledAt_)), buf});
+        // the end of the last lap belongs to whoever is about to win it
+        if (!race.isOver() && !l.finished && !l.dnf && l.lapsDone + 1 == race.laps() && l.trackS > 0.80f * race.track().length()) {
+            std::snprintf(buf, sizeof buf, "FINAL LAP: %s", l.name.c_str());
+            out.push_back({FINISH, order[0], -1, 95.0f, buf});
+        }
     }
     return out;
 }
 
+// Whether a story plays in the picture that is on already.
+bool Director::inPicture(const rr::Race& race, const Story& s) const {
+    if (focus_ < 0 || s.car < 0) return false;
+    const rr::Vec2 d = race.cars()[s.car].state.pos - race.cars()[focus_].state.pos;
+    return !race.cars()[focus_].dnf && std::hypot(d.x, d.y) < kTogether;
+}
+
+// Another story without another shot: the camera eases over to its car.
+void Director::turnTo(const Story& s) {
+    if (s.kind != current_.kind || s.car != current_.car) held_ = std::min(held_, kMinHold);
+    current_ = s;
+    focus_ = s.car;
+    caption_ = s.caption;
+    over_ = 0;
+}
+
 void Director::cut(const Story& s) {
+    over_ = 0;
     const bool sameStory = s.kind == current_.kind && s.car == current_.car;
     if (!sameStory) held_ = 0;
     current_ = s;
     focus_ = s.car;
     caption_ = s.caption;
     shotHeld_ = 0;
-    ++shots_;
-    // the angle that suits the story, varied from shot to shot
-    static const CamMode battle[] = {CAM_CINEMATIC, CAM_TV, CAM_CHASE, CAM_HELI};
-    static const CamMode calm[] = {CAM_CINEMATIC, CAM_HELI, CAM_TV, CAM_CINEMATIC, CAM_CHASE};
-    switch (s.kind) {
-        case INCIDENT: shot_ = shots_ % 2 ? CAM_TV : CAM_CINEMATIC; break;
-        case OVERTAKE: shot_ = shots_ % 2 ? CAM_CHASE : CAM_CINEMATIC; break;
-        case PIT: shot_ = shots_ % 2 ? CAM_HELI : CAM_CINEMATIC; break;
-        case BATTLE: shot_ = battle[shots_ % 4]; break;
-        default: shot_ = calm[shots_ % 5]; break;
+    // The trackside cameras carry the programme. After a while on them (on one story or several) the next cut
+    // goes onboard, and the one after comes back. Never to the helicopter: from above the cars are specks on a map. An incident is shown from trackside.
+    if (shot_ != CAM_TV || tvRun_ < kTvLen || (s.kind == INCIDENT && !sameStory) || s.kind == FINISH) {
+        if (shot_ != CAM_TV) tvRun_ = 0;
+        shot_ = CAM_TV;
+        return;
     }
+    shot_ = kOnboard;
+    tvRun_ = 0;
 }
 
 void Director::update(const rr::Race& race, float dt) {
     if (race.cars().empty()) return;
     held_ += dt;
     shotHeld_ += dt;
+    if (shot_ == CAM_TV) tvRun_ += dt;
     scan_ -= dt;
     if (focus_ >= (int)race.cars().size()) focus_ = -1;
     if (scan_ > 0 && focus_ >= 0) return;
     scan_ = 0.25f;
-    std::vector<Story> all = stories(race);
+    std::vector<Story> all = stories(race);  // (always looked at: the news is kept even when we cannot cut)
     const Story* best = nullptr;
     const Story* same = nullptr;
     for (const Story& s : all) {
@@ -142,25 +193,41 @@ void Director::update(const rr::Race& race, float dt) {
         cut(*best);
         return;
     }
-    // The story we are on is over (the cars split up, the stop is done): move on after a short hold.
+    const float now = (float)race.time();
+    if (aired_.size() != race.cars().size()) aired_.assign(race.cars().size(), -100.0f);
+    aired_[focus_] = now;
+    if (focus_ == race.order()[0]) ledAt_ = now;
+    auto stay = [&]() { if (same) current_ = *same, caption_ = same->caption; };
+    // A big story in the picture we have needs no cut, only a turn of the head; not from inside a car, though.
+    const bool outside = shot_ == CAM_TV;
+    if (outside && best->car != focus_ && inPicture(race, *best) && shotHeld_ > 3.0f && (!same || best->score > same->score + 20.0f)) {
+        turnTo(*best);
+        return;
+    }
+    const float onAir = shot_ == CAM_TV ? std::min(shotHeld_, angle_) : shotHeld_;
+    const bool news = best->kind == INCIDENT && current_.kind != INCIDENT && !inPicture(race, *best);
+    if (onAir < (news ? kNewsShot : kMinShot)) return stay();
+    if (news) return cut(*best);
+    if (best->kind == FINISH && current_.kind != FINISH) return outside && inPicture(race, *best) ? turnTo(*best) : cut(*best);
+    // The story we are on is over (the cars split up, the stop is done): watch a little longer, then move on.
     if (!same) {
-        if (held_ > 2.0f || best->kind == INCIDENT) cut(*best);
+        over_ += 0.25f;
+        if (over_ < kOver) return;
+        if (outside && inPicture(race, *best)) turnTo(*best);
+        else cut(*best);
         return;
     }
-    // Something much bigger: cut in now. Otherwise hold, then look for the next story.
-    if (best->score > same->score + 30.0f || (held_ > kMinHold && best->score > same->score + 10.0f)) {
-        cut(*best);
-        return;
-    }
+    over_ = 0;
+    if (held_ > kMinHold && best->score > same->score + 15.0f) return cut(*best);
     if (held_ > kMaxHold) {
-        // the best story that is not this one
+        // the best story that is not this one, nor of the same cars; those not seen for a while come first
         const Story* next = nullptr;
+        auto worth = [&](const Story& s) { return s.score - 15.0f * std::clamp(1.0f - (now - aired_[s.car]) / 60.0f, 0.0f, 1.0f); };
         for (const Story& s : all)
-            if (!(s.car == current_.car && s.kind == current_.kind) && (!next || s.score > next->score)) next = &s;
-        cut(next ? *next : *same);
-        return;
+            if (!(s.car == current_.car && s.kind == current_.kind) && !inPicture(race, s) && (!next || worth(s) > worth(*next))) next = &s;
+        return cut(next ? *next : *same);
     }
-    current_ = *same;
-    caption_ = same->caption;
-    if (shotHeld_ > kShotLen) cut(*same);  // a new angle on the same story
+    stay();
+    // a new angle on the same story
+    if (shot_ == CAM_TV ? tvRun_ > kTvLen + 4.0f : shotHeld_ > kAuxLen) cut(*same);
 }

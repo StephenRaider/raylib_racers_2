@@ -8,12 +8,13 @@
 #include "car_model.hpp"
 #include "effects.hpp"
 #include "raylib.h"
+#include "dynamic_cam.hpp"
 #include "race.hpp"
 
-// Follow, cinematic, trackside TV, helicopter, top-down, free orbit, whole-track overview.
+// Follow, cinematic, trackside TV, helicopter, top-down, free orbit, dynamic follow (dynamic_cam.hpp).
 // CAM_DIRECTOR is the viewer's TV director picking cars and shots; the renderer only sees the shot it picked.
 // (the director is the last mode, so the C key reaches it after all the others)
-enum CamMode { CAM_CHASE = 0, CAM_CINEMATIC, CAM_TV, CAM_HELI, CAM_TOP, CAM_ORBIT, CAM_OVERVIEW, CAM_TCAM, CAM_NOSE, CAM_DIRECTOR, CAM_COUNT };
+enum CamMode { CAM_CHASE = 0, CAM_CINEMATIC, CAM_TV, CAM_HELI, CAM_TOP, CAM_ORBIT, CAM_DYNAMIC, CAM_TCAM, CAM_NOSE, CAM_DIRECTOR, CAM_COUNT };
 // (CAM_TCAM, the roll-hoop camera looking down the car, and CAM_NOSE are drawn by the RR2 renderer;
 // T and B select them.)
 const char* camName(CamMode mode);
@@ -21,6 +22,7 @@ const char* camName(CamMode mode);
 struct ViewOptions {
     bool showPaths = true;    // robots' debug_path polylines
     bool showSensors = false; // focused car's range finders
+    bool tvLook = false;      // as if watched on television (viewer 2)
     int quality = 2;          // 0 low (plain), 1 medium (no particles), 2 high
 };
 
@@ -118,6 +120,7 @@ private:
     bool chaseInit_ = false;
     int lastFocus_ = -1;
     CamMode lastMode_ = CAM_COUNT;
+    DynamicCam dynamic_;
     Vector3 smoothDir_{1, 0, 0};
     // cinematic: the camera eases between keyframed spots around the car, each held for a few seconds
     struct CineKey { float azimuth, height, dist, fov, hold; };
