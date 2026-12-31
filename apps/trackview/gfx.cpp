@@ -1962,6 +1962,10 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
         SetTextureFilter(puffTex_, TEXTURE_FILTER_BILINEAR);
         UnloadImage(img);
     }
+    // (made now: compiled at the first puff of smoke, they stop the picture in the middle of a race)
+    soft_ = LoadShaderFromMemory(kSoftVS, std::string(kSoftFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
+    rain_ = LoadShaderFromMemory(kSoftVS, std::string(kRainFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
+    softMix_ = LoadShaderFromMemory(nullptr, kSoftMixFS);
     w_ = width;
     h_ = height;
     createTargets();
@@ -2735,7 +2739,6 @@ void Renderer::present(int x, int y, int width, int height) {
     if (softLive_) {
         // the spray goes on after the blurs: they go by the depth buffer, which does not know it, and would smear it with
         // whatever stands far behind it
-        if (!softMix_.id) softMix_ = LoadShaderFromMemory(nullptr, kSoftMixFS);
         softLive_ = false;
         Target& dst = nextTarget();
         runPass(dst, softMix_, cur, {{"softTex", softT_.tex}});
@@ -2823,7 +2826,6 @@ void Renderer::present(int x, int y, int width, int height) {
 // to far, each about as wide as the view at its distance, so that a long lens and a wide one see as much rain.
 void Renderer::drawRain(float amount, Vector3 light, Vector3 velocity, float seconds, Vector3 eyeVelocity) {
     if (amount <= 0) return;
-    if (!rain_.id) rain_ = LoadShaderFromMemory(kSoftVS, std::string(kRainFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
     if (rain_.id == rlGetShaderIdDefault()) return;
     const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam_.target, cam_.position));
     const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, cam_.up)), up = Vector3CrossProduct(right, fwd);
@@ -2971,9 +2973,6 @@ void Renderer::endSoft(const Matrix& proj, const Matrix& view) {
 
 void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos, Vector3 sunLight, Vector3 drift) {
     if (list.empty()) return;
-    if (!soft_.id) {
-        soft_ = LoadShaderFromMemory(kSoftVS, std::string(kSoftFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
-    }
     if (soft_.id == rlGetShaderIdDefault()) return;
     const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam_.target, cam_.position));
     const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, cam_.up));

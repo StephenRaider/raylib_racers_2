@@ -55,7 +55,7 @@ under a car one read as a broken shadow).
 - **Spray**: streaky jets from every tyre, a plume that rises behind the car, and mist left hanging; at most 4200 balls of water.
   `kSoftFS` follows the view ray through each ball in three steps of a noise that hangs in the world, so neighbours join into
   one cloud with billows; `lightSpray()` works out how much sky and sun reaches each. At one sample a pixel after the MSAA
-  resolve, at most 12 screens of overdraw, thinner near the lens, sparser beyond 350 m, none beyond 1.1 km. Tyre smoke is drawn the same way.
+  resolve, at most 8 screens of overdraw, thinner near the lens, sparser beyond 350 m, none beyond 1.1 km. Tyre smoke is drawn the same way.
 - **Falling rain** (`drawRain`): up to 2700 drops at real places in three depths before the camera, hidden by what stands in front,
   leaning with the camera's own speed. Not an overlay on the picture.
 - **Floodlights**: the light map with a pool under each mast (`poolLight`), a fan of car shadows, a sheen of the lamps on dry road, one directional term with the cars' shadows, one fill term. A venue's own lamp posts
@@ -67,7 +67,7 @@ under a car one read as a broken shadow).
 
 Software GL, 640 x 360, Monza TV camera, GPU ms of the scene pass: look 4 278 and 396 (two runs), rain 408, heavy
 rain 339, night 339 (and 1019 once, with another render running); spray and halos 4 to 5.
-Single runs on a busy machine: relative only, **not measured on a real GPU**. 16 texture units in the weather programs, no
+Software runs on a busy machine: relative only, **not measured on a real GPU**. 16 texture units in the weather programs, no
 full-screen pass.
 
 - Walls, trees and boards are not mirrored in the road. Clear, overcast, dusk and night need the skies named in the files; without

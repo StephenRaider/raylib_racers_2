@@ -1133,7 +1133,7 @@ void Renderer::Impl::prepareWeather(const rr::Race& race, const Camera3D& cam) {
 // side than the one the sun is on: that, more than anything, makes it look thick.
 void Renderer::Impl::lightSpray() {
     constexpr unsigned kCells = 1u << 14;
-    constexpr float kCell = 2.5f;
+    static constexpr float kCell = 2.5f;  // (static: MSVC wants it captured otherwise)
     murk.assign(kCells, 0.0f), murkKey.assign(kCells, 0u);
     auto cell = [&](int x, int y, int z, bool make) -> float* {
         const unsigned key = ((unsigned)(x & 0xfff) << 18 | (unsigned)(z & 0xfff) << 6 | (unsigned)(y & 0x3f)) + 1u;
@@ -1199,7 +1199,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.25f), Vector3Scale(q.floodFill, 0.22f));
         const float grey = (light.x + light.y + light.z) / 3;  // water is white: only a hint of the sky's colour
         const float blown = (float)std::fmod(race.time(), 600.0);
-        gr.drawSoft(list, Vector3Lerp({grey * 0.98f, grey, grey * 1.03f}, light, 0.2f), 12.0f, false, Vector3Scale(sun, 0.20f), {1.6f * blown, 0.5f * blown, 0.7f * blown});
+        gr.drawSoft(list, Vector3Lerp({grey * 0.98f, grey, grey * 1.03f}, light, 0.2f), 8.0f, false, Vector3Scale(sun, 0.20f), {1.6f * blown, 0.5f * blown, 0.7f * blown});
         list.clear();
     }
     if (q.wetness > 0) {
