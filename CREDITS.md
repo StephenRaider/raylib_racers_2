@@ -92,3 +92,8 @@ Tree Pack, CC BY 4.0, see [assets/scenery/CREDITS.md](assets/scenery/CREDITS.md)
 ## assets/fonts
 
 DejaVu fonts, see [assets/fonts/DEJAVU_LICENSE.txt](assets/fonts/DEJAVU_LICENSE.txt).
+
+## Shaders
+
+The phone version of the GGX highlight in `apps/trackview/gfx.cpp` (`D_GGX`) follows the half-precision form in
+[Filament](https://github.com/google/filament)'s `surface_brdf.fs`, Copyright The Android Open Source Project, Apache License 2.0.
