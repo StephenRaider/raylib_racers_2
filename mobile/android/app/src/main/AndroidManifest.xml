@@ -11,7 +11,7 @@
             android:name=".GameActivity"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|uiMode|smallestScreenSize|density"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|touchscreen|screenSize|screenLayout|uiMode|smallestScreenSize|density|fontScale|fontWeightAdjustment|layoutDirection|locale|colorMode|mcc|mnc"
             android:launchMode="singleTask">
             <meta-data android:name="android.app.lib_name" android:value="main" />
             <intent-filter>

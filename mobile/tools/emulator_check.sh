@@ -6,6 +6,7 @@ pkg=com.raylibracers.go
 adb install -r "$1" || exit 1
 adb root > /dev/null; adb wait-for-device
 adb shell settings put secure immersive_mode_confirmations confirmed   # (its bubble holds the focus)
+sleep 20   # (a fresh emulator still changes its settings, which starts apps anew)
 adb logcat -c
 echo "OpenGL ES: $(adb shell getprop ro.opengles.version)"; adb shell dumpsys SurfaceFlinger | grep -m1 GLES
 adb shell am start -n $pkg/.GameActivity; sleep 4

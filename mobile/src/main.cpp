@@ -248,6 +248,7 @@ int main(int argc, char** argv) {
     double benchCpu = 0, benchAt = GetTime(), frameAt = benchAt;
     int frame = 0;
     float t = 0;
+    [[maybe_unused]] float unfocused = 0;
     while (!WindowShouldClose()) {
         const float dt = args.bench ? std::min(GetFrameTime(), 0.05f) : test ? 1.0f / 60.0f : GetFrameTime();
         frameAt = GetTime();
@@ -263,8 +264,14 @@ int main(int argc, char** argv) {
             if (!test && drive->phase() == Drive::RUN) view->adapt(GetFrameTime());
 #if defined(RR_ANDROID)
             // (the notification shade, a call: another window has the player's attention)
-            if (IsWindowState(FLAG_WINDOW_UNFOCUSED) && drive->phase() == Drive::RUN && drive->speedKmh() > 5 && t > 10) state = IN_PAUSE, menu.open(Menu::PAUSED);
+            // Only when it lasts: a notification or a volume bar takes the focus for a moment.
+            unfocused = IsWindowState(FLAG_WINDOW_UNFOCUSED) ? unfocused + dt : 0;
+            if (unfocused > 0.8f && drive->phase() == Drive::RUN && drive->speedKmh() > 5 && t > 10) {
+                TraceLog(LOG_INFO, "RRGO: paused, another window has the focus");
+                state = IN_PAUSE, unfocused = 0, menu.open(Menu::PAUSED);
+            }
 #endif
+            if (out == Drive::PAUSE) TraceLog(LOG_INFO, "RRGO: paused by the button");
             if (out == Drive::PAUSE || (args.pause && frame == args.frames / 2)) {
                 state = IN_PAUSE;
                 menu.open(Menu::PAUSED);
