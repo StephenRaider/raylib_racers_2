@@ -3613,11 +3613,16 @@ void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float scre
     rlSetBlendMode(RL_BLEND_CUSTOM_SEPARATE);
     const int depthLoc = uloc(soft_, "depthTex");
     const Texture2D depth{depth_, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
+#if defined(RR_ES3)
+    constexpr int kBatch = 600;  // (raylib's batch takes 2048 quads there, and each is three)
+#else
+    constexpr int kBatch = 1000;
+#endif
     for (size_t k = 0; k < items.size();) {
         SetShaderValueTexture(soft_, depthLoc, depth);  // (a flushed batch forgets it)
         rlSetTexture(rlGetTextureIdDefault());
         rlBegin(RL_QUADS);
-        for (int n = 0; n < 1000 && k < items.size(); ++n, ++k) {
+        for (int n = 0; n < kBatch && k < items.size(); ++n, ++k) {
             const Soft& p = list[items[k].i];
             Vector3 ax, ay;
             const float hs = p.size * 0.5f;
@@ -3640,6 +3645,17 @@ void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float scre
                                   Vector3Add(Vector3Add(p.p, ax), ay), Vector3Subtract(Vector3Add(p.p, ax), ay)};
             const float uv[4][2] = {{-1, -1}, {-1, 1}, {1, 1}, {1, -1}};
             rlNormal3f(hs, 1.0f, turn);  // (it arrives as a unit vector: the shader divides by the middle one)
+#if defined(RR_ES3)
+            // (nothing is drawn beyond the circle in the square: without its four corners a sixth fewer fragments start)
+            constexpr float k = 0.4143f;
+            static constexpr float oct[12][2] = {{-1, -k}, {-1, k}, {-k, 1}, {-k, -1}, {-k, -1}, {-k, 1}, {k, 1}, {k, -1}, {k, -1}, {k, 1}, {1, k}, {1, -k}};
+            for (const auto& o : oct) {
+                rlTexCoord2f(o[0], o[1]);
+                const Vector3 q = Vector3Add(p.p, Vector3Add(Vector3Scale(ax, o[0]), Vector3Scale(ay, o[1])));
+                rlVertex3f(q.x, q.y, q.z);
+            }
+            continue;
+#endif
             for (int v = 0; v < 4; ++v) {
                 rlTexCoord2f(uv[v][0], uv[v][1]);
                 rlVertex3f(c[v].x, c[v].y, c[v].z);
