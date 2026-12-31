@@ -49,7 +49,7 @@ if(ANDROID)
 endif()
 
 set(RR_MOBILE_SRC
-  src/main.cpp src/view.cpp src/platform.cpp src/assist.cpp src/benchmark.cpp src/drive.cpp src/hud.cpp src/loading.cpp src/menu.cpp src/settings.cpp src/shapes.cpp src/ui.cpp)
+  src/main.cpp src/view.cpp src/platform.cpp src/assist.cpp src/benchmark.cpp src/drive.cpp src/endurance.cpp src/hud.cpp src/loading.cpp src/menu.cpp src/pacer.cpp src/settings.cpp src/shapes.cpp src/ui.cpp)
 # RR2's renderer and sound, as the desktop has them (RR_ES3: their few differences on phones)
 set(A ${RR_ROOT}/apps)
 list(APPEND RR_MOBILE_SRC
@@ -71,6 +71,7 @@ else()
   target_link_libraries(rr_mobile PRIVATE rr_core raylib)
   target_compile_definitions(rr_mobile PRIVATE RR_ROOT_DIR="${RR_ROOT}")
   set_target_properties(rr_mobile PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_executable(governor_test EXCLUDE_FROM_ALL tests/governor_test.cpp)
 endif()
 target_include_directories(rr_mobile PRIVATE src ${A}/trackview ${A}/viewer2 ${A}/viewer)
 target_compile_definitions(rr_mobile PRIVATE RR_ES3=1)

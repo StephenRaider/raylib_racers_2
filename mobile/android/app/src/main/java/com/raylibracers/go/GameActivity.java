@@ -7,6 +7,7 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.view.Display;
 import android.view.View;
 import android.view.WindowManager;
 
@@ -36,6 +37,16 @@ public class GameActivity extends NativeActivity {
         if (Build.VERSION.SDK_INT < 29) return -1;
         PowerManager p = (PowerManager) getSystemService(POWER_SERVICE);
         return p == null ? -1 : p.getCurrentThermalStatus();
+    }
+
+    /** The screen's fastest refresh at the size it has now, in Hz (called from the game). */
+    public int bestHz() {
+        Display d = getWindowManager().getDefaultDisplay();
+        Display.Mode now = d.getMode();
+        float best = now.getRefreshRate();
+        for (Display.Mode m : d.getSupportedModes())
+            if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()) best = Math.max(best, m.getRefreshRate());
+        return Math.round(best);
     }
 
     private void hideBars() {

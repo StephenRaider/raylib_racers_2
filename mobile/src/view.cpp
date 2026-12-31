@@ -8,6 +8,8 @@
 
 #include "liveries.hpp"
 #include "mini_json.hpp"
+#include "pacer.hpp"
+#include "platform.hpp"
 #include "raymath.h"
 
 namespace {
@@ -18,7 +20,6 @@ Tier kTiers[3] = {
     {0.65f, 4, 1, 2048, 2048, 1024, false, true, false, 0.85f, 1.0f, 2, true},
     {0.90f, 4, 2, 2048, 2048, 1024, true, true, true, 1.0f, 1.0f},
 };
-constexpr float kSteps[] = {1.0f, 0.88f, 0.77f, 0.67f};  // how far adapt() may shrink the picture
 }  // namespace
 
 float tyreGrip(int tyre, int weather) {
@@ -59,7 +60,7 @@ bool View::init(const rr::Track& track, const rr::CarParams& car, const std::str
     const Tier& t = kTiers[std::clamp(quality, 0, 2)];
     r.budget.msaa = t.msaa, r.budget.detail = t.detail;
     r.budget.nearMap = t.nearMap, r.budget.farMap = t.farMap, r.budget.carMap = t.carMap, r.budget.farWhole = t.farWhole;
-    r.budget.nearReach = t.nearReach, r.budget.farReach = t.farReach;
+    reach_ = t.nearReach, r.budget.farReach = t.farReach;
     r.budget.tvCameras = false;
     r.budget.compact = quality <= 1;
     r.budget.lights = quality == 0 ? 3 : quality == 1 ? 6 : 12;
@@ -86,7 +87,11 @@ void View::setQuality(int quality) {
     quality_ = std::clamp(quality, 0, 2);
     const Tier& t = kTiers[quality_];
     static const float kSizes[4] = {0, 0.80f, 0.65f, 0.50f};
-    r.budget.scale = std::min(1.0f, (size_ ? kSizes[size_] : t.scale * kSteps[step_]) * 1080.0f / std::max(1, GetScreenHeight()));
+    const Governor::Look look = governor_.look();
+    const float lines = 1080.0f / std::max(1, GetScreenHeight()), full = std::min(1.0f, (size_ ? kSizes[size_] : t.scale) * lines);
+    r.budget.scale = full * (size_ ? 1.0f : look.scale);
+    r.budget.room = full;  // (made this large once; a smaller picture uses a part of it, so that changing it costs nothing)
+    r.budget.nearReach = reach_ * look.reach;
     r.budget.ao = t.ao, r.budget.motionBlur = t.blur && blur_, r.budget.upscale = 1.6f, r.budget.hazeBlur = t.haze;
     r.budget.nearEvery = t.nearEvery;
     plain_ = r.budget;
@@ -112,24 +117,31 @@ void tuneTier(int quality, const std::string& what, float v) {
 
 void View::setPicture(int size, bool blur) {
     size_ = std::clamp(size, 0, 3), blur_ = blur;
+    governed_ = -1;
     setQuality(quality_);
 }
 
+void View::setPace(int pace) { pace_ = std::clamp(pace, 0, 2), governed_ = -1; }
+
 void View::adapt(float dt) {
-    if (size_) return;
-    if (dt <= 0 || dt > 0.25f) return;
-    avg_ += (dt - avg_) * std::min(1.0f, dt * 2.0f);
-    const bool slow = avg_ > 1 / 54.0f;
-    slow_ = slow ? slow_ + dt : 0;
-    good_ = slow ? 0 : good_ + dt;
-    constexpr int kLast = (int)(sizeof kSteps / sizeof kSteps[0]) - 1;
-    if (slow_ > 1.5f && step_ < kLast) {
-        ++step_, slow_ = 0;
-        setQuality(quality_);
-    } else if (good_ > 25.0f && step_ > floorStep_) {
-        --step_, good_ = 0, floorStep_ = step_ + 1;  // (tried once: if it is slow again it stays down)
+    const bool heavy = weather_ >= W_DAMP || tod_ != T_DAY;
+    if (governed_ != (int)heavy) {
+        governed_ = heavy;
+        governor_.start((Governor::Pace)pace_, heavy, pace::bestHz() >= 118, size_ != 0);
         setQuality(quality_);
     }
+    if ((heatIn_ -= dt) <= 0) {  // (Android asks not to be asked more often than every 10 s)
+        heatIn_ = 10.5f;
+        headroom_ = thermalHeadroom(10);
+        governor_.heat(headroom_, thermalStatus());
+    }
+    if (governor_.frame(dt)) {
+        setQuality(quality_);
+        TraceLog(LOG_INFO, "RRGO governor: picture %.0f%%, near detail %.0f%%, aiming at %d FPS, heat stage %d", 100 * scale(), 100 * r.budget.nearReach, governor_.rate(), governor_.heatStage());
+    }
+    // a screen that was asked for 40 and stays at 60 Hz (the player's setting, a power saver) cannot show it evenly
+    wait40_ = governor_.rate() == 40 && pace::screenHz() > 0 && pace::screenHz() < 100 ? wait40_ + dt : 0;
+    if (wait40_ > 3) governor_.cannot40(), wait40_ = 0;
 }
 
 void View::setCar(int i) {

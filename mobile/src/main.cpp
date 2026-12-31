@@ -11,9 +11,11 @@
 
 #include "benchmark.hpp"
 #include "drive.hpp"
+#include "endurance.hpp"
 #include "gfx.hpp"
 #include "loading.hpp"
 #include "menu.hpp"
+#include "pacer.hpp"
 #include "parallel.hpp"
 #include "platform.hpp"
 #include "settings.hpp"
@@ -21,7 +23,6 @@
 #include "view.hpp"
 #include "rlgl.h"
 #if defined(RR_ANDROID)
-#include <EGL/egl.h>
 #include <sys/system_properties.h>
 #endif
 
@@ -31,6 +32,8 @@ namespace {
 struct Args {
     float benchmark = 0;
     float compare = 0;
+    float endurance = 0;
+    int pace = -1, hint = -1, size = -1, level = -1;
     std::string shot, touch;
     std::vector<std::pair<std::string, float>> set;
     int screen = -1;          // a Menu::Screen, or 100: straight to the track
@@ -47,7 +50,8 @@ Args parse(int argc, char** argv) {
         auto is = [&](const char* k) { return !std::strcmp(argv[i], k); };
         auto next = [&]() { return i + 1 < argc ? argv[++i] : ""; };
         struct { const char* k; int* v; } ints[] = {{"--screen", &a.screen}, {"--frames", &a.frames}, {"--cam", &a.cam}, {"--weather", &a.weather},
-            {"--time", &a.tod}, {"--car", &a.car}, {"--quality", &a.quality}, {"--control", &a.control}, {"--preset", &a.preset}, {"--tyre", &a.tyre}, {"--laps", &a.laps}, {"--item", &a.item}, {"--phase-ms", &a.phaseMs}, {"--loading", &a.loading}};
+            {"--time", &a.tod}, {"--car", &a.car}, {"--quality", &a.quality}, {"--control", &a.control}, {"--preset", &a.preset}, {"--tyre", &a.tyre}, {"--laps", &a.laps}, {"--item", &a.item}, {"--phase-ms", &a.phaseMs}, {"--loading", &a.loading},
+            {"--pace", &a.pace}, {"--hint", &a.hint}, {"--picture", &a.size}, {"--level", &a.level}};
         bool done = false;
         for (auto& k : ints)
             if (is(k.k)) *k.v = std::atoi(next()), done = true;
@@ -65,6 +69,7 @@ Args parse(int argc, char** argv) {
         else if (is("--bench")) a.bench = true;
         else if (is("--compare")) a.compare = (float)std::atof(next());  // (seconds a turn)
         else if (is("--benchmark")) a.benchmark = (float)std::atof(next());  // the menu's benchmark, with so many seconds a scene
+        else if (is("--endurance")) a.endurance = (float)std::atof(next());  // minutes
         else if (is("--set")) {  // name=value of the graphics level (tuneTier)
             const std::string kv = next();
             const size_t eq = kv.find('=');
@@ -142,7 +147,8 @@ int main(int argc, char** argv) {
     InitWindow(args.w, args.h, "Raylib Racers GO");
 #endif
     const bool test = !args.shot.empty() || args.headless || args.trace || args.seconds > 0 || args.bench || args.compare > 0;
-    SetTargetFPS(test ? 0 : 60);
+    const bool oldLimiter = args.pace == 3;  // (raylib's, to compare with)
+    pace::setRate(test ? 0 : oldLimiter ? -1 : 60);
     SetExitKey(KEY_NULL);
     const auto t0 = std::chrono::steady_clock::now();
     auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
@@ -175,10 +181,11 @@ int main(int argc, char** argv) {
     if (args.control >= 0) settings.control = args.control;
     if (args.preset >= 0) applyPreset(settings, args.preset);
     if (args.tyre >= 0) settings.tyre = args.tyre;
+    if (args.pace >= 0 && args.pace <= 2) settings.pace = args.pace;
+    if (args.hint >= 0) settings.perfHint = args.hint > 0;
+    if (args.size >= 0) settings.size = std::min(args.size, 3);
+    pace::setHint(settings.perfHint && !test);
     for (const auto& [k, v] : args.set) tuneTier(settings.quality, k, v);
-#if defined(RR_ANDROID)
-    if (args.bench || args.compare > 0) eglSwapInterval(eglGetCurrentDisplay(), 0);
-#endif
 
     rr::Track track;
     if (!track.load("tracks/spa.trk", &err)) return fail("track: " + err);
@@ -202,9 +209,12 @@ int main(int argc, char** argv) {
 
     Benchmark benchmark;
     Compare compare;
-    enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK, IN_COMPARE } state = IN_MENU;
+    Endurance endurance;
+    enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK, IN_COMPARE, IN_ENDURANCE } state = IN_MENU;
     if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.start(settings, view.get(), drive.get());
-    view->setPicture(settings.size, settings.motionBlur);
+    view->setPicture(settings.size, settings.motionBlur), view->setPace(settings.pace);
+    if (args.level >= 0) view->setLevel(args.level);
+    if (args.endurance > 0) state = IN_ENDURANCE, endurance.start(view.get(), drive.get(), settings, args.endurance);
     if (args.compare > 0) state = IN_COMPARE, compare.seconds = args.compare, compare.start(view.get(), drive.get(), settings);
     if (args.screen == 100) {
         state = IN_DRIVE;
@@ -261,7 +271,11 @@ int main(int argc, char** argv) {
     float t = 0;
     [[maybe_unused]] float unfocused = 0;
     while (!WindowShouldClose()) {
-        const float dt = args.bench ? std::min(GetFrameTime(), 0.05f) : test ? 1.0f / 60.0f : GetFrameTime();
+        // The benchmark and the measuring flags run free; the menus at 60; the track at what the governor aims at.
+        const bool driving = state == IN_DRIVE || state == IN_ENDURANCE;
+        pace::setRate(test || state == IN_BENCHMARK || state == IN_COMPARE ? 0 : oldLimiter ? -1 : driving ? view->rate() : 60);
+        const float steps = pace::frameTime();
+        const float dt = args.bench ? std::min(GetFrameTime(), 0.05f) : test ? 1.0f / 60.0f : steps;
         frameAt = GetTime();
         if (!args.touch.empty()) ui->setFake(fingers(args.touch, t));
         if (args.prof) gfx::prof::frame();
@@ -295,6 +309,8 @@ int main(int argc, char** argv) {
                 view->setQuality(settings.quality);
                 state = IN_MENU, menu.open(Menu::MAIN);
             }
+        } else if (state == IN_ENDURANCE) {
+            if (!endurance.frame(*ui, dt, GetFrameTime())) state = IN_MENU, menu.open(Menu::MAIN);
         } else if (state == IN_BENCHMARK) {
             if (!benchmark.frame(*ui, args.benchmark > 0 ? dt : GetFrameTime())) {
                 state = IN_MENU, menu.open(Menu::MAIN);

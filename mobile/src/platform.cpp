@@ -8,6 +8,7 @@
 
 #if defined(RR_ANDROID)
 #include <android_native_app_glue.h>
+#include <dlfcn.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -89,10 +90,25 @@ int askJava(const char* method, int otherwise) {
 }  // namespace
 float batteryTemp() { return askJava("batteryTenths", 0) / 10.0f; }
 int thermalStatus() { return askJava("thermalStatus", -1); }
+int screenBestHz() { return askJava("bestHz", 60); }
+float thermalHeadroom(int secondsAhead) {
+    // developer.android.com/ndk/reference/group/thermal: AThermal_acquireManager since API 30, AThermal_getThermalHeadroom
+    // since 31 (NaN when it has nothing to say)
+    typedef void* (*Acquire)(void);
+    typedef float (*Headroom)(void* manager, int forecastSeconds);
+    static void* lib = dlopen("libandroid.so", RTLD_NOW);
+    static const Acquire acquire = lib ? (Acquire)dlsym(lib, "AThermal_acquireManager") : nullptr;
+    static const Headroom headroom = lib ? (Headroom)dlsym(lib, "AThermal_getThermalHeadroom") : nullptr;
+    static void* manager = acquire && headroom ? acquire() : nullptr;
+    const float h = manager ? headroom(manager, secondsAhead) : -1.0f;
+    return h >= 0 ? h : -1.0f;  // (also for NaN)
+}
 #else
 #include <unistd.h>
 float batteryTemp() { return 0; }
 int thermalStatus() { return -1; }
+float thermalHeadroom(int) { return -1; }
+int screenBestHz() { return 60; }
 const char* rrDataDir() {
     static std::string dir;  // (where the program was started, before prepareData moves away)
     if (dir.empty()) {

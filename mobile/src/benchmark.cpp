@@ -150,6 +150,8 @@ const Variant kVariants[] = {
     {"no scenery shadows", [](B& b) { b.leaveOut = 8; }},
     {"no figures, no buttons", [](B& b) { b.leaveOut = 32; }},
     {"as it is, again", [](B&) {}},
+    {"picture 3/4, in part", [](B& b) { b.scale *= 0.75f; }},  // (what the governor does; the difference to the next is what the parts cost)
+    {"picture 3/4, own size", [](B& b) { b.scale *= 0.75f, b.room = 0; }},
     {"no sky, no fences", [](B& b) { b.leaveOut = 16; }},
 };
 constexpr int kVariantCount = (int)(sizeof kVariants / sizeof kVariants[0]), kRounds = 4;

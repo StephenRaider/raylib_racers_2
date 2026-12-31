@@ -42,6 +42,19 @@ near, blur, ao, haze, reach, far, mips. `adb shell setprop debug.rrgo ""` goes b
 OPTIONS, BENCHMARK in the game takes the test driver through ten kinds of weather and light, 12 s each, with the picture at its full size, and lists frame
 rate, battery temperature and Android's thermal status (also in the log as `RRGO benchmark:` and in the app's `benchmark.txt`). `--benchmark 12` starts it at once.
 
+The benchmark, `--bench` and `--compare` run uncapped, without waiting for the screen.
+
+`--endurance 20` is the long run: the test driver laps in the clear, in rain and at night by turns for 20 minutes, with the governor and the frame rate
+as in play. Every 30 s one `RRGO endurance:` line (also in the app's `endurance.txt`): frame rate, p95 and p99 frame time, frames over 33.3 ms, picture
+size, thermal headroom (1 = hard throttling) and status, battery temperature; a summary at the end. `--pace 0/1/2/3` (up to 60, always even, 30, raylib's old limiter),
+`--hint 0/1` (Android's performance hints) and `--picture 0-3` (RESOLUTION) go with it and with normal play.
+`--level 0-14` with `--bench` or `--shot` holds one of the governor's levels.
+
+## Frame rate and picture size
+`src/governor.hpp` decides (only sums; `cmake --build build-mobile --target governor_test` tries it on made-up phones), `src/pacer.cpp` gives each frame its
+time on the screen. By default the game draws up to 60 and lets the rate be uneven between 60 and what the phone can do: the picture only gets smaller below
+52 FPS in the clear or 40 in the wet and the dark. OPTIONS, FRAME RATE - EVEN holds 60, 40 (120 Hz screens) or 30 instead.
+
 `--compare 3` is the fair way to find what a setting costs: one start, the same piece of road again and again, and every three
 seconds another setting (list in `benchmark.cpp`), four rounds, so that heat weighs on all alike. The log then has one
 `RRGO compare:` line for each, in ms a frame. With `--prof` the log also gets, every 8 s, the processor time, draws and
