@@ -3271,6 +3271,15 @@ void Renderer::present(int x, int y, int width, int height) {
             set1(bloomDownS_, "cap", P.glare > 0 ? 2.2f : 30.0f);
             runPass(bloomDown_[i], bloomDownS_, src);
         }
+#if defined(RR_ES3)
+        // (the smallest level has nothing below it: it is taken as it is)
+        for (int i = bloomLevels_ - 2; i >= 0; --i) {
+            const Target& below = i == bloomLevels_ - 2 ? bloomDown_[i + 1] : bloomUp_[i + 1];
+            set2(bloomUpS_, "texel", 1.0f / below.w, 1.0f / below.h);
+            set1(bloomUpS_, "weight", 1.0f);
+            runPass(bloomUp_[i], bloomUpS_, below.tex, {{"highTex", bloomDown_[i].tex}});
+        }
+#else
         for (int i = bloomLevels_ - 1; i >= 0; --i) {
             if (i == bloomLevels_ - 1) {  // the smallest level has nothing below it
                 set2(bloomUpS_, "texel", 1.0f / bloomDown_[i].w, 1.0f / bloomDown_[i].h);
@@ -3282,6 +3291,7 @@ void Renderer::present(int x, int y, int width, int height) {
                 runPass(bloomUp_[i], bloomUpS_, bloomUp_[i + 1].tex, {{"highTex", bloomDown_[i].tex}});
             }
         }
+#endif
         bloomTex = bloomUp_[0].tex;
         bloomAmt = P.bloom;
     }
