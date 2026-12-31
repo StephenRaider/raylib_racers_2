@@ -4,7 +4,9 @@ on:
     branches: ['claude/project-thread-hm3vje']
     paths: ['mobile/**', 'src/core/**', 'apps/trackview/**', 'apps/viewer/**', 'apps/viewer2/**', 'assets/**', 'tracks/spa.trk', 'specs/f1_2013.json', '.github/workflows/android-apk.yml']
   workflow_dispatch:
-concurrency: { group: apk-${{ github.ref }}, cancel-in-progress: true }
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   apk:
     runs-on: ubuntu-latest
