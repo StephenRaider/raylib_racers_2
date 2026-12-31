@@ -602,16 +602,19 @@ void Renderer::Impl::tvCamera(const rr::Race& race, int focus, float dt, Camera3
         if (soon < d) hfov = std::max(hfov, 0.8f * tv::lens(spot.kind, soon, std::max(side, 0.6f), -toCar.y));
     }
     hfov = std::clamp(hfov, toH(1.6f), toH(50.0f));
-    // Cars that go away are let go: zooming after them would take their speed out of the picture. Only a speck gets help.
+    // Cars that go away are mostly let go: zooming after them takes their speed out of the picture. In one shot of three
+    // the operator goes after them all the same, for the look of it.
+    const bool chase = tvCuts % 3 == 2;
     const bool leaving = Vector3DotProduct(fwd, toCar) > 0.2f;
-    if (leaving && !cut) hfov = std::max(hfov, std::min(std::exp(zoom), 3.2f * hfov));
+    if (leaving && !chase && !cut) hfov = std::max(hfov, std::min(std::exp(zoom), 3.2f * hfov));
     // the zoom: opened in time for a car that comes close, closed again without hurry, so that cars going away get small
     if (cut) zoomGoal = std::log(hfov), zoom = zoomGoal + 0.058f, zoomV = 0;
     else if (sees) {
         zoomGoal += (std::log(hfov) - zoomGoal) * (1.0f - std::exp(-dt / 0.22f));  // (the hand on the ring does not jerk)
         // from one pace to the other over a band, not at a line
         const float open = std::clamp((zoomGoal - zoom) / 0.12f, 0.0f, 1.0f);
-        tv::damp(zoom, zoomV, zoomGoal, 4.2f + (std::clamp(1.1f * d / std::max(speed, 1.0f), 0.45f, 1.6f) - 4.2f) * open, dt);
+        const float in = chase && leaving ? 2.4f : 4.2f;
+        tv::damp(zoom, zoomV, zoomGoal, in + (std::clamp(1.1f * d / std::max(speed, 1.0f), 0.45f, 1.6f) - in) * open, dt);
     } else zoom += zoomV * dt, zoomV *= std::exp(-dt / 0.3f);  // (the hand comes to rest)
     const float h = std::exp(zoom), v = 2.0f * std::atan(std::tan(h * 0.5f) / aspect);
 
