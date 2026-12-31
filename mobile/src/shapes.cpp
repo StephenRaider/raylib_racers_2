@@ -1,0 +1,161 @@
+#include "shapes.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "raymath.h"
+#include "rlgl.h"
+
+namespace soft {
+float pixel = 1;
+
+namespace {
+struct P { Vector2 v; unsigned char a; };
+void open() {
+    rlSetTexture(rlGetTextureIdDefault());
+    rlBegin(RL_QUADS);  // (as raylib's own shapes and its text, so that they share a batch)
+    rlNormal3f(0, 0, 1);
+}
+void close() {
+    rlEnd();
+    rlSetTexture(0);
+}
+void quad(Color c, P a, P b, P d, P e) {
+    // (raylib culls what faces away)
+    const float area = (b.v.x - a.v.x) * (d.v.y - a.v.y) - (b.v.y - a.v.y) * (d.v.x - a.v.x) + (d.v.x - a.v.x) * (e.v.y - a.v.y) - (d.v.y - a.v.y) * (e.v.x - a.v.x);
+    if (area > 0) std::swap(b, e);
+    for (const P& p : {a, b, d, e}) {
+        rlColor4ub(c.r, c.g, c.b, p.a);
+        rlTexCoord2f(0.5f, 0.5f);
+        rlVertex2f(p.v.x, p.v.y);
+    }
+}
+Color faint(Color c, float k) { return {c.r, c.g, c.b, (unsigned char)std::lround(c.a * std::clamp(k, 0.0f, 1.0f))}; }
+}  // namespace
+
+void poly(const Vector2* p, int n, Color c) {
+    if (n < 3 || !c.a) return;
+    float area = 0;
+    for (int i = 0; i < n; ++i) area += p[i].x * p[(i + 1) % n].y - p[(i + 1) % n].x * p[i].y;
+    const float way = area > 0 ? 1.0f : -1.0f, h = 0.5f * pixel;
+    std::vector<Vector2> in(n), out(n);
+    for (int i = 0; i < n; ++i) {
+        const Vector2 u = Vector2Normalize(Vector2Subtract(p[i], p[(i + n - 1) % n])), v = Vector2Normalize(Vector2Subtract(p[(i + 1) % n], p[i]));
+        const Vector2 a{u.y * way, -u.x * way}, b{v.y * way, -v.x * way}, m = Vector2Add(a, b);  // (the two edges' outward normals)
+        const Vector2 d = Vector2Scale(m, h / std::max(0.5f * Vector2LengthSqr(m), 0.25f));
+        out[i] = Vector2Add(p[i], d), in[i] = Vector2Subtract(p[i], d);
+    }
+    open();
+    for (int i = 1; i + 1 < n; i += 2) {
+        const int k = std::min(i + 2, n - 1);
+        quad(c, {in[0], c.a}, {in[i], c.a}, {in[i + 1], c.a}, {in[k], c.a});
+    }
+    for (int i = 0; i < n; ++i) {
+        const int k = (i + 1) % n;
+        quad(c, {in[i], c.a}, {in[k], c.a}, {out[k], 0}, {out[i], 0});
+    }
+    close();
+}
+
+Strip::Strip(Color c) : c_(c) { open(); }
+Strip::~Strip() { close(); }
+void Strip::row(const Vector2 (&p)[4], bool visible) {
+    if (have_)
+        for (int k = 0; k < 3; ++k) {
+            const auto a = [&](int j, bool seen) { return (unsigned char)(seen && (j == 1 || j == 2) ? c_.a : 0); };
+            quad(c_, {last_[k], a(k, lastSeen_)}, {last_[k + 1], a(k + 1, lastSeen_)}, {p[k + 1], a(k + 1, visible)}, {p[k], a(k, visible)});
+        }
+    std::copy(p, p + 4, last_);
+    have_ = true, lastSeen_ = visible;
+}
+
+void ring(Vector2 c, float inner, float outer, float from, float to, int segments, Color col) {
+    if (to < from) std::swap(from, to);
+    if (outer < inner) std::swap(inner, outer);
+    if (to <= from || outer <= 0) return;
+    const float thick = outer - inner, mid = 0.5f * (inner + outer), h = 0.5f * pixel;
+    if (thick < pixel) col = faint(col, thick / pixel), inner = mid - h, outer = mid + h;
+    const bool whole = to - from >= 359.99f;
+    const float cap = h / std::max(mid, 0.01f) * RAD2DEG;
+    if (!whole && to - from < 2 * cap) {  // (narrower than a pixel)
+        const float m = 0.5f * (from + to);
+        col = faint(col, (to - from) / (2 * cap)), from = m - cap, to = m + cap;
+    }
+    // (raylib's rings are as round as they were told to be: at least a corner every 4 pixels here)
+    segments = std::max(segments, std::min(120, (int)((to - from) * DEG2RAD * outer / (4 * pixel))));
+    Strip s(col);
+    auto row = [&](float deg, bool visible) {
+        const Vector2 d{std::cos(deg * DEG2RAD), std::sin(deg * DEG2RAD)};
+        const float r[4] = {std::max(inner - h, 0.0f), inner + h, outer - h, outer + h};
+        Vector2 p[4];
+        for (int k = 0; k < 4; ++k) p[k] = {c.x + d.x * r[k], c.y + d.y * r[k]};
+        s.row(p, visible);
+    };
+    if (!whole) row(from - cap, false), from += cap, to -= cap;
+    for (int i = 0; i <= segments; ++i) row(from + (to - from) * i / segments, true);
+    if (!whole) row(to + 2 * cap, false);
+}
+
+void circle(Vector2 c, float radius, Color col) {
+    if (radius <= 0) return;
+    const float h = 0.5f * pixel;
+    if (radius < h) col = faint(col, radius * radius / (h * h)), radius = h;
+    const int n = std::clamp((int)(2 * PI * radius / (4 * pixel)), 24, 120) & ~1;
+    open();
+    auto at = [&](int i, float r) { const float a = 2 * PI * i / n; return Vector2{c.x + std::cos(a) * r, c.y + std::sin(a) * r}; };
+    for (int i = 0; i < n; i += 2) quad(col, {c, col.a}, {at(i, radius - h), col.a}, {at(i + 1, radius - h), col.a}, {at(i + 2, radius - h), col.a});
+    for (int i = 0; i < n; ++i) quad(col, {at(i, radius - h), col.a}, {at(i + 1, radius - h), col.a}, {at(i + 1, radius + h), 0}, {at(i, radius + h), 0});
+    close();
+}
+
+void line(Vector2 a, Vector2 b, float thick, Color c) {
+    const Vector2 d = Vector2Subtract(b, a);
+    const float l = Vector2Length(d);
+    if (l < 1e-4f || thick <= 0) return;
+    if (thick < pixel) c = faint(c, thick / pixel), thick = pixel;
+    const Vector2 n{-d.y / l * 0.5f * thick, d.x / l * 0.5f * thick};
+    const Vector2 p[4] = {Vector2Add(a, n), Vector2Subtract(a, n), Vector2Subtract(b, n), Vector2Add(b, n)};
+    poly(p, 4, c);
+}
+
+void triangle(Vector2 a, Vector2 b, Vector2 d, Color c) {
+    const Vector2 p[3] = {a, b, d};
+    poly(p, 3, c);
+}
+
+void rect(Rectangle r, Color c) {
+    if (r.width <= 0 || r.height <= 0) return;
+    if (r.width < pixel) c = faint(c, r.width / pixel), r.x -= 0.5f * (pixel - r.width), r.width = pixel;
+    if (r.height < pixel) c = faint(c, r.height / pixel), r.y -= 0.5f * (pixel - r.height), r.height = pixel;
+    const Vector2 p[4] = {{r.x, r.y}, {r.x, r.y + r.height}, {r.x + r.width, r.y + r.height}, {r.x + r.width, r.y}};
+    poly(p, 4, c);
+}
+
+void frame(Rectangle r, float thick, Color c) {
+    const float h = 0.5f * pixel;
+    if (thick < pixel) c = faint(c, thick / pixel), thick = pixel;
+    const float in[4] = {-h, h, thick - h, thick + h};
+    Strip s(c);
+    for (int i = 0; i <= 4; ++i) {
+        const float x = i % 4 == 0 || i == 3 ? r.x : r.x + r.width, y = i % 4 < 2 ? r.y : r.y + r.height;
+        const float sx = x == r.x ? 1.0f : -1.0f, sy = y == r.y ? 1.0f : -1.0f;
+        Vector2 p[4];
+        for (int k = 0; k < 4; ++k) p[k] = {x + sx * in[k], y + sy * in[k]};
+        s.row(p);
+    }
+}
+
+void rounded(Rectangle r, float roundness, int segments, Color c) {
+    const float rad = 0.5f * std::min(r.width, r.height) * std::clamp(roundness, 0.0f, 1.0f);
+    if (rad < 0.5f * pixel) { rect(r, c); return; }
+    std::vector<Vector2> p;
+    for (int q = 0; q < 4; ++q)
+        for (int i = 0; i <= segments; ++i) {
+            const float a = (q + (float)i / segments) * 0.5f * PI;
+            const float cx = q == 0 || q == 3 ? r.x + r.width - rad : r.x + rad, cy = q < 2 ? r.y + r.height - rad : r.y + rad;
+            p.push_back({cx + std::cos(a) * rad, cy + std::sin(a) * rad});
+        }
+    poly(p.data(), (int)p.size(), c);
+}
+}  // namespace soft

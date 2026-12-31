@@ -1,4 +1,5 @@
 #include "loading.hpp"
+#include "shapes.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -90,7 +91,7 @@ void Loading::draw() {
     DrawRectangleGradientV(0, (int)(H * 0.55f), (int)W + 2, (int)(H * 0.45f) + 2, Fade(BLACK, 0), Fade(BLACK, 0.92f));
     const Color w = Fade(WHITE, 0.96f), g = Fade(WHITE, 0.66f);
 
-    DrawRectangleRec({x, 122, 7, 104}, kRed);
+    soft::rect({x, 122, 7, 104}, kRed);
     ui.text(title_, x + 34, 150, 76, w, 0, 7);
     ui.text(sub_, x + 36, 212, 31, g, 0, 2);
     if (map) map(ui, {x + 4, 300, 480, 250});
@@ -108,8 +109,8 @@ void Loading::draw() {
     std::snprintf(b, sizeof b, "%.0f%%", 100 * bar_);
     ui.text(what_, x, H - 132, 31, w, 0, 1);
     ui.text(b, right, H - 132, 38, w, 2, 1);
-    DrawRectangleRec({x, H - 96, right - x, 5}, Fade(WHITE, 0.22f));
-    DrawRectangleRec({x, H - 96, (right - x) * bar_, 5}, kRed);
+    soft::rect({x, H - 96, right - x, 5}, Fade(WHITE, 0.22f));
+    soft::rect({x, H - 96, (right - x) * bar_, 5}, kRed);
     ui.text(tip_, x, H - 52, 27, g, 0, 1);
     ui.end2D();
 }

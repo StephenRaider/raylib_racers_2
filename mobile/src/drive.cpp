@@ -6,6 +6,7 @@
 
 #include "raymath.h"
 #include "rlgl.h"
+#include "shapes.hpp"
 #include "spec.hpp"
 
 namespace {
@@ -538,30 +539,26 @@ void Drive::drawMap(UI& ui, Rectangle r, bool car, float thick, Color c) {
     auto P = [&](int i) { const Vector2& m = map_[((i % n) + n) % n]; return Vector2{x + m.x * w, y + m.y * h}; };
     // one ribbon, mitred at its joints (a line and a disc for each point were 2300 draw calls)
     const int step = std::max(1, n / 288), m = n / step;
-    auto side = [&](int k) {
-        const Vector2 a = P(((k + m - 1) % m) * step), b = P((k % m) * step), d = P(((k + 1) % m) * step);
-        const Vector2 u = Vector2Normalize(Vector2Subtract(b, a)), v = Vector2Normalize(Vector2Subtract(d, b));
-        const Vector2 t = Vector2Normalize(Vector2Add(u, v)), nn = {-t.y, t.x};
-        const float half = 0.5f * thick / std::max(0.5f, nn.x * -u.y + nn.y * u.x);
-        return std::pair<Vector2, Vector2>{Vector2Add(b, Vector2Scale(nn, half)), Vector2Subtract(b, Vector2Scale(nn, half))};
-    };
-    rlSetTexture(0);
-    rlBegin(RL_TRIANGLES);
-    rlColor4ub(c.r, c.g, c.b, c.a);
-    auto p0 = side(0);
-    for (int k = 1; k <= m; ++k) {
-        const auto p1 = side(k);
-        for (const Vector2& q : {p0.first, p1.first, p0.second, p1.first, p1.second, p0.second}) rlVertex2f(q.x, q.y);
-        p0 = p1;
+    {
+        soft::Strip ribbon(c);
+        auto side = [&](int k) {
+            const Vector2 a = P(((k + m - 1) % m) * step), b = P((k % m) * step), d = P(((k + 1) % m) * step);
+            const Vector2 u = Vector2Normalize(Vector2Subtract(b, a)), v = Vector2Normalize(Vector2Subtract(d, b));
+            const Vector2 t = Vector2Normalize(Vector2Add(u, v)), nn = {-t.y, t.x};
+            const float half = 0.5f * thick / std::max(0.5f, nn.x * -u.y + nn.y * u.x);
+            const float in = std::max(half - 0.5f * soft::pixel, 0.0f), out = half + 0.5f * soft::pixel;
+            const Vector2 p[4] = {Vector2Add(b, Vector2Scale(nn, out)), Vector2Add(b, Vector2Scale(nn, in)), Vector2Subtract(b, Vector2Scale(nn, in)), Vector2Subtract(b, Vector2Scale(nn, out))};
+            ribbon.row(p);
+        };
+        for (int k = 0; k <= m; ++k) side(k);
     }
-    rlEnd();
     // the line across the road where the lap starts
     const Vector2 d = Vector2Normalize(Vector2Subtract(P(1), P(-1)));
     ui.line({P(0).x - d.y * thick * 2.6f, P(0).y + d.x * thick * 2.6f}, {P(0).x + d.y * thick * 2.6f, P(0).y - d.x * thick * 2.6f}, thick, c);
     if (car) {
         const Vector2 p = P((int)(loc_.idx / 6.0f + 0.5f));
-        DrawCircleV(p, 9, BLACK);
-        DrawCircleV(p, 7, Color{230, 40, 40, 255});
+        soft::circle(p, 9, BLACK);
+        soft::circle(p, 7, Color{230, 40, 40, 255});
     }
 }
 
@@ -569,24 +566,24 @@ namespace {
 void wheelPicture(UI& ui, Vector2 c, float R, float angle, float alpha) {
     const Color w = Fade(WHITE, 0.62f * alpha), soft = Fade(WHITE, 0.20f * alpha);
     const float deg = angle * RAD2DEG;
-    DrawCircleV(c, R * 1.06f, Fade(BLACK, 0.16f * alpha));
+    soft::circle(c, R * 1.06f, Fade(BLACK, 0.16f * alpha));
     ui.ring(c, R * 0.93f, R * 0.17f, w);
     ui.ring(c, R * 0.93f, R * 0.17f, Fade(Color{225, 40, 40, 255}, 0.95f * alpha), deg - 95, deg - 85);  // the mark at the top
     for (float a : {0.0f, 90.0f, 180.0f}) {
         const float t = (a + deg) * DEG2RAD;
         ui.line({c.x + std::cos(t) * R * 0.2f, c.y + std::sin(t) * R * 0.2f}, {c.x + std::cos(t) * R * 0.86f, c.y + std::sin(t) * R * 0.86f}, R * 0.15f, w);
     }
-    DrawCircleV(c, R * 0.27f, w);
-    DrawCircleV(c, R * 0.17f, Fade(BLACK, 0.35f * alpha));
+    soft::circle(c, R * 0.27f, w);
+    soft::circle(c, R * 0.17f, Fade(BLACK, 0.35f * alpha));
     ui.ring(c, R * 1.02f, 1.5f, soft);
 }
 void pedalRing(UI& ui, Vector2 c, float R, float value, Color col, float alpha) {
-    DrawCircleV(c, R, Fade(BLACK, 0.18f * alpha));
-    DrawCircleV(c, (R - 8) * std::sqrt(clampf(value, 0, 1)), Fade(col, 0.45f * alpha));
+    soft::circle(c, R, Fade(BLACK, 0.18f * alpha));
+    soft::circle(c, (R - 8) * std::sqrt(clampf(value, 0, 1)), Fade(col, 0.45f * alpha));
     ui.ring(c, R, 9, Fade(col, (0.65f + 0.3f * value) * alpha));
 }
 void arrow(UI& ui, Vector2 c, float R, float dir, bool down, float alpha) {
-    DrawCircleV(c, R, Fade(down ? WHITE : BLACK, (down ? 0.28f : 0.18f) * alpha));
+    soft::circle(c, R, Fade(down ? WHITE : BLACK, (down ? 0.28f : 0.18f) * alpha));
     ui.ring(c, R, 5, Fade(WHITE, 0.7f * alpha));
     const float k = R * 0.42f;
     ui.line({c.x + dir * k * 0.8f, c.y}, {c.x - dir * k * 0.45f, c.y - k}, 9, Fade(WHITE, 0.85f * alpha));

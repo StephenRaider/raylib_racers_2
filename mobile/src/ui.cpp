@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "shapes.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -66,6 +67,7 @@ void UI::begin2D() {
     rlDrawRenderBatchActive();
     rlPushMatrix();
     rlScalef(scale_, scale_, 1.0f);
+    soft::pixel = 1.0f / scale_;
 }
 void UI::end2D() {
     rlDrawRenderBatchActive();
@@ -110,14 +112,14 @@ bool UI::tappedAnywhere() const {
 }
 
 void UI::ring(Vector2 c, float radius, float thick, Color col, float from, float to) {
-    DrawRing(c, radius - thick * 0.5f, radius + thick * 0.5f, from, to, std::max(6, (int)(std::fabs(to - from) / 4)), col);
+    soft::ring(c, radius - thick * 0.5f, radius + thick * 0.5f, from, to, std::max(6, (int)(std::fabs(to - from) / 4)), col);
 }
-void UI::line(Vector2 a, Vector2 b, float thick, Color c) { DrawLineEx(a, b, thick, c); }
+void UI::line(Vector2 a, Vector2 b, float thick, Color c) { soft::line(a, b, thick, c); }
 
 bool UI::outlined(Rectangle r, const std::string& label) {
     const bool down = isDownIn(r);
-    if (down) DrawRectangleRec(r, Fade(WHITE, 0.18f));
-    DrawRectangleLinesEx(r, 1.5f, Fade(WHITE, 0.55f));
+    if (down) soft::rect(r, Fade(WHITE, 0.18f));
+    soft::frame(r, 1.5f, Fade(WHITE, 0.55f));
     text(label, r.x + r.width * 0.5f, r.y + r.height * 0.5f, 25, Fade(WHITE, 0.92f), 1, 3);
     return tapped({r.x - 8, r.y - 14, r.width + 16, r.height + 28});
 }
@@ -125,8 +127,8 @@ bool UI::outlined(Rectangle r, const std::string& label) {
 bool UI::round(Vector2 c, float radius, int sign, float alpha) {
     const Rectangle r = {c.x - radius - 14, c.y - radius - 14, 2 * radius + 28, 2 * radius + 28};
     const bool down = isDownIn(r);
-    DrawCircleV(c, radius, Fade(BLACK, 0.35f * alpha));
-    if (down) DrawCircleV(c, radius, Fade(WHITE, 0.25f * alpha));
+    soft::circle(c, radius, Fade(BLACK, 0.35f * alpha));
+    if (down) soft::circle(c, radius, Fade(WHITE, 0.25f * alpha));
     ring(c, radius, 2.5f, Fade(WHITE, 0.85f * alpha));
     const Color w = Fade(WHITE, 0.95f * alpha);
     const float k = radius * 0.42f;
@@ -141,16 +143,16 @@ bool UI::round(Vector2 c, float radius, int sign, float alpha) {
             line({c.x - k * 0.25f, c.y + k * 0.75f}, {c.x + k, c.y - k * 0.7f}, 4, w);
             break;
         case S_PAUSE:
-            DrawRectangleRec({c.x - k * 0.75f, c.y - k * 0.9f, k * 0.5f, k * 1.8f}, w);
-            DrawRectangleRec({c.x + k * 0.25f, c.y - k * 0.9f, k * 0.5f, k * 1.8f}, w);
+            soft::rect({c.x - k * 0.75f, c.y - k * 0.9f, k * 0.5f, k * 1.8f}, w);
+            soft::rect({c.x + k * 0.25f, c.y - k * 0.9f, k * 0.5f, k * 1.8f}, w);
             break;
         case S_RESET:
             ring(c, k * 0.95f, 3.5f, w, -60, 210);
-            DrawTriangle({c.x + k * 0.05f, c.y - k * 1.55f}, {c.x + k * 0.05f, c.y - k * 0.35f}, {c.x + k * 0.95f, c.y - k * 0.95f}, w);
+            soft::triangle({c.x + k * 0.05f, c.y - k * 1.55f}, {c.x + k * 0.05f, c.y - k * 0.35f}, {c.x + k * 0.95f, c.y - k * 0.95f}, w);
             break;
         case S_CAMERA:
-            DrawRectangleLinesEx({c.x - k * 1.1f, c.y - k * 0.6f, k * 1.5f, k * 1.25f}, 3, w);
-            DrawTriangle({c.x + k * 0.45f, c.y + k * 0.05f}, {c.x + k * 1.1f, c.y + k * 0.6f}, {c.x + k * 1.1f, c.y - k * 0.5f}, w);
+            soft::frame({c.x - k * 1.1f, c.y - k * 0.6f, k * 1.5f, k * 1.25f}, 3, w);
+            soft::triangle({c.x + k * 0.45f, c.y + k * 0.05f}, {c.x + k * 1.1f, c.y + k * 0.6f}, {c.x + k * 1.1f, c.y - k * 0.5f}, w);
             break;
         default: break;
     }

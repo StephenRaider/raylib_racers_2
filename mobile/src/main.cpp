@@ -134,11 +134,11 @@ int main(int argc, char** argv) {
         args = parse((int)ptr.size(), ptr.data());
         args.shot.clear();
     }
-    SetConfigFlags(FLAG_MSAA_4X_HINT);
+    // (the window is not multisampled: the scene has its own, and the flat shapes soften their edges, see shapes.hpp)
     InitWindow(0, 0, "Raylib Racers GO");
 #else
     args = parse(argc, argv);
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
     InitWindow(args.w, args.h, "Raylib Racers GO");
 #endif
     const bool test = !args.shot.empty() || args.headless || args.trace || args.seconds > 0 || args.bench || args.compare > 0;

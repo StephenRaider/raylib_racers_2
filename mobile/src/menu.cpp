@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "raymath.h"
+#include "shapes.hpp"
 
 namespace {
 float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
@@ -17,10 +18,10 @@ std::string upper(std::string s) {
 
 // ---- small line drawings, k is half their size
 void sun(Vector2 c, float k, Color w) {
-    DrawRing(c, k * 0.42f, k * 0.5f, 0, 360, 40, w);
+    soft::ring(c, k * 0.42f, k * 0.5f, 0, 360, 40, w);
     for (int i = 0; i < 8; ++i) {
         const float a = i * PI / 4;
-        DrawLineEx({c.x + std::cos(a) * k * 0.68f, c.y + std::sin(a) * k * 0.68f}, {c.x + std::cos(a) * k * 0.95f, c.y + std::sin(a) * k * 0.95f}, 4, w);
+        soft::line({c.x + std::cos(a) * k * 0.68f, c.y + std::sin(a) * k * 0.68f}, {c.x + std::cos(a) * k * 0.95f, c.y + std::sin(a) * k * 0.95f}, 4, w);
     }
 }
 void cloud(Vector2 c, float k, Color w, bool solid = true) {
@@ -29,64 +30,64 @@ void cloud(Vector2 c, float k, Color w, bool solid = true) {
     if (solid) {  // an outline: the shape in white, then a smaller one in black
         for (int pass = 0; pass < 2; ++pass) {
             const float in = pass ? 5.0f : 0.0f;
-            for (int i = 0; i < 4; ++i) DrawCircleV({c.x + p[i].x * k, c.y + p[i].y * k}, r[i] * k - in, pass ? BLACK : w);
-            DrawRectangleRec({c.x - 0.48f * k, c.y + 0.1f * k, 1.06f * k, 0.30f * k - in}, pass ? BLACK : w);
+            for (int i = 0; i < 4; ++i) soft::circle({c.x + p[i].x * k, c.y + p[i].y * k}, r[i] * k - in, pass ? BLACK : w);
+            soft::rect({c.x - 0.48f * k, c.y + 0.1f * k, 1.06f * k, 0.30f * k - in}, pass ? BLACK : w);
         }
     }
 }
 void drops(Vector2 c, float k, Color w, int n) {
     for (int i = 0; i < n; ++i) {
         const float x = c.x + ((i + 0.5f) / n - 0.5f) * 1.1f * k, y = c.y + k * (0.56f + 0.12f * (i % 2));
-        DrawLineEx({x + 6, y}, {x - 6, y + k * 0.30f}, 4, w);
+        soft::line({x + 6, y}, {x - 6, y + k * 0.30f}, 4, w);
     }
 }
 void tyreIcon(Vector2 c, float k, Color w, Color band, const char* letter, UI& ui) {
-    DrawRing(c, k * 0.86f, k * 0.92f, 0, 360, 60, w);
-    DrawRing(c, k * 0.60f, k * 0.74f, 20, 160, 40, band);
-    DrawRing(c, k * 0.60f, k * 0.74f, 200, 340, 40, band);
-    DrawRing(c, k * 0.44f, k * 0.48f, 0, 360, 48, w);
+    soft::ring(c, k * 0.86f, k * 0.92f, 0, 360, 60, w);
+    soft::ring(c, k * 0.60f, k * 0.74f, 20, 160, 40, band);
+    soft::ring(c, k * 0.60f, k * 0.74f, 200, 340, 40, band);
+    soft::ring(c, k * 0.44f, k * 0.48f, 0, 360, 48, w);
     ui.text(letter, c.x, c.y, k * 0.62f, w, 1, 0);
 }
 void wheelIcon(Vector2 c, float k, Color w) {
-    DrawRing(c, k * 0.78f, k * 0.92f, 0, 360, 60, w);
-    DrawCircleV(c, k * 0.22f, w);
-    for (float a : {0.0f, 90.0f, 180.0f}) DrawLineEx(c, {c.x + std::cos(a * DEG2RAD) * k * 0.8f, c.y + std::sin(a * DEG2RAD) * k * 0.8f}, k * 0.13f, w);
+    soft::ring(c, k * 0.78f, k * 0.92f, 0, 360, 60, w);
+    soft::circle(c, k * 0.22f, w);
+    for (float a : {0.0f, 90.0f, 180.0f}) soft::line(c, {c.x + std::cos(a * DEG2RAD) * k * 0.8f, c.y + std::sin(a * DEG2RAD) * k * 0.8f}, k * 0.13f, w);
 }
 void arrowsIcon(Vector2 c, float k, Color w) {
     for (float d : {-1.0f, 1.0f}) {
         const Vector2 m = {c.x + d * k * 0.55f, c.y};
-        DrawRing(m, k * 0.40f, k * 0.45f, 0, 360, 40, w);
-        DrawLineEx({m.x + d * k * 0.16f, m.y}, {m.x - d * k * 0.10f, m.y - k * 0.2f}, 5, w);
-        DrawLineEx({m.x + d * k * 0.16f, m.y}, {m.x - d * k * 0.10f, m.y + k * 0.2f}, 5, w);
+        soft::ring(m, k * 0.40f, k * 0.45f, 0, 360, 40, w);
+        soft::line({m.x + d * k * 0.16f, m.y}, {m.x - d * k * 0.10f, m.y - k * 0.2f}, 5, w);
+        soft::line({m.x + d * k * 0.16f, m.y}, {m.x - d * k * 0.10f, m.y + k * 0.2f}, 5, w);
     }
 }
 void shield(Vector2 c, float k, Color w) {
     const Vector2 p[] = {{0, -0.9f}, {0.7f, -0.62f}, {0.66f, 0.1f}, {0.4f, 0.58f}, {0, 0.9f}, {-0.4f, 0.58f}, {-0.66f, 0.1f}, {-0.7f, -0.62f}, {0, -0.9f}};
-    for (int i = 0; i < 8; ++i) DrawLineEx({c.x + p[i].x * k, c.y + p[i].y * k}, {c.x + p[i + 1].x * k, c.y + p[i + 1].y * k}, 5, w), DrawCircleV({c.x + p[i].x * k, c.y + p[i].y * k}, 2.5f, w);
+    for (int i = 0; i < 8; ++i) soft::line({c.x + p[i].x * k, c.y + p[i].y * k}, {c.x + p[i + 1].x * k, c.y + p[i + 1].y * k}, 5, w), soft::circle({c.x + p[i].x * k, c.y + p[i].y * k}, 2.5f, w);
 }
 void bars(Vector2 c, float k, Color w, int have, int of) {  // a level: so many of so many bars
     const float gap = k * 0.10f, bw = (1.5f * k - gap * (of - 1)) / of;
     for (int i = 0; i < of; ++i) {
         const float h = k * (0.5f + 1.1f * (i + 1) / of);
         const Rectangle r = {c.x - 0.75f * k + i * (bw + gap), c.y + 0.8f * k - h, bw, h};
-        if (i < have) DrawRectangleRec(r, w);
-        else DrawRectangleLinesEx(r, 2.5f, w);
+        if (i < have) soft::rect(r, w);
+        else soft::frame(r, 2.5f, w);
     }
 }
 void gear(Vector2 c, float k, Color w) {
-    DrawRing(c, k * 0.45f, k * 0.62f, 0, 360, 48, w);
+    soft::ring(c, k * 0.45f, k * 0.62f, 0, 360, 48, w);
     for (int i = 0; i < 8; ++i) {
         const float a = (i * 45 + 22.5f) * DEG2RAD;
-        DrawLineEx({c.x + std::cos(a) * k * 0.6f, c.y + std::sin(a) * k * 0.6f}, {c.x + std::cos(a) * k * 0.88f, c.y + std::sin(a) * k * 0.88f}, k * 0.2f, w);
+        soft::line({c.x + std::cos(a) * k * 0.6f, c.y + std::sin(a) * k * 0.6f}, {c.x + std::cos(a) * k * 0.88f, c.y + std::sin(a) * k * 0.88f}, k * 0.2f, w);
     }
 }
 void flag(Vector2 c, float k, Color w) {
-    DrawLineEx({c.x - k * 0.75f, c.y - k * 0.85f}, {c.x - k * 0.75f, c.y + k * 0.9f}, 5, w);
+    soft::line({c.x - k * 0.75f, c.y - k * 0.85f}, {c.x - k * 0.75f, c.y + k * 0.9f}, 5, w);
     const float s = k * 0.36f;
     for (int y = 0; y < 3; ++y)
         for (int x = 0; x < 4; ++x)
-            if ((x + y) % 2 == 0) DrawRectangleRec({c.x - k * 0.72f + x * s, c.y - k * 0.82f + y * s, s, s}, w);
-    DrawRectangleLinesEx({c.x - k * 0.72f, c.y - k * 0.82f, 4 * s, 3 * s}, 2.5f, w);
+            if ((x + y) % 2 == 0) soft::rect({c.x - k * 0.72f + x * s, c.y - k * 0.82f + y * s, s, s}, w);
+    soft::frame({c.x - k * 0.72f, c.y - k * 0.82f, 4 * s, 3 * s}, 2.5f, w);
 }
 }  // namespace
 
@@ -164,8 +165,8 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
                     // a slanted plate in the car's colour
                     const float x = k * 0.95f, y = k * 0.55f, sl = k * 0.3f;
                     const Color f = {(unsigned char)(col.r * w.a / 255), (unsigned char)(col.g * w.a / 255), (unsigned char)(col.b * w.a / 255), 255};
-                    DrawTriangle({p.x - x + sl, p.y - y}, {p.x - x - sl, p.y + y}, {p.x + x - sl, p.y + y}, f);
-                    DrawTriangle({p.x - x + sl, p.y - y}, {p.x + x - sl, p.y + y}, {p.x + x + sl, p.y - y}, f);
+                    const Vector2 plate[4] = {{p.x - x + sl, p.y - y}, {p.x - x - sl, p.y + y}, {p.x + x - sl, p.y + y}, {p.x + x + sl, p.y - y}};
+                    soft::poly(plate, 4, f);
                     const bool light = f.r * 0.3f + f.g * 0.6f + f.b * 0.1f > 150;
                     ui.text(no, p.x, p.y, k * 0.9f, light ? Fade(BLACK, 0.85f) : Color{255, 255, 255, w.a}, 1, 0);
                 }});
@@ -184,11 +185,11 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             *title = "TIME OF DAY";
             v = {{"DAY", "The sun is high.", sun},
                  {"DUSK", "The sun is low and the lamps are on.", [](Vector2 c, float k, Color w) {
-                      DrawLineEx({c.x - k * 0.95f, c.y + k * 0.35f}, {c.x + k * 0.95f, c.y + k * 0.35f}, 4, w);
-                      DrawRing({c.x, c.y + k * 0.35f}, k * 0.45f, k * 0.53f, 180, 360, 30, w);
-                      for (float a : {200.0f, 235.0f, 270.0f, 305.0f, 340.0f}) DrawLineEx({c.x + std::cos(a * DEG2RAD) * k * 0.7f, c.y + k * 0.35f + std::sin(a * DEG2RAD) * k * 0.7f}, {c.x + std::cos(a * DEG2RAD) * k * 0.95f, c.y + k * 0.35f + std::sin(a * DEG2RAD) * k * 0.95f}, 4, w);
+                      soft::line({c.x - k * 0.95f, c.y + k * 0.35f}, {c.x + k * 0.95f, c.y + k * 0.35f}, 4, w);
+                      soft::ring({c.x, c.y + k * 0.35f}, k * 0.45f, k * 0.53f, 180, 360, 30, w);
+                      for (float a : {200.0f, 235.0f, 270.0f, 305.0f, 340.0f}) soft::line({c.x + std::cos(a * DEG2RAD) * k * 0.7f, c.y + k * 0.35f + std::sin(a * DEG2RAD) * k * 0.7f}, {c.x + std::cos(a * DEG2RAD) * k * 0.95f, c.y + k * 0.35f + std::sin(a * DEG2RAD) * k * 0.95f}, 4, w);
                   }},
-                 {"NIGHT", "Floodlights along the whole lap.", [](Vector2 c, float k, Color w) { DrawCircleV(c, k * 0.72f, w); DrawCircleV({c.x + k * 0.34f, c.y - k * 0.18f}, k * 0.62f, BLACK); }}};
+                 {"NIGHT", "Floodlights along the whole lap.", [](Vector2 c, float k, Color w) { soft::circle(c, k * 0.72f, w); soft::circle({c.x + k * 0.34f, c.y - k * 0.18f}, k * 0.62f, BLACK); }}};
             break;
         case TYRES: {
             *title = "TYRES";
@@ -229,11 +230,11 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             level("TRACTION CONTROL", a.tc, "Eases the throttle when the rear wheels spin. Tap to change.");
             level("STABILITY CONTROL", a.stability, "Counter-steers a slide. Tap to change.");
             level("CORNER BRAKING", a.autoBrake, "Brakes when you arrive too fast. Tap to change.");
-            onoff("AUTO THROTTLE", a.autoThrottle, "The car accelerates by itself; you steer and brake. Tap to change.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); DrawLineEx(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); DrawCircleV(c, 7, w); });
+            onoff("AUTO THROTTLE", a.autoThrottle, "The car accelerates by itself; you steer and brake. Tap to change.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); soft::line(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); soft::circle(c, 7, w); });
             onoff("RACING LINE", a.line, "A line on the road: green, yellow to lift, red to brake. Tap to change.", [](Vector2 c, float k, Color w) {
-                for (int i = 0; i < 3; ++i) { const float y = c.y + k * (0.75f - 0.55f * i), x = k * (0.62f - 0.12f * i); DrawLineEx({c.x - x, y}, {c.x, y - k * 0.42f}, 8, w); DrawLineEx({c.x + x, y}, {c.x, y - k * 0.42f}, 8, w); }
+                for (int i = 0; i < 3; ++i) { const float y = c.y + k * (0.75f - 0.55f * i), x = k * (0.62f - 0.12f * i); soft::line({c.x - x, y}, {c.x, y - k * 0.42f}, 8, w); soft::line({c.x + x, y}, {c.x, y - k * 0.42f}, 8, w); }
             });
-            onoff("TYRE WEAR", s.tyreWear, "Worn tyres lose grip. Tap to change.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.6f, k * 0.9f, 0, 360, 60, w); });
+            onoff("TYRE WEAR", s.tyreWear, "Worn tyres lose grip. Tap to change.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.6f, k * 0.9f, 0, 360, 60, w); });
             {
                 static const char* p[3] = {"60%", "80%", "100%"};
                 v.push_back({std::string("ENGINE POWER - ") + p[s.power], "Less power makes the car easier. Tap to change.", [l = s.power](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l + 1, 3); }});
@@ -260,10 +261,10 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
                 five("STEERING SPEED", s.arrowSpeed, pace, "How fast the steering moves while an arrow is held. Tap to change.");
             }
             onoff("PEDAL SLIDERS", s.slider, "Press higher up for more. Off: a press is the whole pedal. Tap to change.", [](Vector2 c, float k, Color w) {
-                for (float x : {-0.4f, 0.4f}) { DrawRectangleLinesEx({c.x + (x - 0.22f) * k, c.y - 0.85f * k, 0.44f * k, 1.7f * k}, 4, w); DrawRectangleRec({c.x + (x - 0.12f) * k, c.y + (x > 0 ? 0.3f : -0.2f) * k, 0.24f * k, (x > 0 ? 0.45f : 0.95f) * k}, w); }
+                for (float x : {-0.4f, 0.4f}) { soft::frame({c.x + (x - 0.22f) * k, c.y - 0.85f * k, 0.44f * k, 1.7f * k}, 4, w); soft::rect({c.x + (x - 0.12f) * k, c.y + (x > 0 ? 0.3f : -0.2f) * k, 0.24f * k, (x > 0 ? 0.45f : 0.95f) * k}, w); }
             });
             onoff("MIRRORED", s.mirrored, "Steering on the right, pedals on the left. Tap to change.", [](Vector2 c, float k, Color w) {
-                DrawLineEx({c.x, c.y - k * 0.8f}, {c.x, c.y + k * 0.8f}, 3, w); DrawRing({c.x + k * 0.5f, c.y}, k * 0.28f, k * 0.36f, 0, 360, 30, w); DrawCircleV({c.x - k * 0.5f, c.y - k * 0.3f}, k * 0.17f, w); DrawCircleV({c.x - k * 0.5f, c.y + k * 0.3f}, k * 0.22f, w);
+                soft::line({c.x, c.y - k * 0.8f}, {c.x, c.y + k * 0.8f}, 3, w); soft::ring({c.x + k * 0.5f, c.y}, k * 0.28f, k * 0.36f, 0, 360, 30, w); soft::circle({c.x - k * 0.5f, c.y - k * 0.3f}, k * 0.17f, w); soft::circle({c.x - k * 0.5f, c.y + k * 0.3f}, k * 0.22f, w);
             });
             break;
         }
@@ -276,20 +277,20 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             static const char* sz[4] = {"AUTO", "SHARP", "BALANCED", "FAST"};
             static const char* sza[4] = {"The picture gets smaller by itself when the phone can't keep up. Tap to change.", "Always 80% of full size: clearest, and the most work for the phone. Tap to change.", "Always 65% of full size, sharpened. Tap to change.", "Always 50% of full size, sharpened: smoothest and coolest. Tap to change."};
             v.push_back({std::string("RESOLUTION - ") + sz[s.size], sza[s.size], [l = s.size](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l ? 4 - l : 0, 3); }});
-            onoff("MOTION BLUR", s.motionBlur, "The road streaks past at speed. LOW graphics never has it. Tap to change.", [](Vector2 c, float k, Color w) { for (int i = -1; i <= 1; ++i) DrawLineEx({c.x - k * (i ? 0.5f : 0.8f), c.y + i * k * 0.4f}, {c.x + k * 0.7f, c.y + i * k * 0.4f}, 7, w); });
+            onoff("MOTION BLUR", s.motionBlur, "The road streaks past at speed. LOW graphics never has it. Tap to change.", [](Vector2 c, float k, Color w) { for (int i = -1; i <= 1; ++i) soft::line({c.x - k * (i ? 0.5f : 0.8f), c.y + i * k * 0.4f}, {c.x + k * 0.7f, c.y + i * k * 0.4f}, 7, w); });
             v.push_back({std::string("SOUND - ") + vol[s.volume], "Tap to change.", [l = s.volume](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l, 4); }});
             onoff("SHOW FRAME RATE", s.showFps, "Small figures at the bottom left while driving. Tap to change.", [&ui](Vector2 c, float k, Color w) { ui.text("60", c.x, c.y, k * 1.2f, w, 1, 0); });
-            if (!inRace_) v.push_back({"BENCHMARK", "Ten kinds of weather and light in about two minutes: frame rate and temperature.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); DrawLineEx(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); DrawCircleV(c, 7, w); }});
+            if (!inRace_) v.push_back({"BENCHMARK", "Ten kinds of weather and light in about two minutes: frame rate and temperature.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); soft::line(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); soft::circle(c, 7, w); }});
             break;
         }
         case PAUSED:
             *title = "PAUSED";
-            v = {{"CONTINUE", "Back to the car.", [](Vector2 c, float k, Color w) { DrawTriangle({c.x - k * 0.5f, c.y - k * 0.75f}, {c.x - k * 0.5f, c.y + k * 0.75f}, {c.x + k * 0.75f, c.y}, w); }},
-                 {"RESTART", "From the grid, with the clock at zero.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.58f, k * 0.70f, -60, 210, 40, w); DrawTriangle({c.x + k * 0.05f, c.y - k * 1.0f}, {c.x + k * 0.05f, c.y - k * 0.28f}, {c.x + k * 0.6f, c.y - k * 0.64f}, w); }},
+            v = {{"CONTINUE", "Back to the car.", [](Vector2 c, float k, Color w) { soft::triangle({c.x - k * 0.5f, c.y - k * 0.75f}, {c.x - k * 0.5f, c.y + k * 0.75f}, {c.x + k * 0.75f, c.y}, w); }},
+                 {"RESTART", "From the grid, with the clock at zero.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.58f, k * 0.70f, -60, 210, 40, w); soft::triangle({c.x + k * 0.05f, c.y - k * 1.0f}, {c.x + k * 0.05f, c.y - k * 0.28f}, {c.x + k * 0.6f, c.y - k * 0.64f}, w); }},
                  {"DRIVING AIDS", "How much the car helps you.", shield},
                  {"CONTROLS", "The steering wheel on the glass or two arrows, and how they feel.", wheelIcon},
                  {"OPTIONS", "Picture and sound.", gear},
-                 {"QUIT", "Back to the main menu.", [](Vector2 c, float k, Color w) { DrawLineEx({c.x - k * 0.6f, c.y - k * 0.6f}, {c.x + k * 0.6f, c.y + k * 0.6f}, 9, w); DrawLineEx({c.x + k * 0.6f, c.y - k * 0.6f}, {c.x - k * 0.6f, c.y + k * 0.6f}, 9, w); }}};
+                 {"QUIT", "Back to the main menu.", [](Vector2 c, float k, Color w) { soft::line({c.x - k * 0.6f, c.y - k * 0.6f}, {c.x + k * 0.6f, c.y + k * 0.6f}, 9, w); soft::line({c.x + k * 0.6f, c.y - k * 0.6f}, {c.x - k * 0.6f, c.y + k * 0.6f}, 9, w); }}};
             break;
         default: break;
     }

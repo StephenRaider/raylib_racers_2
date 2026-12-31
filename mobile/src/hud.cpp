@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "drive.hpp"
+#include "shapes.hpp"
 
 std::string fmtTime(float t);
 
@@ -71,8 +72,8 @@ void Drive::drawFigures(UI& ui, float left, float right) {
         const float lo = std::min(a0, a1), hi = std::max(a0, a1);
         if (hi - lo < 0.2f) return;
         const int n = std::max(2, (int)(std::fabs(to - from) * 60));
-        DrawRing(c, r0 - 1, r1 + 1, lo, hi, n, Fade(col, 0.4f * col.a / 255.0f));
-        DrawRing(c, r0 + 0.3f, r1 - 0.3f, lo, hi, n, col);
+        soft::ring(c, r0 - 1, r1 + 1, lo, hi, n, Fade(col, 0.4f * col.a / 255.0f));
+        soft::ring(c, r0 + 0.3f, r1 - 0.3f, lo, hi, n, col);
     };
     auto rail = [&](Vector2 c, bool onRight) {
         bracket(c, onRight, 0, 1, Fade(BLACK, 0.3f), R - thick - S, R + S);
@@ -101,7 +102,7 @@ void Drive::drawFigures(UI& ui, float left, float right) {
         std::snprintf(buf, sizeof buf, "%d", s.car + 1);
         const float w = ui.figWidth(buf, 56 * S, false);
         ui.fig(buf, xr, topY, 56 * S, kWhite, 0, false);
-        DrawRectangleRec({xr + w + 9 * S, topY + 19 * S, 3 * S, 25 * S}, kSignal);
+        soft::rect({xr + w + 9 * S, topY + 19 * S, 3 * S, 25 * S}, kSignal);
         std::string team = view_->cars()[s.car].team;
         for (const char* end : {" Formula One Team", " F1 Team", " Racing Team", " Team"}) {
             const std::string e = end;
@@ -119,9 +120,9 @@ void Drive::drawFigures(UI& ui, float left, float right) {
         auto pedal = [&](const char* name, float y, float v, Color col) {
             ui.fig(name, xr, y - 10 * S, kLabel, kSoft, 0, true);
             const Rectangle b = {x0, y - 2 * S, x1 - x0, 5 * S};
-            DrawRectangleRec({b.x - 1, b.y - 1, b.width + 2, b.height + 2}, Fade(BLACK, 0.25f));
-            DrawRectangleRec(b, kFaint);
-            DrawRectangleRec({b.x, b.y, b.width * std::clamp(v, 0.0f, 1.0f), b.height}, col);
+            soft::rect({b.x - 1, b.y - 1, b.width + 2, b.height + 2}, Fade(BLACK, 0.25f));
+            soft::rect(b, kFaint);
+            soft::rect({b.x, b.y, b.width * std::clamp(v, 0.0f, 1.0f), b.height}, col);
         };
         pedal("throttle", row(1), throttleCmd_, kWhite);
         pedal("brake", row(2), brakeCmd_, kSignal);
@@ -131,8 +132,8 @@ void Drive::drawFigures(UI& ui, float left, float right) {
             if (!k.have) continue;
             const float w = std::round(ui.figWidth(k.n, 19 * S, false) + 14 * S);
             const Rectangle b = {std::round(x), std::round(row(3) - 11 * S), w, std::round(24 * S)};
-            DrawRectangleRec(b, k.on ? kWhite : Fade(BLACK, 0.22f));
-            if (!k.on) DrawRectangleLinesEx(b, std::max(1.0f, S), kFaint);
+            soft::rect(b, k.on ? kWhite : Fade(BLACK, 0.22f));
+            if (!k.on) soft::frame(b, std::max(1.0f, S), kFaint);
             if (k.on) ui.text(k.n, b.x + w / 2, b.y + b.height / 2, 19 * S, {10, 10, 12, 255}, 1, 0);
             else ui.fig(k.n, b.x + 7 * S, b.y + 2.5f * S, 19 * S, Fade(kWhite, 0.55f), 0, false);
             x += w + 6 * S;
@@ -155,9 +156,9 @@ void Drive::drawFigures(UI& ui, float left, float right) {
         const float life = 1 - std::clamp(cs_.tireWear[axle], 0.0f, 1.0f), temp = cs_.wheelTemp[i];
         const Color tint = tyreTint(temp, comp.tempLo, comp.tempHi);
         const Rectangle r = {std::round(mid + (i % 2 == 0 ? -19 : 19) * S - tw / 2), std::round(axle == 0 ? cy - 5 * S - th : cy + 5 * S), tw, th};
-        DrawRectangleRounded({r.x - 1.5f * S, r.y - 1.5f * S, r.width + 3 * S, r.height + 3 * S}, 0.35f, 5, Fade(BLACK, 0.55f));
-        DrawRectangleRounded(r, 0.3f, 5, Fade(tint, 0.24f));
-        if (life > 0.02f) DrawRectangleRounded({r.x, r.y + r.height * (1 - life), r.width, r.height * life}, 0.3f, 5, life < 0.3f ? mix(kSignal, tint, life / 0.3f) : tint);
+        soft::rounded({r.x - 1.5f * S, r.y - 1.5f * S, r.width + 3 * S, r.height + 3 * S}, 0.35f, 5, Fade(BLACK, 0.55f));
+        soft::rounded(r, 0.3f, 5, Fade(tint, 0.24f));
+        if (life > 0.02f) soft::rounded({r.x, r.y + r.height * (1 - life), r.width, r.height * life}, 0.3f, 5, life < 0.3f ? mix(kSignal, tint, life / 0.3f) : tint);
         std::snprintf(buf, sizeof buf, "%.0f", temp);
         digits(buf, r.x + r.width / 2, axle == 0 ? r.y - 21 * S : r.y + r.height + 2 * S, 19 * S, tint, 1);
     }
