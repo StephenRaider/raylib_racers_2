@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "governor.hpp"
 #include "race.hpp"
 #include "renderer2.hpp"
 #include "race_audio.hpp"
@@ -31,9 +32,14 @@ public:
     void studio(float dt);                     // the menus' picture: the car turning in a dark room
     void frame();                              // the track, from r.camera
     void setPicture(int size, bool blur);      // size: 0 by the frame rate, 1..3 always sharp, balanced, fast
-    void adapt(float dt);                      // steps the picture's size to hold the frame rate
+    void setPace(int pace);                    // Governor::Pace
+    void adapt(float dt);                      // while driving: what the governor makes of this frame's time, s
+    void setLevel(int level) { governor_.put(level), setQuality(quality_); }  // for tests: Governor::look()
+    int rate() const { return governor_.rate(); }  // the frames a second to aim at
+    const Governor& governor() const { return governor_; }
+    float headroom() const { return headroom_; }   // as last asked (below 0: unknown)
     const Renderer::Budget& plain() const { return plain_; }  // what the quality level asks for
-    void fullPicture() { step_ = floorStep_ = 0, slow_ = good_ = 0, avg_ = 1 / 60.0f, setQuality(quality_); }  // undoes adapt()
+    void fullPicture() { governor_.full(), setQuality(quality_); }  // undoes adapt()
     float scale() const { return r.budget.scale; }
 
     Renderer r;
@@ -50,8 +56,9 @@ private:
     bool inStudio_ = false;
     std::vector<Preset> base_;                 // as loaded, before any mixing
     float angle_ = 0.55f;
-    float slow_ = 0, good_ = 0, avg_ = 1 / 60.0f;
-    int step_ = 0, floorStep_ = 0;
+    Governor governor_;
+    int pace_ = 0, governed_ = -1;             // governed_: the conditions it was started for
+    float headroom_ = -1, heatIn_ = 3, wait40_ = 0, reach_ = 1;
 };
 // For the benchmark: changes one value of a quality level before the view is made ("scale", "msaa", "reach" ...).
 void tuneTier(int quality, const std::string& what, float v);

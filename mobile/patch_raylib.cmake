@@ -48,3 +48,20 @@ if(NOT T MATCHES "RRGO: closed")
   endif()
   file(WRITE "${RL_ANDROID}" "#include <unistd.h>\n${T}")
 endif()
+# (A third step.) mobile/src/pacer.cpp decides when a frame is handed over and when the next one begins. The wait comes before raylib
+# looks for events, so that the frame works with fresh ones.
+file(READ "${RL_ANDROID}" T)
+string(REPLACE "\r\n" "\n" T "${T}")
+if(NOT T MATCHES "RRGO pacing")
+  string(REPLACE "    eglSwapBuffers(platform.device, platform.surface);" "    if (rrBeforeSwap) rrBeforeSwap();  // RRGO pacing
+    eglSwapBuffers(platform.device, platform.surface);
+    if (rrAfterSwap) rrAfterSwap();" T "${T}")
+  string(REPLACE "        case APP_CMD_INIT_WINDOW:
+        {" "        case APP_CMD_INIT_WINDOW:
+        {
+            ++rrWindows;" T "${T}")
+  if(NOT T MATCHES "RRGO pacing" OR NOT T MATCHES "INIT_WINDOW:[^}]*rrWindows")
+    message(FATAL_ERROR "raylib's Android frame end changed: look at patch_raylib.cmake again")
+  endif()
+  file(WRITE "${RL_ANDROID}" "void (*rrBeforeSwap)(void) = 0;\nvoid (*rrAfterSwap)(void) = 0;\nint rrWindows = 0;\n${T}")
+endif()

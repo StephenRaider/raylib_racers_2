@@ -174,7 +174,9 @@ public:
     void setBudget(int detail, int nearMap, int farMap, int carMap);
     void shutdown();
     static int checkShaders();  // compiles every program, those for rain and floodlights too; how many failed (tests/shaders)
-    void resize(int width, int height);
+    // The picture's size. roomW, roomH (phones): the targets are made this large and the picture drawn into a part of them, so
+    // that a smaller one of the same room comes without a hitch.
+    void resize(int width, int height, int roomW = 0, int roomH = 0);
     // Edge smoothing and the pictures' format, also while running. compact: light in 32 bits a pixel, half the memory traffic (phones).
     void setTargets(int msaa, bool compact);
 
@@ -344,7 +346,7 @@ private:
     void openImmediate();
     void closeImmediate();
     Matrix wasProj_{}, wasView_{};
-    int w_ = 0, h_ = 0;
+    int w_ = 0, h_ = 0, fullW_ = 0, fullH_ = 0;  // the picture; the targets it is a part of (the same but on phones)
     unsigned fbo_ = 0, color_ = 0, depth_ = 0;
     static constexpr int kMaps = kCascades + 1;    // the last: cascade 1's next version, while it is being drawn
     unsigned shadowFbo_[kMaps] = {}, shadowTex_[kMaps] = {};
@@ -368,7 +370,7 @@ private:
     bool tileMs_ = false;          // (RR_ES3) msFbo_ resolves by itself, inside the chip's tile memory
     unsigned msFbo_ = 0, msColor_ = 0, msDepth_ = 0;  // multisampled scene target, resolved into fbo_ (colour and depth)
     // post-processing: two full-size ping-pong targets and the bloom chain (down and up, half size and smaller)
-    struct Target { unsigned fbo = 0, tex = 0; int w = 0, h = 0; };
+    struct Target { unsigned fbo = 0, tex = 0; int w = 0, h = 0, fullW = 0, fullH = 0; };  // (w, h: the part in use)
     static constexpr int kBloomLevels = 6;
     Target ppA_, ppB_, bloomDown_[kBloomLevels], bloomUp_[kBloomLevels];
     int bloomLevels_ = 0;
@@ -384,6 +386,8 @@ private:
     bool havePrev_ = false;
     void makeTarget(Target& t, int w, int h);
     void freeTarget(Target& t);
+    void fitParts();
+    void setPart(Shader& s, const char* sampler, unsigned tex);  // tells the shader which part of that target is in use
     void runPass(Target& dst, Shader& s, unsigned tex, const std::vector<std::pair<const char*, unsigned>>& samplers = {});
     int cascade_ = 0;
     Matrix lightVP_[kCascades] = {}, viewProj_{};

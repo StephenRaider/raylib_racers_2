@@ -1686,7 +1686,21 @@ std::string forPhone(const char* src, bool fragment) {
     const size_t eol = s.find('\n');
     s.replace(0, eol + 1, std::string("#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DShadow;\n") +
                               "#define PHONE " + std::to_string(3 - gDetail) + "\n");
-    (void)fragment;
+    // The passes after the scene read targets of which only a part may be in use (Renderer::resize). They go on thinking in
+    // 0..1 of the picture: every look at a texture is moved into its part here, and kept from what lies beside it.
+    // (NamePart is 0 for a texture used whole, which is also what a uniform is before it is set.)
+    if (fragment && (s.find("sampler2D texture0;") != std::string::npos || s.find("sampler2D depthTex;") != std::string::npos)) {
+        const std::string mark = "uniform sampler2D ";
+        for (size_t at = 0; (at = s.find(mark, at)) != std::string::npos;) {
+            const size_t end = s.find(';', at);
+            const std::string name = s.substr(at + mark.size(), end - at - mark.size());
+            s.insert(end + 1, " uniform vec4 " + name + "Part;");
+            const std::string look = "texture(" + name + ",", part = "partOf(" + name + ", " + name + "Part,";
+            for (size_t k = 0; (k = s.find(look, k)) != std::string::npos; k += part.size()) s.replace(k, look.size(), part);
+            at = end;
+        }
+        s.insert(s.find("#define PHONE"), "vec4 partOf(sampler2D s, vec4 part, vec2 uv) { return texture(s, min(uv - uv * part.xy, 1.0 - part.zw)); }\n");
+    }
     return s;
 }
 const char* kPassVS = R"(#version 330
@@ -2293,8 +2307,8 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
     soft_ = loadProgram(kSoftVS, std::string(kSoftFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
     rain_ = loadProgram(kSoftVS, std::string(kRainFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
     softMix_ = loadProgram(nullptr, kSoftMixFS);
-    w_ = width;
-    h_ = height;
+    w_ = fullW_ = width;
+    h_ = fullH_ = height;
     createTargets();
     if (!rlFramebufferComplete(fbo_)) {
         if (err) *err = "could not create the HDR framebuffer";
@@ -2331,6 +2345,8 @@ void Renderer::setTargets(int msaa, bool compact) {
 }
 
 void Renderer::createTargets() {
+    const int usedW = w_, usedH = h_;
+    w_ = fullW_, h_ = fullH_;  // (from here to the end: how large they are made)
     fbo_ = rlLoadFramebuffer();
     color_ = lightTexture(w_, h_);
     rlTextureParameters(color_, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
@@ -2391,11 +2407,29 @@ void Renderer::createTargets() {
             msaa_ = 1;
         }
     }
+    w_ = usedW, h_ = usedH;
+    fitParts();
+}
+
+// What each target has of the picture, when that is smaller than they are.
+void Renderer::fitParts() {
+    if (w_ == fullW_ && h_ == fullH_) {
+        auto whole = [](Target& t) { t.w = t.fullW, t.h = t.fullH; };
+        whole(ppA_), whole(ppB_), whole(softT_), whole(ldr_);
+        for (int i = 0; i < kBloomLevels; ++i) whole(bloomDown_[i]), whole(bloomUp_[i]);
+        return;
+    }
+    auto fit = [this](Target& t) {
+        t.w = t.fullW ? std::max(1, (int)((long)t.fullW * w_ / fullW_)) : 0;
+        t.h = t.fullH ? std::max(1, (int)((long)t.fullH * h_ / fullH_)) : 0;
+    };
+    fit(ppA_), fit(ppB_), fit(softT_), fit(ldr_);
+    for (int i = 0; i < kBloomLevels; ++i) fit(bloomDown_[i]), fit(bloomUp_[i]);
 }
 
 void Renderer::makeTarget(Target& t, int w, int h) {
-    t.w = w;
-    t.h = h;
+    t.w = t.fullW = w;
+    t.h = t.fullH = h;
     t.fbo = rlLoadFramebuffer();
     t.tex = &t == &ldr_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1) : &t == &softT_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1) : lightTexture(w, h);  // (the spray needs its alpha)
     rlTextureParameters(t.tex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
@@ -2436,11 +2470,18 @@ void Renderer::freeTargets() {
     }
 }
 
-void Renderer::resize(int width, int height) {
-    if (width == w_ && height == h_) return;
-    freeTargets();
+void Renderer::resize(int width, int height, int roomW, int roomH) {
+    roomW = std::max(width, roomW), roomH = std::max(height, roomH);
+    if (width == w_ && height == h_ && roomW == fullW_ && roomH == fullH_) return;
     w_ = width;
     h_ = height;
+    if (roomW == fullW_ && roomH == fullH_ && fbo_) {
+        fitParts();
+        return;
+    }
+    freeTargets();
+    fullW_ = roomW;
+    fullH_ = roomH;
     createTargets();
 }
 
@@ -2534,7 +2575,7 @@ Sun Renderer::sun() const {
 
 void Renderer::lookFrom(const Camera3D& cam, float lowest) {
     cam_ = cam;
-    camVP_ = MatrixMultiply(MatrixLookAt(cam.position, cam.target, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, (double)w_ / h_, 0.5, 15000.0));
+    camVP_ = MatrixMultiply(MatrixLookAt(cam.position, cam.target, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, (double)fullW_ / fullH_, 0.5, 15000.0));
     camPlanes_.from(camVP_);
     lowest_ = lowest;
     sweep_ = true;
@@ -2762,7 +2803,7 @@ void Renderer::endShadows() {
 void Renderer::beginScene(const Camera3D& cam) {
     cam_ = cam;
     view_ = MatrixLookAt(cam.position, cam.target, cam.up);
-    proj_ = MatrixPerspective(cam.fovy * DEG2RAD, (double)w_ / h_, 0.5, 15000.0);
+    proj_ = MatrixPerspective(cam.fovy * DEG2RAD, (double)fullW_ / fullH_, 0.5, 15000.0);
     const Matrix vp = MatrixMultiply(view_, proj_);
     prevViewProj_ = havePrev_ ? viewProj_ : vp;  // last frame's, for the motion blur
     havePrev_ = true;
@@ -3063,6 +3104,28 @@ static void forget() {
 #endif
 }
 
+void Renderer::setPart(Shader& s, const char* sampler, unsigned tex) {
+#if defined(RR_ES3)
+    float k[4] = {0, 0, 0, 0};
+    auto part = [&](int w, int h, int fw, int fh) {
+        if (w >= fw && h >= fh) return;
+        k[0] = 1.0f - (float)w / fw, k[1] = 1.0f - (float)h / fh, k[2] = 1.0f - (w - 0.5f) / fw, k[3] = 1.0f - (h - 0.5f) / fh;
+    };
+    if (tex == color_ || tex == depth_) part(w_, h_, fullW_, fullH_);
+    for (const Target* t : {&ppA_, &ppB_, &softT_, &ldr_})
+        if (t->tex == tex) part(t->w, t->h, t->fullW, t->fullH);
+    for (int i = 0; i < bloomLevels_; ++i)
+        for (const Target* t : {&bloomDown_[i], &bloomUp_[i]})
+            if (t->tex == tex) part(t->w, t->h, t->fullW, t->fullH);
+    static std::map<std::string, std::string> names;  // (uloc() goes by the address)
+    std::string& name = names[sampler];
+    if (name.empty()) name = std::string(sampler) + "Part";
+    SetShaderValue(s, uloc(s, name.c_str()), k, SHADER_UNIFORM_VEC4);
+#else
+    (void)s, (void)sampler, (void)tex;
+#endif
+}
+
 // One full-screen pass: `src` through `shader` into `dst`. (Render targets are stored bottom-up, hence
 // the flipped source rectangle; every target here has the orientation of the scene's.)
 void Renderer::runPass(Target& dst, Shader& shader, unsigned srcTex, const std::vector<std::pair<const char*, unsigned>>& samplers) {
@@ -3073,6 +3136,8 @@ void Renderer::runPass(Target& dst, Shader& shader, unsigned srcTex, const std::
     BeginTextureMode(rt);
     forget();
     BeginShaderMode(shader);
+    setPart(shader, "texture0", srcTex);
+    for (const auto& sm : samplers) setPart(shader, sm.first, sm.second);
     // (after the shader is begun: switching shaders or targets flushes the batch, which forgets samplers)
     for (const auto& sm : samplers)
         SetShaderValueTexture(shader, uloc(shader, sm.first), Texture2D{sm.second, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
@@ -3227,13 +3292,14 @@ void Renderer::present(int x, int y, int width, int height) {
     // (and so does the upscaling; the tone mapping is then paid for by the small picture's pixels)
     const bool up = !tv && P.upscale > 0 && w_ < width;
     if (up) {
-        if (!ldr_.fbo) makeTarget(ldr_, w_, h_);
+        if (!ldr_.fbo) makeTarget(ldr_, fullW_, fullH_), fitParts();
         tv = &ldr_;
     }
     if (tv) {
         BeginTextureMode(RenderTexture2D{tv->fbo, Texture2D{tv->tex, tv->w, tv->h, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}, {}});
         forget();
     }
+    setPart(tm, "texture0", cur), setPart(tm, "bloomTex", bloomTex), setPart(tm, "depthTex", depth_);
     BeginShaderMode(tm);
     if (P.glare > 0) SetShaderValueTexture(tm, uloc(tm, "depthTex"), Texture2D{depth_, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
     SetShaderValueTexture(tm, uloc(tm, "bloomTex"), Texture2D{bloomTex, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
@@ -3249,6 +3315,7 @@ void Renderer::present(int x, int y, int width, int height) {
     if (up) {
         set2(upscale_, "texel", 1.0f / w_, 1.0f / h_);
         set1(upscale_, "sharp", P.upscale);
+        setPart(upscale_, "texture0", ldr_.tex);
         BeginShaderMode(upscale_);
         DrawTexturePro(Texture2D{ldr_.tex, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8}, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
         EndShaderMode();
@@ -3258,6 +3325,7 @@ void Renderer::present(int x, int y, int width, int height) {
     set2(tvCam_, "texel", line * h_ / w_, line);
     set1(tvCam_, "amount", P.camera);
     set1(tvCam_, "seed", (float)(tvFrame_++ % 61));
+    setPart(tvCam_, "texture0", tv->tex);
     BeginShaderMode(tvCam_);
     DrawTexturePro(Texture2D{tv->tex, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}, {0, 0, (float)w_, (float)-h_},
                    {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
@@ -3276,6 +3344,7 @@ void Renderer::drawRain(float amount, Vector3 light, Vector3 velocity, float sec
     beginSoft();
     const float texel[2] = {1.0f / softT_.w, 1.0f / softT_.h}, zn = 0.5f, zf = 15000.0f;
     SetShaderValue(rain_, uloc(rain_, "texelSize"), texel, SHADER_UNIFORM_VEC2);
+    setPart(rain_, "depthTex", depth_);
     SetShaderValue(rain_, uloc(rain_, "zNear"), &zn, SHADER_UNIFORM_FLOAT);
     SetShaderValue(rain_, uloc(rain_, "zFar"), &zf, SHADER_UNIFORM_FLOAT);
     BeginShaderMode(rain_);
@@ -3409,7 +3478,7 @@ void Renderer::beginSoft() {
 #else
     const int part = 1;
 #endif
-    if (!softT_.fbo) makeTarget(softT_, std::max(w_ / part, 2), std::max(h_ / part, 2));
+    if (!softT_.fbo) makeTarget(softT_, std::max(fullW_ / part, 2), std::max(fullH_ / part, 2)), fitParts();
     rlDrawRenderBatchActive();
     rlEnableFramebuffer(softT_.fbo);
     rlViewport(0, 0, softT_.w, softT_.h);
@@ -3480,6 +3549,7 @@ void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float scre
     const float texel[2] = {1.0f / softT_.w, 1.0f / softT_.h}, zn = 0.5f, zf = 15000.0f, h = halos ? 1.0f : 0.0f;
     SetShaderValue(soft_, uloc(soft_, "tint"), &light, SHADER_UNIFORM_VEC3);
     SetShaderValue(soft_, uloc(soft_, "texelSize"), texel, SHADER_UNIFORM_VEC2);
+    setPart(soft_, "depthTex", depth_);
     SetShaderValue(soft_, uloc(soft_, "zNear"), &zn, SHADER_UNIFORM_FLOAT);
     SetShaderValue(soft_, uloc(soft_, "zFar"), &zf, SHADER_UNIFORM_FLOAT);
     SetShaderValue(soft_, uloc(soft_, "halos"), &h, SHADER_UNIFORM_FLOAT);

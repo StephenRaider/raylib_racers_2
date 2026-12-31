@@ -9,4 +9,8 @@ const char* rrDataDir();
 // The battery's temperature in degrees C (0: unknown) and Android's thermal status 0 none .. 6 shutdown (-1: unknown).
 float batteryTemp();
 int thermalStatus();
+// How much of the way to hard throttling the phone will have gone in so many seconds: 1 = there (below 0: unknown). Android
+// wants to be asked at most every 10 s.
+float thermalHeadroom(int secondsAhead);
+int screenBestHz();  // the fastest refresh of the screen
 bool prepareData(const std::function<void(float)>& progress, std::string* err);

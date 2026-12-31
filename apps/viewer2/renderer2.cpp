@@ -1452,7 +1452,12 @@ void Renderer::fitTargets() {
     p_->gr.post.upscale = budget.upscale;
     p_->scene.setReach(budget.nearReach, budget.farReach);
     const int w = std::max(2, (int)(GetScreenWidth() * budget.scale + 0.5f)), h = std::max(2, (int)(GetScreenHeight() * budget.scale + 0.5f));
+#if defined(RR_ES3)
+    const float room = std::max(budget.room, budget.scale);
+    p_->gr.resize(w, h, std::max(2, (int)(GetScreenWidth() * room + 0.5f)), std::max(2, (int)(GetScreenHeight() * room + 0.5f)));
+#else
     if (w != p_->gr.width() || h != p_->gr.height()) p_->gr.resize(w, h);
+#endif
 }
 
 const std::vector<Preset>& Renderer::presets() const { return p_->presets; }
