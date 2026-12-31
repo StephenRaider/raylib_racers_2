@@ -39,6 +39,11 @@ public:
 
     void updateCamera(const rr::Race& race, int focus, CamMode mode, float dt);
     Rectangle carBox(int focus) const;  // where that car stands on the screen (empty behind the camera)
+    // The cars in the picture, for labels: the point above each car's roof on the screen, how long the car looks there (px),
+    // and whether it is in plain sight or behind something;
+    // above: the camera looks down on it (at is then the middle of the car).
+    struct CarMark { int car; Vector2 at; float size; bool seen, above; };
+    std::vector<CarMark> carMarks() const;
     float angleHeld() const;  // s the trackside camera on air has been on
     void draw(const rr::Race& race, int focus, const ViewOptions& opt);
     // RR_CAM_STATS (cam_stats.hpp): after updateCamera, in place of draw; and the figures at the end.

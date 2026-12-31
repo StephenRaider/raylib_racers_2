@@ -1,7 +1,7 @@
-// The race HUD of the two follow cameras: figures that stand in the picture on either side of the car, without panels.
-// Small, so that the car stays the larger thing. Left: the lap, the tyres inside an arc of KERS charge, lap times and fuel. Right: the place and the driver, speed and gear inside
-// an arc of revs, pedals and DRS. White, black and red; other colours only where they carry a meaning (a tyre out of
-// its window, a flag).
+// The race HUD: figures that stand in the picture without panels, on either side of the car in the follow views and
+// ahead of the driver in the T-cam; the views from outside have none, only labels over the cars if they are asked for. Small, so that the car stays the larger thing. Left: the lap, the tyres inside an arc
+// of KERS charge, lap times and fuel. Right: the place and the driver, speed inside an arc of revs, the gear, pedals and
+// DRS. White, black and red; other colours only where they carry a meaning (a tyre out of its window, a flag).
 #include "hud.hpp"
 
 #include "rlgl.h"
@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <cstring>
 
 namespace {
@@ -25,6 +26,30 @@ const Color kSignal = {232, 32, 38, 255};   // the one accent
 const char* ordinal(int n) {
     if (n % 100 >= 11 && n % 100 <= 13) return "th";
     return n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th";
+}
+
+// "BATTLE FOR P3" -> "Battle for P3": the captions come in capitals. Codes and names with digits keep theirs.
+std::string sentence(const std::string& s) {
+    std::string o;
+    bool first = true;
+    for (size_t i = 0; i < s.size();) {
+        size_t j = i;
+        bool digit = false;
+        while (j < s.size() && s[j] != ' ') digit |= std::isdigit((unsigned char)s[j]) != 0, ++j;
+        for (size_t k = i; k < j; ++k) o += digit || (first && k == i) ? s[k] : (char)std::tolower((unsigned char)s[k]);
+        first = first && j == i;
+        while (j < s.size() && s[j] == ' ') o += s[j++];
+        i = j;
+    }
+    return o;
+}
+
+// The driver's name without the car's number, which would read as another place.
+std::string driver(const rr::Car& c) {
+    const char* who = c.name.c_str();
+    if (carNumber(c.name))
+        while (*who && (std::isdigit((unsigned char)*who) || *who == ' ' || *who == '#')) ++who;
+    return *who ? who : c.name;
 }
 
 // White in its window; a muted blue below it, a muted red above.
@@ -64,23 +89,38 @@ void Hud::digits(const char* s, float x, float y, float size, Color c, int align
     }
 }
 
+// All that lies over the picture in a race.
 void Hud::drawFollow(const rr::Race& race, const HudState& st) {
+    if (st.focus < 0 || st.focus >= (int)race.cars().size()) return;
+    if (st.showLabels) drawLabels(race, st);
+    drawNotices(race, st);
+    if (!st.figures()) return;
+    drawFigures(race, st);
+    if (st.qualifying) drawFollowQuali(race, st);
+    else drawFollowTower(race, st);
+    drawFollowMap(race, st);
+}
+
+void Hud::drawFigures(const rr::Race& race, const HudState& st) {
     const rr::Car& c = race.cars()[st.focus];
     const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight(), S = std::clamp(H / 1080.0f, 0.75f, 3.0f);
     char buf[128];
 
-    // Where the figures stand: beside the car, going part of the way with it as the camera swings.
+    // Where the figures stand: in the follow views beside the car, going part of the way with it as the camera swings;
+    // in the T-cam either side of the road ahead, the rows of text on the front tyres.
+    const bool beside = st.carBox.width > 0 && st.camera != CAM_TCAM;
     FollowAnim& fa = followAnim_;
-    const float wantX = W / 2 + std::clamp((st.carBox.x + st.carBox.width / 2 - W / 2) * 0.9f, -0.14f * W, 0.14f * W);
+    const float wantX = W / 2 + (beside ? std::clamp((st.carBox.x + st.carBox.width / 2 - W / 2) * 0.9f, -0.14f * W, 0.14f * W) : 0);
     const float R = 74 * S, thick = 6.5f * S;  // small: the car is the larger thing in the picture
     // the arcs stand on the line the car stands on (its box has a margin below the wheels), with room below them for four rows of text
-    const float wantY = std::clamp(st.carBox.y + st.carBox.height * 0.91f, 0.62f * H, H - 158 * S) - R;
-    const float wantHalf = std::clamp(st.carBox.width / 2 + 50 * S, 0.09f * W, 0.25f * W);
+    const float wantY = (beside ? std::clamp(st.carBox.y + st.carBox.height * 0.91f, 0.62f * H, H - 158 * S) : 0.625f * H) - R;
+    const float wantHalf = beside ? std::clamp(st.carBox.width / 2 + 50 * S, 0.09f * W, 0.25f * W) : 0.12f * W;
     const float rpm = std::clamp(c.state.rpm / c.phys.maxRpm, 0.0f, 1.0f);
     const float store = std::clamp(c.state.kersCharge / std::max(1.0f, c.phys.kersStore), 0.0f, 1.0f);
     const float fuel = std::clamp(c.state.fuel / std::max(1.0f, c.phys.fuelCapacity), 0.0f, 1.0f);
     const bool hasKers = c.phys.kersPower > 0, hasDrs = c.phys.drsDragScale < 1.0f;
     if (!fa.started || fa.car != st.focus) fa.rpm = rpm, fa.store = store, fa.pos = {}, fa.car = st.focus;
+    if (fa.camera != st.camera) fa.started = false, fa.camera = st.camera;
     if (!fa.started) fa.x = wantX, fa.y = wantY, fa.half = wantHalf, fa.started = true;
     fa.x = anim::approach(fa.x, wantX, dt_, 0.25f);
     fa.y = anim::approach(fa.y, wantY, dt_, 0.4f);
@@ -137,12 +177,9 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
         const float w = figWidth(buf, 56 * S, false), wo = figWidth(ordinal(fa.pos.current), 24 * S, true);
         fig(buf, xr, topY + (1 - t) * 10 * S, 56 * S, Fade(kWhite, t), -1, false);
         fig(ordinal(fa.pos.current), xr + w + 3 * S, topY + 6 * S, 24 * S, kWhite, -1, true);
-        const char* who = c.name.c_str();  // (without the car's number, which would read as another place)
-        if (carNumber(c.name))
-            while (*who && (std::isdigit((unsigned char)*who) || *who == ' ' || *who == '#')) ++who;
         const float nx = xr + w + wo + 15 * S;
         DrawRectangleRec({nx, topY + 19 * S, 3 * S, 25 * S}, kSignal);
-        fig(*who ? who : c.name.c_str(), nx + 10 * S, topY + 16 * S, 31 * S, kWhite, -1, false);
+        fig(driver(c).c_str(), nx + 10 * S, topY + 16 * S, 31 * S, kWhite, -1, false);
     }
 
     // under the arc: revs, and the pedals, white to go and red to stop
@@ -259,37 +296,143 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
         if (!plan.empty()) fig(plan.c_str(), W / 2, H - 36 * S, 21 * S, kSoft, 0, true);
     }
 
-    // ---- top middle: flags and penalties; the camera's name for a moment after a change
+}
+
+// Top middle: the camera's name for a moment after a change; with the figures, flags and penalties too.
+void Hud::drawNotices(const rr::Race& race, const HudState& st) {
+    const rr::Car& c = race.cars()[st.focus];
+    const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight(), S = std::clamp(H / 1080.0f, 0.75f, 3.0f);
+    FollowAnim& fa = followAnim_;
+    char buf[128];
     float y = 20 * S;
-    auto notice = [&](const std::string& s, Color mark) {
+    auto notice = [&](const std::string& s, Color mark, float a = 1) {
         const float w = figWidth(s.c_str(), 24 * S, false) + 46 * S;
         const Rectangle b = {(W - w) / 2, y, w, 36 * S};
-        DrawRectangleRec(b, Fade(kBlack, 0.82f));
-        DrawRectangleRec({b.x, b.y, 8 * S, b.height}, mark);
-        DrawTextEx(figures_, s.c_str(), {b.x + 27 * S, b.y + 5 * S}, 24 * S, 0, kWhite);
+        DrawRectangleRec(b, Fade(kBlack, 0.78f * a));
+        DrawRectangleRec({b.x, b.y, 5 * S, b.height}, Fade(mark, a));
+        DrawTextEx(small_, s.c_str(), {std::round(b.x + 24 * S), std::round(b.y + 6 * S)}, 24 * S, 0, Fade(kWhite, a));
         y += 42 * S;
     };
-    const Color yellow = {250, 215, 30, 255}, blue = {60, 125, 255, 255};
-    if (race.config().session == RR_SESSION_RACE && race.config().neutral && race.vscState() == RR_VSC_ACTIVE) notice("Virtual safety car, no overtaking", yellow);
-    else if (race.config().session == RR_SESSION_RACE && race.config().neutral && race.vscState() == RR_VSC_ENDING) notice("Virtual safety car ending", Color{90, 200, 120, 255});
-    if (c.held) notice("Held by the marshals", yellow);
-    else if (c.flagState == RR_FLAG_DOUBLE_YELLOW) notice("Double yellow, be ready to stop", yellow);
-    else if (c.flagState != RR_FLAG_GREEN) notice("Yellow flag, no overtaking", yellow);
-    if (c.blueCar >= 0) notice("Blue flag, let " + shortName(race.cars()[c.blueCar].name, race.cars()[c.blueCar].robotName) + " by", blue);
-    if (c.penalties > 0) {
-        if (c.penaltyOwed > 0) std::snprintf(buf, sizeof buf, "Penalty +%.0f s, %.0f s to serve", c.penaltyTime, c.penaltyOwed);
-        else std::snprintf(buf, sizeof buf, "Penalty +%.0f s", c.penaltyTime);
-        notice(buf, kSignal);
+    if (st.figures()) {
+        const Color yellow = {250, 215, 30, 255}, blue = {60, 125, 255, 255};
+        if (race.config().session == RR_SESSION_RACE && race.config().neutral && race.vscState() == RR_VSC_ACTIVE) notice("Virtual safety car, no overtaking", yellow);
+        else if (race.config().session == RR_SESSION_RACE && race.config().neutral && race.vscState() == RR_VSC_ENDING) notice("Virtual safety car ending", Color{90, 200, 120, 255});
+        if (c.held) notice("Held by the marshals", yellow);
+        else if (c.flagState == RR_FLAG_DOUBLE_YELLOW) notice("Double yellow, be ready to stop", yellow);
+        else if (c.flagState != RR_FLAG_GREEN) notice("Yellow flag, no overtaking", yellow);
+        if (c.blueCar >= 0) notice("Blue flag, let " + shortName(race.cars()[c.blueCar].name, race.cars()[c.blueCar].robotName) + " by", blue);
+        if (c.penalties > 0) {
+            if (c.penaltyOwed > 0) std::snprintf(buf, sizeof buf, "Penalty +%.0f s, %.0f s to serve", c.penaltyTime, c.penaltyOwed);
+            else std::snprintf(buf, sizeof buf, "Penalty +%.0f s", c.penaltyTime);
+            notice(buf, kSignal);
+        }
     }
+    // the camera's name, and what the director shows, for a moment after a change
+    static const char* cams[] = {"Follow", "Cinematic", "TV", "Helicopter", "Top down", "Orbit", "Dynamic follow", "T-cam", "Nose", "Director"};
     static const char* gfx[] = {"low", "medium", "high"};
-    std::snprintf(buf, sizeof buf, "%s%s   graphics %s   F1 for help", st.camera == CAM_DYNAMIC ? "Dynamic follow" : "Follow",
-                  st.muted ? "   sound off" : "", gfx[std::clamp(st.view.quality, 0, 2)]);
-    if (fa.said != buf) fa.said = buf, fa.saidAge = 0;
+    std::string said = st.camera >= 0 && st.camera < CAM_COUNT ? cams[st.camera] : "";
+    if (st.camera == CAM_DIRECTOR && !st.directorCaption.empty()) said += "   " + sentence(st.directorCaption);
+    if (st.followLeader) said += "   following the leader";
+    if (st.muted) said += "   sound off";
+    said += std::string("   graphics ") + gfx[std::clamp(st.view.quality, 0, 2)] + "   F1 for help";
+    if (fa.said != said) fa.said = said, fa.saidAge = 0;
     fa.saidAge += dt_;
-    if (!settle && fa.saidAge < 3) fig(buf, W / 2, y + 4 * S, 22 * S, Fade(kWhite, anim::clamp01((3 - fa.saidAge) / 0.6f)), 0, true);
+    if (!settle && fa.saidAge < 3) notice(said, kWhite, anim::clamp01((3 - fa.saidAge) / 0.5f));
+    if (st.qualifying) {
+        std::snprintf(buf, sizeof buf, "%s, run %d of %d", sentence(st.sessionTitle).c_str(), st.qualiRun, st.qualiRuns);
+        notice(std::string(buf) + "     Enter: skip it     Shift+Enter: skip the rest", kSignal);
+    }
+}
 
-    if (!st.qualifying) drawFollowTower(race, st);
-    drawFollowMap(race, st);
+// Over every car in the picture, to one side: place, driver and speed underlined, with an
+// angled line down to the car and a soft dark blur behind the text. The
+// nearest cars' labels lie lowest; one that would cover another moves up. They fade when a car goes behind something.
+void Hud::drawLabels(const rr::Race& race, const HudState& st) {
+    const float S = std::clamp(GetScreenHeight() / 1080.0f, 0.75f, 3.0f);
+    std::map<int, HudState::Label> now;
+    for (const HudState::Label& l : st.labels)
+        if (l.car >= 0 && l.car < (int)race.cars().size() && !race.cars()[l.car].dnf && !(l.car == st.focus && (st.figures() || st.camera == CAM_NOSE)))
+            now[l.car] = l;
+    std::vector<HudState::Label> order;
+    for (const auto& [car, l] : now) order.push_back(l);
+    std::sort(order.begin(), order.end(), [](const HudState::Label& a, const HudState::Label& b) { return a.size > b.size; });
+    for (int i = 0; i < (int)race.cars().size(); ++i)
+        if (!now.count(i)) labelAnims_[i] = {};
+    if (!shade_.id) {
+        Image im = GenImageColor(96, 96, BLANK);
+        auto fall = [](int i) { const float t = std::min(i, 95 - i) / 47.0f; return t * t * (3 - 2 * t); };
+        for (int y = 0; y < 96; ++y)
+            for (int x = 0; x < 96; ++x) ImageDrawPixel(&im, x, y, Fade(WHITE, fall(x) * fall(y)));
+        shade_ = LoadTextureFromImage(im);
+        UnloadImage(im);
+        SetTextureFilter(shade_, TEXTURE_FILTER_BILINEAR);
+    }
+    std::vector<Rectangle> placed;
+    if (st.figures() && followAnim_.started) {  // clear of the figures
+        const FollowAnim& fa = followAnim_;
+        placed.push_back({fa.x + fa.half - 45 * S, fa.y - 140 * S, 320 * S, 300 * S});
+        placed.push_back({fa.x - fa.half - 170 * S, fa.y - 140 * S, 200 * S, 300 * S});
+    }
+    struct Box { Rectangle r; Vector2 at; int car; float alpha, text; bool left; };
+    std::vector<Box> boxes;
+    char buf[32];
+    for (const HudState::Label& l : order) {
+        LabelAnim& a = labelAnims_[l.car];
+        const bool isNew = a.alpha <= 0;
+        const float text = std::round((l.size < 60 ? 22 : l.size < 160 ? 25 : 29) * S), h = std::round(text * 1.2f);
+        const float w = std::round(figWidth("00", text, false) + figWidth(driver(race.cars()[l.car]).c_str(), text, false) + figWidth("000 km/h", text * 0.86f, true) + 14 * S);
+        // up and to the right, or to the left where that is taken
+        const float side = (l.above ? 0.28f : 0.05f) * std::min(l.size, 420 * S) + 14 * S, up = l.above ? 4 * S : std::clamp(0.045f * l.size, 7 * S, 18 * S);
+        const float base = l.at.y - up - h;
+        auto spot = [&](bool left) { return Rectangle{left ? l.at.x - side - w : l.at.x + side, base, w, h}; };
+        auto bad = [&](bool left) {
+            const Rectangle q = spot(left);
+            if (q.x < 8 * S || q.x + w > GetScreenWidth() - 8 * S) return true;
+            return std::any_of(placed.begin(), placed.end(), [&](const Rectangle& p) { return CheckCollisionRecs({q.x - 3, q.y - 2, w + 6, h + 4}, p); });
+        };
+        if (isNew) a.left = false;
+        if (bad(a.left) && !bad(!a.left)) a.left = !a.left;  // (else it stays on its side)
+        Rectangle r = spot(a.left);
+        for (size_t tries = 0; tries <= placed.size(); ++tries)
+            for (const Rectangle& p : placed)
+                if (CheckCollisionRecs({r.x - 3, r.y - 2, r.width + 6, r.height + 4}, p)) r.y = p.y - h - 3 * S;
+        // (a queue of cars far off: no more than four labels high)
+        const bool high = !l.above && base - r.y > 3.5f * (h + 3 * S);
+        const float want = l.seen && !high ? anim::clamp01((l.size - 18) / 10) : 0;
+        a.alpha = settle ? want : anim::approach(a.alpha, want, dt_, want > a.alpha ? 0.12f : 0.2f);
+        if (a.alpha < 0.03f) continue;
+        a.lift = isNew || settle ? base - r.y : anim::approach(a.lift, base - r.y, dt_, 0.15f);
+        r.y = base - a.lift;
+        a.side = isNew || settle ? r.x - l.at.x : anim::approach(a.side, r.x - l.at.x, dt_, 0.12f);
+        r.x = l.at.x + a.side;
+        if (r.y < 4 * S) continue;
+        placed.push_back(r);
+        boxes.push_back({r, l.at, l.car, a.alpha, text, r.x + 0.5f * w < l.at.x});
+    }
+    for (size_t k = boxes.size(); k-- > 0;) {  // the far ones first
+        const Box& b = boxes[k];
+        const rr::Car& c = race.cars()[b.car];
+        const bool mine = b.car == st.focus;
+        const Rectangle r = {std::round(b.r.x), std::round(b.r.y), b.r.width, b.r.height};
+        const float ly = r.y + r.height, x0 = b.left ? r.x + r.width : r.x, x1 = b.left ? r.x : r.x + r.width;
+        const Color ink = mine ? kSignal : kWhite;
+        auto stroke = [&](Vector2 p, Vector2 q, float a) {  // (a soft pass and a fine one: the HUD has no antialiasing)
+            DrawLineEx(p, q, 2.4f * S, Fade(ink, 0.22f * a * b.alpha));
+            DrawLineEx(p, q, std::max(1.0f, 1.1f * S), Fade(ink, a * b.alpha));
+        };
+        // a soft dark blur under the text, without an edge
+        const float mx = 0.9f * r.height, my = 0.5f * r.height;
+        DrawTextureNPatch(shade_, {{0, 0, 96, 96}, 47, 47, 47, 47, NPATCH_NINE_PATCH}, {r.x - mx, r.y - my, r.width + 2 * mx, r.height + 2 * my}, {0, 0}, 0,
+                          Fade(BLACK, 0.62f * b.alpha));
+        stroke(b.at, {x0, ly}, 0.9f);
+        stroke({x0, ly}, {x1, ly}, 0.9f);
+        const float ty = r.y + (r.height - b.text) / 2 - S, low = b.text * 0.14f, small = b.text * 0.84f;
+        std::snprintf(buf, sizeof buf, "%d", c.position);
+        fig(buf, r.x + S, ty, b.text, Fade(kWhite, b.alpha), -1, false);
+        fig(driver(c).c_str(), r.x + figWidth(buf, b.text, false) + 9 * S, ty, b.text, Fade(kWhite, b.alpha), -1, false);
+        std::snprintf(buf, sizeof buf, "%.0f km/h", rr::length(c.state.velWorld()) * 3.6f);
+        fig(buf, r.x + r.width - S, ty + low, small, Fade(kWhite, 0.9f * b.alpha), 1, true);
+    }
 }
 
 // The order: a column of places, the followed car in white. Rows lie where the other views' tower has them, so a
@@ -308,6 +451,13 @@ void Hud::drawFollowTower(const rr::Race& race, const HudState& st) {
     fig(buf, x + w - 10, 41, 22, kSoft, 1, true);
     DrawRectangleRec({x, 79, w, 3}, kSignal);
     DrawRectangleGradientH((int)x, (int)top, (int)w, (int)(order.size() * rowH), Fade(kBlack, 0.72f), Fade(kBlack, 0.55f));
+    // the race's fastest lap: its holder's row shows the time for a while
+    int fastest = -1;
+    for (size_t i = 0; i < cars.size(); ++i)
+        if (cars[i].bestLap > 0 && (fastest < 0 || cars[i].bestLap < cars[fastest].bestLap)) fastest = (int)i;
+    if (fastest >= 0 && (fastest != fastestCar_ || cars[fastest].bestLap != fastestTime_))
+        fastestAge_ = fastestCar_ < 0 && settle ? 99.0f : 0.0f, fastestCar_ = fastest, fastestTime_ = cars[fastest].bestLap;
+    fastestAge_ += dt_;
     for (size_t p = 0; p < order.size(); ++p) {
         const int i = order[p];
         const rr::Car& c = cars[i];
@@ -317,6 +467,11 @@ void Hud::drawFollowTower(const rr::Race& race, const HudState& st) {
         a.y.update(dt_);
         a.focus.update(i == st.focus, dt_, 0.15f, 0.25f);
         a.hover.update(i == hover, dt_, 0.08f, 0.2f);
+        // the stop in the box: timed while the crew works, then shown a few seconds more
+        if (c.pitState == RR_PIT_SERVICE) {
+            if (a.pitStart < 0) a.pitStart = (float)race.time();
+            a.pitTime = (float)race.time() - a.pitStart, a.pitShown = 0;
+        } else a.pitStart = -1, a.pitShown += dt_;
         const float y = top + a.y.value() * rowH, f = a.focus.value();
         if (f > 0.01f) DrawRectangleRec({x, y, w, rowH}, Fade(kWhite, 0.96f * f));
         if (a.hover.value() > 0) DrawRectangleRec({x, y, w, rowH}, Fade(WHITE, 0.10f * a.hover.value()));
@@ -331,15 +486,115 @@ void Hud::drawFollowTower(const rr::Race& race, const HudState& st) {
         put(shortName(c.name, c.robotName).c_str(), x + 36, 22, ink, -1, false);
         if (const int num = carNumber(c.name)) std::snprintf(buf, sizeof buf, "%d", num), put(buf, x + 80, 16, dim, -1, true);
         if (c.penalties > 0 && !c.dnf) DrawRectangleRec({x + w, y + 4, 4, rowH - 8}, kSignal);
-        bool word = false;
+        bool word = false, best = false;
         if (c.dnf) std::snprintf(buf, sizeof buf, "out"), word = true;
+        else if (a.pitTime > 0 && a.pitShown < 4) std::snprintf(buf, sizeof buf, "%.1f s", a.pitTime);
+        else if (i == fastestCar_ && fastestAge_ < 5) std::snprintf(buf, sizeof buf, "%s", lapTime(fastestTime_).c_str()), best = true;
         else if (c.pitState != RR_PIT_NONE && !c.finished) std::snprintf(buf, sizeof buf, "in pit"), word = true;
         else if (p == 0) std::snprintf(buf, sizeof buf, "%s", c.finished ? "winner" : "leader"), word = true;
         else if (c.lapsBehind > 0 && !c.finished) std::snprintf(buf, sizeof buf, "+%d lap%s", c.lapsBehind, c.lapsBehind > 1 ? "s" : ""), word = true;
         else if (c.gap < 0) std::snprintf(buf, sizeof buf, "-");
         else std::snprintf(buf, sizeof buf, "+%.2f", c.gap);
-        put(buf, x + w - 28, word ? 17 : 19, word ? dim : ink, 1, word);
+        put(buf, x + w - 28, word ? 17 : 19, best ? kSignal : word ? dim : ink, 1, word);
         put(c.state.compound == RR_TIRE_SOFT ? "S" : c.state.compound == RR_TIRE_HARD ? "H" : "M", x + w - 13, 18, dim, 0, false);
+    }
+}
+
+// Practice and qualifying: the times so far, the car on track in white.
+void Hud::drawFollowQuali(const rr::Race& race, const HudState& st) {
+    const float x = 16, top = 82, rowH = 27, w = 230;
+    char buf[64];
+    const rr::Car& car = race.cars()[0];
+    std::snprintf(buf, sizeof buf, "Lap %d/%d", car.currentLap(race.laps()), race.laps());
+    DrawRectangleGradientH((int)x, 22, (int)w, 57, Fade(kBlack, 0.85f), Fade(kBlack, 0.72f));
+    fig(sentence(st.sessionTitle).c_str(), x + 10, 35, 30, kWhite, -1, false);
+    fig(buf, x + w - 10, 41, 22, kSoft, 1, true);
+    DrawRectangleRec({x, 79, w, 3}, kSignal);
+    DrawRectangleGradientH((int)x, (int)top, (int)w, (int)(st.quali.size() * rowH), Fade(kBlack, 0.72f), Fade(kBlack, 0.55f));
+    const float pole = st.quali.empty() ? 0 : st.quali[0].time;
+    for (size_t p = 0; p < st.quali.size(); ++p) {
+        const QualiLine& q = st.quali[p];
+        RowAnim& a = qualiRows_[q.name];
+        a.lastRow = (int)p;
+        a.y.set((float)p, 0.55f);
+        a.y.update(dt_);
+        a.focus.update(q.running, dt_, 0.15f, 0.25f);
+        const float y = top + a.y.value() * rowH, f = a.focus.value();
+        if (f > 0.01f) DrawRectangleRec({x, y, w, rowH}, Fade(kWhite, 0.96f * f));
+        const Color ink = anim::mix(q.time > 0 ? kWhite : kSoft, kBlack, f), dim = anim::mix(kSoft, Fade(kBlack, 0.65f), f);
+        auto put = [&](const char* s, float px, float size, Color col, int align, bool label) {
+            const Font& fo = label ? label_ : small_;
+            const float tw = MeasureTextEx(fo, s, size, 0).x;
+            DrawTextEx(fo, s, {std::round(align < 0 ? px : align > 0 ? px - tw : px - tw / 2), std::round(y + (rowH - size) / 2)}, size, 0, col);
+        };
+        std::snprintf(buf, sizeof buf, "%zu", p + 1);
+        put(buf, x + 18, 20, dim, 0, false);
+        put(shortName(q.name).c_str(), x + 36, 22, ink, -1, false);
+        if (const int num = carNumber(q.name)) std::snprintf(buf, sizeof buf, "%d", num), put(buf, x + 80, 16, dim, -1, true);
+        if (q.running) put("on track", x + w - 10, 17, dim, 1, true);
+        else if (q.time <= 0) put("-", x + w - 10, 19, dim, 1, false);
+        else {
+            if (p) std::snprintf(buf, sizeof buf, "+%.3f", q.time - pole);
+            put(p ? buf : lapTime(q.time).c_str(), x + w - 10, 19, ink, 1, false);
+        }
+    }
+}
+
+// Start lights, the pause, and what to press once a race of a championship is over.
+void Hud::drawSignals(const rr::Race& race, const HudState& st) {
+    const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight(), S = std::clamp(H / 1080.0f, 0.75f, 3.0f);
+    if (st.lights > -1.5f) {
+        // one red light a second, then all out and go
+        const int on = st.lights > 0 ? std::min(5, (int)(6.0f - st.lights)) : 0;
+        const float r = 21 * S, step = 60 * S, w = 5 * step + 24 * S, h = 72 * S, x = (W - w) / 2, y = H * 0.25f;
+        if (st.lights > 0) {
+            DrawRectangleRec({x, y, w, h}, Fade(kBlack, 0.82f));
+            for (int i = 0; i < 5; ++i) {
+                const Vector2 c = {x + 12 * S + (i + 0.5f) * step, y + h / 2};
+                DrawCircleSector(c, r, 0, 360, 48, i < on ? kSignal : Color{44, 44, 48, 255});
+            }
+        } else {
+            DrawRectangleRec({x, y, w, h}, kWhite);
+            const Vector2 t = MeasureTextEx(figures_, "Go", 64 * S, 0);
+            DrawTextEx(figures_, "Go", {std::round((W - t.x) / 2), std::round(y + (h - t.y) / 2)}, 64 * S, 0, kBlack);
+        }
+    }
+    if (st.paused && !race.isOver()) {
+        const float w = 300 * S, h = 104 * S, x = std::round((W - w) / 2), y = std::round(H * 0.25f);
+        DrawRectangleRec({x, y, w, h}, Fade(kBlack, 0.82f));
+        DrawRectangleRec({x, y, w, 4 * S}, kSignal);
+        fig("Paused", W / 2, y + 12 * S, 52 * S, kWhite, 0, false);
+        fig("Space to go on", W / 2, y + 66 * S, 22 * S, kSoft, 0, true);
+    }
+    if (race.isOver() && !st.notice.empty()) {
+        const float w = figWidth(st.notice.c_str(), 24 * S, false) + 52 * S;
+        const Rectangle b = {std::round((W - w) / 2), H - 98 * S, w, 42 * S};
+        DrawRectangleRec(b, kWhite);
+        DrawRectangleRec({b.x, b.y, 6 * S, b.height}, kSignal);
+        DrawTextEx(small_, st.notice.c_str(), {std::round(b.x + 29 * S), std::round(b.y + 9 * S)}, 24 * S, 0, kBlack);
+    }
+}
+
+void Hud::drawHelp() {
+    struct Line { const char *key, *does; };
+    static const Line lines[] = {
+        {"Tab, Right", "next car"}, {"Left", "previous car"}, {"1 to 9", "the car in that place"}, {"L", "follow the leader"},
+        {"C, Shift+C", "next, previous camera"}, {"F2 to F8", "follow, cinematic, TV, helicopter, top down, orbit, dynamic follow"},
+        {"T, B", "T-cam, nose camera"}, {"F9", "TV director"}, {"Mouse drag", "turn the orbit camera"},
+        {"Wheel", "zoom (orbit, helicopter, top down)"}, {"H", "hide all this"}, {"V", "names and speeds over the cars"}, {"F1", "close this"},
+        {"Space", "pause"}, {"+, -", "speed of time"}, {"N", "one step (paused)"}, {"R", "restart the race"}, {"Esc", "race setup"},
+        {"M", "sound on or off"}, {"Q, F10", "graphics quality"}, {"K", "next sky and weather"}, {";  '", "turn the sun"},
+        {",  .", "exposure"}, {"P, S", "robot paths, range finders"}, {"G", "results window on or off"}, {"F12", "screenshot"}};
+    constexpr int n = sizeof lines / sizeof lines[0], half = n / 2;
+    const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight(), S = std::clamp(H / 1080.0f, 0.75f, 3.0f);
+    const float w = 1180 * S, h = (96 + half * 34) * S, x = std::round((W - w) / 2), y = std::round((H - h) / 2);
+    DrawRectangleRec({x, y, w, h}, Fade(kBlack, 0.88f));
+    DrawRectangleRec({x, y, w, 4 * S}, kSignal);
+    fig("Keys", x + 32 * S, y + 22 * S, 40 * S, kWhite, -1, false);
+    for (int i = 0; i < n; ++i) {
+        const float cx = x + (i < half ? 32 : 760) * S, cy = y + (80 + (i % half) * 34) * S;
+        fig(lines[i].key, cx, cy, 22 * S, kWhite, -1, false);
+        fig(lines[i].does, cx + 120 * S, cy, 22 * S, kSoft, -1, true);
     }
 }
 

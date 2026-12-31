@@ -85,6 +85,7 @@ std::string usage(const char* prog, bool viewer) {
              "                        so grip, tyres and lap times are the same in all of them\n"
              "  --sun-turn DEG        turn the sky and its sun about the vertical (RR2 viewer; ; and ' turn it live)\n"
              "  --stock N             the followed car (--focus) drives stock car N, 1..11 (2 is the Mercedes in its own livery), the others a mix of the rest\n"
+             "  --labels              position, name and speed over every car in the picture (V toggles them)\n"
              "  --focus N             follow car N (0 = first --car); default: whoever leads\n"
              "  --bench SECONDS       vsync off, no frame cap: print average FPS and 1% lows after SECONDS, then exit\n"
              "  --screenshot FILE     save a screenshot at --at seconds of race time, then exit\n"
@@ -196,6 +197,7 @@ bool parseArgs(int argc, char** argv, RaceConfig& cfg, bool viewer, bool& wantHe
             else if (viewer && a == "--preset") cfg.preset = need(i, a);
             else if (viewer && a == "--sun-turn") cfg.sunTurn = std::stof(need(i, a));
             else if (viewer && a == "--stock") cfg.stockCar = std::clamp(std::stoi(need(i, a)), 0, 11);
+            else if (viewer && a == "--labels") cfg.labels = true;
             else if (viewer && a == "--focus") cfg.focus = std::stoi(need(i, a));
             else if (viewer && a == "--no-menu") cfg.noMenu = true;
             else if (viewer && a == "--mute") cfg.mute = true;

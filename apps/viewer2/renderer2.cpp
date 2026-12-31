@@ -852,6 +852,33 @@ Rectangle Renderer::carBox(int focus) const {
     return {x0, y0, x1 - x0, y1 - y0};
 }
 
+std::vector<Renderer::CarMark> Renderer::carMarks() const {
+    std::vector<CarMark> out;
+    const Vector3 look = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+    const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight(), focal = 0.5f * H / std::tan(camera.fovy * DEG2RAD * 0.5f);
+    const Occluders& occ = p_->scene.occluders();
+    for (int i = 0; i < (int)p_->cars.size(); ++i) {
+        const CarRender* cr = p_->car(i);
+        if (!cr) continue;
+        const Vector3 top = Vector3Add(cr->origin(), {0, 1.05f, 0});
+        const float ahead = Vector3DotProduct(Vector3Subtract(top, camera.position), look);
+        if (ahead < 1.0f) continue;
+        const bool above = look.y < -0.5f;
+        const Vector2 at = GetWorldToScreen(above ? Vector3Add(cr->origin(), {0, 0.4f, 0}) : top, camera);
+        const float size = 4.6f * focal / ahead;
+        if (at.x < -0.1f * size || at.x > W + 0.1f * size || at.y < 0 || at.y > H + 0.2f * size || size < 12) continue;
+        // in sight: neither the scenery nor a brow of the road in between
+        const float dist = Vector3Distance(top, camera.position);
+        bool seen = occ.hit(camera.position, top, std::min(1.5f, dist)) < 0;
+        for (int k = 1; k < 12 && seen; ++k) {
+            const Vector3 q = Vector3Lerp(camera.position, top, k / 12.0f);
+            seen = q.y > p_->scene.groundHeight(q.x, q.z);
+        }
+        out.push_back({i, at, size, seen, above});
+    }
+    return out;
+}
+
 float Renderer::angleHeld() const { return p_->tvHeld; }
 
 void Renderer::reportCamera(const std::string& track) const { p_->stats.report(track); }

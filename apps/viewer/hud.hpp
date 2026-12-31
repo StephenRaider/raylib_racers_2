@@ -45,8 +45,14 @@ struct HudState {
     // Race-end screen: which window, and whether it is shown at all (G).
     int resultsWindow = 0;
     bool showResults = true;
-    // Where the followed car stands on the screen, in a follow view: its HUD is built round it. Empty: the usual panels.
+    // Where the followed car stands on the screen, in a follow view: its HUD is built round it. Empty: in the corners.
     Rectangle carBox{};
+    // Labels over the cars in the picture (V): the point over the roof, the car's length on the screen, whether it is in sight and seen from above.
+    struct Label { int car; Vector2 at; float size; bool seen, above; };
+    bool showLabels = false;
+    std::vector<Label> labels;
+    // The figures and the order go with the views from the car; from outside the picture is left alone.
+    bool figures() const { return camera == CAM_CHASE || camera == CAM_DYNAMIC || camera == CAM_TCAM; }
 };
 
 // The testing screen: what is shown and where the cursor is.
@@ -109,13 +115,9 @@ private:
     // the race HUD's building blocks: a slanted band, a tyre compound badge
     void band(Rectangle r, Color c, float slant = 8);
     void compoundBadge(Vector2 c, float r, int compound, float alpha = 1);
-    void towerHeader(float x, float w, const char* label, int now, int total, const char* line2, const char* clock,
-                     const char* corner);
     // readies 2D drawing and advances the HUD's animations; resets them when a new race starts
     void animate(const rr::Race& race);
 
-    void drawTower(const rr::Race& race, const HudState& st);
-    void drawMinimap(const rr::Race& race, const HudState& st);
     void drawCarPanel(const rr::Race& race, const HudState& st, float px = -1, float py = -1);
     // testing screen parts (hud_test.cpp)
     struct Plot {
@@ -165,9 +167,13 @@ private:
     void drawGridPage(const MenuState& m, std::vector<MenuHit>& hits);
     void drawTestStatsPage(const MenuState& m, std::vector<MenuHit>& hits);
     void drawRunsPage(const MenuState& m, std::vector<MenuHit>& hits);
-    void drawQualiTower(const rr::Race& race, const HudState& st);
-    // the follow cameras' HUD (hud_follow.cpp); align -1 left, 0 middle, 1 right; label: the small slanted face
+    // the race HUD (hud_follow.cpp): beside the car in the follow views, in the lower corners in the others; align -1 left, 0 middle, 1 right; label: the small slanted face
     void drawFollow(const rr::Race& race, const HudState& st);
+    void drawSignals(const rr::Race& race, const HudState& st);   // start lights, pause, what to press next
+    void drawFollowQuali(const rr::Race& race, const HudState& st);
+    void drawFigures(const rr::Race& race, const HudState& st);
+    void drawNotices(const rr::Race& race, const HudState& st);
+    void drawLabels(const rr::Race& race, const HudState& st);
     void drawFollowTower(const rr::Race& race, const HudState& st);
     void drawFollowMap(const rr::Race& race, const HudState& st);
     void fig(const char* s, float x, float y, float size, Color c, int align, bool label);
@@ -204,6 +210,7 @@ private:
     } panelAnim_;
     struct FollowAnim {
         bool started = false;
+        int camera = -1;
         int car = -1;
         float x = 0, y = 0, half = 0;      // where the figures stand
         float rpm = 0, store = 0, shift = 0;
@@ -211,6 +218,8 @@ private:
         std::string said;                  // the camera line, and s since it changed
         float saidAge = 99;
     } followAnim_;
+    struct LabelAnim { float alpha = 0, lift = 0, side = 0; bool left = false; };
+    anim::Keyed<int, LabelAnim> labelAnims_;
     int fastestCar_ = -1;                // holder of the race's fastest lap, its time, s since it was set
     float fastestTime_ = 0, fastestAge_ = 99;
     float dt_ = 0, clock_ = 0;
@@ -220,11 +229,9 @@ private:
     Font regular_{}, bold_{}, mono_{}, figures_{}, small_{}, label_{};  // (small_: the figures cut for small sizes)
     bool ownFonts_ = false;
     std::vector<rr::Vec2> outline_;  // centreline samples for the minimap
-    // The minimap's track (road, DRS zones, start line) never changes in a race: drawn once, large, into a texture.
-    RenderTexture2D map_{};
-    bool mapDrawn_ = false;
-    RenderTexture2D followMap_{};  // the follow views' map, and the scale it was drawn at
+    // The map's track never changes in a race: drawn once, large, into a texture. The scale it was drawn at.
+    RenderTexture2D followMap_{};
+    Texture2D shade_{};  // the soft patch behind the labels
     float followMapScale_ = 0;
-    void drawMapTexture(const rr::Track& tr, float w, float h, float scale);
     float minX_ = 0, minY_ = 0, maxX_ = 1, maxY_ = 1, trackWidth_ = 14;
 };
