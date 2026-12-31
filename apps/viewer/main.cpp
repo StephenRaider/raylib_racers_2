@@ -1616,6 +1616,10 @@ int main(int argc, char** argv) {
         ClearBackground(BLACK);
         renderer->draw(*race, inMenu ? race->order()[0] : st.focus, st.view);
         RR_PROF(mark("hud"));
+        st.carBox = {};
+#ifdef RR2_RENDERER
+        if (!inMenu && !testing && (st.camera == CAM_CHASE || st.camera == CAM_DYNAMIC)) st.carBox = renderer->carBox(st.focus);
+#endif
         if (inMenu) hud->drawMenu(menu, menuHits);
         else if (phase == Phase::QualiDone || phase == Phase::PracticeDone) hud->drawQualiResults(st);
         else if (testing) hud->drawTest(*race, st, tv, testHits);

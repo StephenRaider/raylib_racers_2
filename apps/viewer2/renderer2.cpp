@@ -1,4 +1,5 @@
 #include "renderer2.hpp"
+#include "../viewer/dynamic_cam.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +29,7 @@ namespace {
 Vector3 W2(rr::Vec2 v, float h = 0) { return {v.x, h, -v.y}; }
 constexpr int kCarModels = 11;  // assets/cars/f1_2013_01 .. 11
 
-const char* kCamNames[CAM_COUNT] = {"FOLLOW", "CINEMATIC", "TV", "HELICOPTER", "TOP DOWN", "ORBIT", "OVERVIEW", "T-CAM", "NOSE", "DIRECTOR"};
+const char* kCamNames[CAM_COUNT] = {"FOLLOW", "CINEMATIC", "TV", "HELICOPTER", "TOP DOWN", "ORBIT", "DYNAMIC FOLLOW", "T-CAM", "NOSE", "DIRECTOR"};
 
 }  // namespace
 
@@ -92,6 +93,7 @@ struct Renderer::Impl {
     Vector3 eye{}, look{};
     bool init = false;
     CamMode lastMode = CAM_COUNT;
+    DynamicCam dynamicCam;
     int lastFocus = -1;
     float orbitYaw = 0.6f, orbitPitch = 0.25f, orbitDist = 9.0f;
     tv::Cameras tvCams;
@@ -774,12 +776,14 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
             c.fovy = 45;
             break;
         }
-        case CAM_OVERVIEW: {
-            const Vector3 m = p.scene.centre();
-            const float ext = p.scene.extent();
-            c.target = m;
-            c.position = Vector3Add(m, {0, ext * 0.95f, ext * 0.45f});
-            c.fovy = 45;
+        case CAM_DYNAMIC: {
+            const rr::Car& car = race.cars()[focus];
+            const rr::Vec2 v = car.state.velWorld();
+            DynamicCam::Input in{o, f, {v.x, 0, -v.y}, car.state.ax, car.state.ay, car.state.yawRate,
+                                 std::max(car.state.drsFlap, car.state.kersPowerNow > 1000 ? 1.0f : 0.0f), !car.onTrack};
+            if (!p.init) p.dynamicCam.reset();
+            p.dynamicCam.update(in, dt, c);
+            c.position.y = std::max(c.position.y, p.scene.groundHeight(c.position.x, c.position.z) + 0.6f);
             break;
         }
         case CAM_TCAM:  // above and just behind the driver, the airbox camera of the era
@@ -833,6 +837,21 @@ void Renderer::sampleCamera(const rr::Race& race, int focus, CamMode mode, float
     p.synced = false;
 }
 
+Rectangle Renderer::carBox(int focus) const {
+    const CarRender* cr = focus >= 0 ? p_->car(focus) : nullptr;
+    if (!cr) return {};
+    const Vector3 look = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (int i = 0; i < 8; ++i) {
+        const Vector3 at = Vector3Add(cr->origin(), Vector3Add(Vector3Scale(cr->left(), i & 1 ? 0.95f : -0.95f),
+                                      Vector3Add(Vector3Scale(cr->up(), i & 2 ? 0.95f : 0.0f), Vector3Scale(cr->forward(), i & 4 ? 2.3f : -2.3f))));
+        if (Vector3DotProduct(Vector3Subtract(at, camera.position), look) < 0.5f) return {};
+        const Vector2 s = GetWorldToScreen(at, camera);
+        x0 = std::min(x0, s.x), x1 = std::max(x1, s.x), y0 = std::min(y0, s.y), y1 = std::max(y1, s.y);
+    }
+    return {x0, y0, x1 - x0, y1 - y0};
+}
+
 float Renderer::angleHeld() const { return p_->tvHeld; }
 
 void Renderer::reportCamera(const std::string& track) const { p_->stats.report(track); }
@@ -841,7 +860,7 @@ void Renderer::reportCamera(const std::string& track) const { p_->stats.report(t
 //  - lens depth of field where the shot is a real lens (cinematic, TV): the car in focus, the
 //    background and any fence in front of the lens soft; a longer lens blurs more.
 //  - a slight blur of far-off things on every camera that looks along the ground.
-//  - camera motion blur where the camera moves or pans (not the top-down, overview and orbit views),
+//  - camera motion blur where the camera moves or pans (not the top-down and orbit views),
 //    with the followed car kept sharp.
 //  - a little bloom everywhere.
 void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
@@ -853,7 +872,7 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
     const bool full = opt.quality >= 2;
     CarRender* cr = car(lastFocus);
     const bool lens = lastMode == CAM_CINEMATIC || lastMode == CAM_TV;
-    const bool ground = lastMode != CAM_TOP && lastMode != CAM_OVERVIEW;
+    const bool ground = lastMode != CAM_TOP;
     const float tanHalf = std::tan(cam.fovy * DEG2RAD * 0.5f);
     P.bloom = 0.35f + 0.1f * gr.haze;
     P.ao = full ? 0.7f : 0.5f;
@@ -895,6 +914,7 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
     // motion blur
     float shutter = 0;
     switch (lastMode) {
+        case CAM_DYNAMIC:
         case CAM_CHASE: shutter = 0.45f; break;
         case CAM_CINEMATIC: shutter = 0.35f; break;
         case CAM_TV: shutter = 0.5f; break;
@@ -1235,7 +1255,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         rainEyeV = !camCut && past > 1e-4 && past < 0.2 ? Vector3Scale(Vector3Subtract(cam.position, rainEye), (float)(1.0 / past)) : Vector3{};
         rainEye = cam.position, rainTime = now;
     }
-    if (q.rain > 0 && lastMode != CAM_TOP && lastMode != CAM_OVERVIEW) {
+    if (q.rain > 0 && lastMode != CAM_TOP) {
         const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.15f), Vector3Scale(q.floodFill, 0.30f));
         gr.drawRain(q.rain, light, {1.3f, -8.5f, 0.7f}, (float)std::fmod(now, 600.0), rainEyeV);
     }

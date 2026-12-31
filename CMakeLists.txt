@@ -115,7 +115,7 @@ if(RR_BUILD_VIEWER)
     apps/viewer/surface_sound.cpp
     apps/viewer/race_audio.cpp
     apps/viewer/menu.cpp
-    apps/viewer/hud_test.cpp apps/viewer/hud_results.cpp apps/viewer/hud_menu.cpp
+    apps/viewer/hud_test.cpp apps/viewer/hud_results.cpp apps/viewer/hud_menu.cpp apps/viewer/hud_follow.cpp
     apps/viewer/test_figures.cpp
     apps/viewer/liveries.cpp apps/viewer/short_names.cpp apps/viewer/hud_icons.cpp
     apps/viewer/scenery.cpp)
@@ -155,6 +155,7 @@ if(RR_BUILD_VIEWER)
     apps/viewer/main.cpp
     apps/viewer/director.cpp
     apps/viewer/hud.cpp apps/viewer/hud_results.cpp apps/viewer/hud_menu.cpp apps/viewer/hud_test.cpp
+    apps/viewer/hud_follow.cpp
     apps/viewer/menu.cpp apps/viewer/test_figures.cpp apps/viewer/liveries.cpp
     apps/viewer/short_names.cpp apps/viewer/hud_icons.cpp
     apps/viewer/engine_sound.cpp apps/viewer/surface_sound.cpp apps/viewer/race_audio.cpp

@@ -73,6 +73,7 @@ Removed (no longer used): `asphalt`, `grass`, `gravel`, `dirt` (ambientCG). `asp
 | `assets/cars/f1_gearari/*` | `Gearari-FBX.fbx` (named in its `car.json`) | not recorded in the repository | **not recorded: the project owner should confirm** | see its README | car |
 | `assets/sound/exhaust_f1v10.wav` | `smooth_35.wav`, https://github.com/ange-yaghi/engine-sim | Ange Yaghi | **MIT** (copy beside it) | renamed | engine sound |
 | `assets/fonts/DejaVu*.ttf` | https://dejavu-fonts.github.io | DejaVu fonts team | **Bitstream Vera / DejaVu** (copy beside them) | none | HUD |
+| `assets/fonts/BarlowSemiCondensed-*.ttf` | https://github.com/google/fonts/tree/main/ofl/barlowsemicondensed | The Barlow Project Authors (Jeremy Tribby) | **SIL OFL 1.1** (`BARLOW_OFL.txt` beside them) | none | HUD of the follow views |
 
 ## Original work
 

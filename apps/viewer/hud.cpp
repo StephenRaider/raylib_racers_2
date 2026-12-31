@@ -52,6 +52,8 @@ void Hud::init(const rr::Track& track, const std::string& assetsDir) {
     regular_ = loadFont(dir + "DejaVuSans.ttf", 48);
     bold_ = loadFont(dir + "DejaVuSans-Bold.ttf", 64);
     mono_ = loadFont(dir + "DejaVuSansMono.ttf", 48);
+    figures_ = loadFont(dir + "BarlowSemiCondensed-SemiBold.ttf", 120);
+    label_ = loadFont(dir + "BarlowSemiCondensed-MediumItalic.ttf", 64);
     ownFonts_ = true;
 
     outline_.clear();
@@ -72,7 +74,7 @@ void Hud::shutdown() {
     map_ = {};
     mapDrawn_ = false;
     if (!ownFonts_) return;
-    for (Font* f : {&regular_, &bold_, &mono_})
+    for (Font* f : {&regular_, &bold_, &mono_, &figures_, &label_})
         if (f->texture.id != GetFontDefault().texture.id) UnloadFont(*f);
 }
 
@@ -126,6 +128,7 @@ void Hud::animate(const rr::Race& race) {
         towerRows_.clear();
         qualiRows_.clear();
         panelAnim_ = PanelAnim{};
+        followAnim_ = FollowAnim{};
         fastestCar_ = -1;
         fastestAge_ = 99;
     }
@@ -137,7 +140,11 @@ void Hud::draw(const rr::Race& race, const HudState& st) {
     animate(race);
     // the race-end windows take the screen; G hides them to show the tower again
     const bool results = race.isOver() && st.showResults && !st.qualifying;
-    if (st.showHud) {
+    const bool follow = st.carBox.width > 0 && !results;
+    if (st.showHud && follow) {
+        if (st.qualifying) drawQualiTower(race, st);
+        drawFollow(race, st);
+    } else if (st.showHud) {
         if (st.qualifying) drawQualiTower(race, st);
         else if (!results) drawTower(race, st);
         if (!results) {
@@ -781,7 +788,7 @@ void Hud::drawHelp() {
     const char* lines[] = {
         "Tab / Right   next car",       "Left          previous car",       "1-9           focus car by position",
         "L             follow the leader", "C / Shift+C   next / prev camera", "T / B         T-cam (roll hoop) / nose camera",
-        "F2-F8         follow, cinematic, TV, heli, top, orbit, overview",   "F9            the TV director (the last camera)",
+        "F2-F8         follow, cinematic, TV, heli, top, orbit, dynamic follow",   "F9            the TV director (the last camera)",
         "Mouse drag    orbit (orbit cam)", "Wheel         zoom (orbit, heli, top)",
         "Space         pause",          "+ / -         simulation speed",  "N             single step (paused)",
         "R             restart race",   "P             robot paths",       "S             range finders",

@@ -77,7 +77,7 @@ std::string usage(const char* prog, bool viewer) {
              "  --width N --height N  window size (default 1600x900)\n"
              "  --fullscreen\n"
              "  --speed X             start at X times real time\n"
-             "  --camera N            0 follow, 1 cinematic, 2 TV, 3 helicopter, 4 top down, 5 orbit, 6 overview, 7 T-cam, 8 nose, 9 director\n"
+             "  --camera N            0 follow, 1 cinematic, 2 TV, 3 helicopter, 4 top down, 5 orbit, 6 dynamic follow, 7 T-cam, 8 nose, 9 director\n"
              "  --quality N           graphics 0 low, 1 medium, 2 high (default)\n"
              "  --look N              lighting: 0 partly cloudy, 1 mud road, 2 overcast, 3 sunny haze, 4 broadcast, the default (RR2 viewer; K cycles)\n"
              "  --preset NAME         weather and time of day: clear, partly_cloudy, overcast, damp, rain, heavy_rain, dusk, night\n"

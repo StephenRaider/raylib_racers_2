@@ -45,6 +45,8 @@ struct HudState {
     // Race-end screen: which window, and whether it is shown at all (G).
     int resultsWindow = 0;
     bool showResults = true;
+    // Where the followed car stands on the screen, in a follow view: its HUD is built round it. Empty: the usual panels.
+    Rectangle carBox{};
 };
 
 // The testing screen: what is shown and where the cursor is.
@@ -164,6 +166,13 @@ private:
     void drawTestStatsPage(const MenuState& m, std::vector<MenuHit>& hits);
     void drawRunsPage(const MenuState& m, std::vector<MenuHit>& hits);
     void drawQualiTower(const rr::Race& race, const HudState& st);
+    // the follow cameras' HUD (hud_follow.cpp); align -1 left, 0 middle, 1 right; label: the small slanted face
+    void drawFollow(const rr::Race& race, const HudState& st);
+    void drawFollowTower(const rr::Race& race, const HudState& st);
+    void drawFollowMap(const rr::Race& race, const HudState& st);
+    void fig(const char* s, float x, float y, float size, Color c, int align, bool label);
+    float figWidth(const char* s, float size, bool label);
+    void digits(const char* s, float x, float y, float size, Color c, int align);
 public:
     // Qualifying classification between the sessions, with the race start prompt.
     void drawQualiResults(const HudState& st);
@@ -193,13 +202,22 @@ private:
         float rpm = 0;
         bool started = false;
     } panelAnim_;
+    struct FollowAnim {
+        bool started = false;
+        int car = -1;
+        float x = 0, y = 0, half = 0;      // where the figures stand
+        float rpm = 0, store = 0, shift = 0;
+        anim::Crossfade<int> pos;
+        std::string said;                  // the camera line, and s since it changed
+        float saidAge = 99;
+    } followAnim_;
     int fastestCar_ = -1;                // holder of the race's fastest lap, its time, s since it was set
     float fastestTime_ = 0, fastestAge_ = 99;
     float dt_ = 0, clock_ = 0;
     const rr::Race* animRace_ = nullptr;
     double animTime_ = 0;
 
-    Font regular_{}, bold_{}, mono_{};
+    Font regular_{}, bold_{}, mono_{}, figures_{}, label_{};
     bool ownFonts_ = false;
     std::vector<rr::Vec2> outline_;  // centreline samples for the minimap
     // The minimap's track (road, DRS zones, start line) never changes in a race: drawn once, large, into a texture.

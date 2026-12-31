@@ -11,10 +11,10 @@
 #include "gfx.hpp"
 #include "race.hpp"
 
-// Follow, cinematic, trackside TV, helicopter, top-down, free orbit, whole-track overview.
+// Follow, cinematic, trackside TV, helicopter, top-down, free orbit, dynamic follow (dynamic_cam.hpp).
 // CAM_DIRECTOR is the viewer's TV director picking cars and shots; the renderer only sees the shot it picked.
 // (the director is the last mode, so the C key reaches it after all the others)
-enum CamMode { CAM_CHASE = 0, CAM_CINEMATIC, CAM_TV, CAM_HELI, CAM_TOP, CAM_ORBIT, CAM_OVERVIEW, CAM_TCAM, CAM_NOSE, CAM_DIRECTOR, CAM_COUNT };
+enum CamMode { CAM_CHASE = 0, CAM_CINEMATIC, CAM_TV, CAM_HELI, CAM_TOP, CAM_ORBIT, CAM_DYNAMIC, CAM_TCAM, CAM_NOSE, CAM_DIRECTOR, CAM_COUNT };
 const char* camName(CamMode mode);
 
 struct ViewOptions {
@@ -38,6 +38,7 @@ public:
     void shutdown();
 
     void updateCamera(const rr::Race& race, int focus, CamMode mode, float dt);
+    Rectangle carBox(int focus) const;  // where that car stands on the screen (empty behind the camera)
     float angleHeld() const;  // s the trackside camera on air has been on
     void draw(const rr::Race& race, int focus, const ViewOptions& opt);
     // RR_CAM_STATS (cam_stats.hpp): after updateCamera, in place of draw; and the figures at the end.

@@ -84,7 +84,7 @@ of times real time for experiments, or in a raylib 3D viewer to watch them.
 
 | | |
 |---|---|
-| ![Director camera](docs/images/rr2_director.jpg) | ![Overview camera](docs/images/rr2_overview.jpg) |
+| ![Director camera](docs/images/rr2_director.jpg) | ![Dynamic follow camera](docs/images/rr2_dynamic.jpg) |
 | ![Cinematic camera](docs/images/rr2_cinematic.jpg) | ![Helicopter camera](docs/images/rr2_helicopter.jpg) |
 | ![Orbit camera](docs/images/rr2_orbit.jpg) | ![TV camera](docs/images/rr2_tv.jpg) |
 | ![Testing menu](docs/images/rr2_testing_menu.jpg) | ![Testing: dashboard over the live car](docs/images/rr2_testing_dashboard.jpg) |
@@ -257,7 +257,7 @@ The advertising boards round the circuits are plain PNGs in `assets/branding`: r
 Click a car in the timing tower to watch it. Viewer keys: `Tab`/arrows change car, `1`-`9` focus by position, `L` goes back
 to following the leader (the default), `C` / `Shift+C` cycle the cameras and
 `F2`-`F8` pick one: follow, cinematic (eases between framings around the car),
-TV, helicopter, top down, orbit, overview (`F9` is the director, the last camera in the `C` cycle; leaving it returns to the car you were following; in `rr_viewer2`
+TV, helicopter, top down, orbit, dynamic follow (low and close, on springs: it swings, leans and widens with the car) (`F9` is the director, the last camera in the `C` cycle; leaving it returns to the car you were following; in `rr_viewer2`
 `T` is the roll-hoop camera and `B` the nose camera, both also in the `C` cycle,
 and `K` picks the next look (three skies, a muted "sunny haze" look with a low warm sun, glare and lens ghosts, the TV broadcast look it starts in, then eight weather and time presets from clear to heavy rain, dusk and night, also `--preset NAME`; they change the picture only, never grip; turn the sun with `;` `'` to face it), `;` and `'` turn the sun, `,` and `.` change the
 exposure). The mouse wheel zooms the orbit,
@@ -533,7 +533,7 @@ tracks/                  circuit, oval, Highmoor Ridge and seven real-inspired c
 tests/                   surface checks and test robots (ctest)
 docs/                    robot guide, competition rules, to-do list
 specs/                   car specs and development rules (JSON)
-assets/fonts/            DejaVu fonts for the HUD (see DEJAVU_LICENSE.txt)
+assets/fonts/            DejaVu and Barlow fonts for the HUD (see DEJAVU_LICENSE.txt, BARLOW_OFL.txt)
 assets/materials/        PBR texture sets (albedo, normal, ORM); assets/sky/: HDRI skies
 assets/cars/f1_gearari/  F1 car: body and wheel glTF, car.json, liveries (see its README)
 ```
