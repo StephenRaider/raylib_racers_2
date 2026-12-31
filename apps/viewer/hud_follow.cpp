@@ -42,8 +42,8 @@ void Hud::fig(const char* s, float x, float y, float size, Color c, int align, b
     const float left = std::round(align < 0 ? x : align > 0 ? x - w : x - w / 2);
     y = std::round(y);
     const float a = c.a / 255.0f, d = std::max(1.0f, size * 0.035f);
-    for (const Vector2 o : {Vector2{-d, 0}, Vector2{d, 0}, Vector2{0, -d}, Vector2{d, d}, Vector2{d * 0.7f, d * 1.7f}})
-        DrawTextEx(f, s, {left + o.x, y + o.y}, size, 0, Fade(BLACK, (size < 30 * GetScreenHeight() / 1080.0f ? 0.62f : 0.3f) * a));
+    for (const Vector2 o : {Vector2{-d, 0}, Vector2{d, 0}, Vector2{0, -d}, Vector2{d, d}, Vector2{-d, d}, Vector2{d, -d}, Vector2{-d, -d}, Vector2{d * 0.7f, d * 1.7f}})
+        DrawTextEx(f, s, {left + o.x, y + o.y}, size, 0, Fade(BLACK, (size < 30 * GetScreenHeight() / 1080.0f ? 0.7f : 0.4f) * a));
     DrawTextEx(f, s, {left, y}, size, 0, c);
 }
 
@@ -102,19 +102,12 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
         DrawRing(g, r0 + 0.3f, r1 - 0.3f, lo, hi, n, col);
     };
     auto rail = [&](Vector2 g, bool right) {
-        for (int i = 3; i >= 1; --i) bracket(g, right, 0, 1, Fade(BLACK, 0.09f), R - thick - i * S, R + i * S);
+        bracket(g, right, 0, 1, Fade(BLACK, 0.3f), R - thick - S, R + S);
         bracket(g, right, 0, 1, kFaint, R - thick, R);
     };
 
-    // ---- right: revs, gear and speed
+    // ---- right: revs and speed, the gear outside the arc
     const Vector2 gr = {xr, cy}, gl = {xl, cy};
-    // a breath of shade behind each side, so that white reads on a kerb or a painted line
-    for (const float mid : {xl - 16 * S, xr + 20 * S})
-        DrawCircleGradient((int)mid, (int)cy, 2.05f * R, Fade(BLACK, 0.36f), Fade(BLACK, 0.0f));
-    DrawCircleGradient((int)(xr + 66 * S), (int)(topY + 26 * S), 96 * S, Fade(BLACK, 0.34f), Fade(BLACK, 0.0f));
-    DrawCircleGradient((int)(xl - 34 * S), (int)(topY + 26 * S), 70 * S, Fade(BLACK, 0.24f), Fade(BLACK, 0.0f));
-    for (const float mid : {xl - 62 * S, xr + 70 * S})
-        DrawCircleGradient((int)mid, (int)row(1), 128 * S, Fade(BLACK, 0.46f), Fade(BLACK, 0.0f));
     rail(gr, true);
     constexpr float kRed = 0.90f;
     bracket(gr, true, kRed, 1, Fade(kSignal, 0.55f), R - thick, R);
@@ -126,12 +119,13 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
         const Vector2 d = {std::cos(a), std::sin(a)};
         DrawLineEx(Vector2Add(gr, Vector2Scale(d, R - thick)), Vector2Add(gr, Vector2Scale(d, R)), 1.5f * S, Fade(kBlack, 0.7f));
     }
-    const float inX = xr + 18 * S;  // the middle of what the arc encloses
+    const float inX = xr + 13 * S;  // the middle of what the arc encloses
     const std::string gear = c.state.gear < 0 ? "R" : c.state.gear == 0 ? "N" : std::to_string(c.state.gear);
-    fig(gear.c_str(), inX, cy - 63 * S, 35 * S, anim::mix(kWhite, kSignal, fa.shift), 0, false);
+    const float outside = R + 28 * S;  // of the gear, and of the bolt that mirrors it
+    fig(gear.c_str(), xr + outside, cy - 27 * S, 50 * S, anim::mix(kWhite, kSignal, fa.shift), 0, false);
     std::snprintf(buf, sizeof buf, "%.0f", rr::length(c.state.velWorld()) * 3.6f);
-    digits(buf, inX, cy - 33 * S, 58 * S, kWhite, 0);
-    fig("km/h", inX, cy + 22 * S, 20 * S, kSoft, 0, true);
+    digits(buf, inX, cy - 42 * S, 60 * S, kWhite, 0);
+    fig("km/h", inX, cy + 16 * S, 20 * S, kSoft, 0, true);
 
     // the place, and who holds it
     {
@@ -200,6 +194,31 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
     // window. They stand well clear of the arc: its inner edge is 67 px from the centre, their furthest corner 61.
     rail(gl, false);
     bracket(gl, false, 0, hasKers ? fa.store : fuel, kWhite, R - thick, R);
+    if (hasKers) {
+        // the bolt: white and filling as the brakes charge the store, red and draining as it is spent, else unlit
+        const float want = c.state.kersPowerNow > 1000 ? 1.0f : c.state.kersPowerNow < -1000 ? -1.0f : 0.0f;
+        fa.flow = settle ? want : anim::approach(fa.flow, want, dt_, 0.08f);
+        fa.flowAge = std::fabs(fa.flow) < 0.1f ? 0 : fa.flowAge + dt_;
+        const Vector2 at = {std::round(xl - outside), std::round(cy)};
+        const float h = 22 * S;  // half its height
+        auto bolt = [&](float dx, float dy, Color col) {
+            auto p = [&](float x, float y) { return Vector2{at.x + dx + x * h, at.y + dy + y * h}; };
+            const Vector2 a = p(0.18f, -1), b = p(-0.58f, 0.14f), l = p(-0.06f, 0.14f), d = p(-0.18f, 1), e = p(0.58f, -0.14f), r = p(0.06f, -0.14f);
+            DrawTriangle(a, b, l, col), DrawTriangle(a, l, r, col), DrawTriangle(l, d, e, col), DrawTriangle(l, e, r, col);
+        };
+        for (const Vector2 o : {Vector2{-1.5f, 0}, Vector2{1.5f, 0}, Vector2{0, -1.5f}, Vector2{1, 2}}) bolt(o.x * S, o.y * S, Fade(BLACK, 0.3f));
+        bolt(0, 0, Color{132, 134, 138, 255});
+        const float lit = std::min(1.0f, std::fabs(fa.flow));
+        if (lit > 0.05f) {
+            const float turn = settle ? 0.72f : std::fmod(fa.flowAge / 0.9f, 1.0f);
+            const float level = fa.flow > 0 ? 1 - turn * 0.8f : 0.2f + turn * 0.8f;
+            const Color col = Fade(fa.flow > 0 ? kSignal : kWhite, lit);
+            bolt(0, 0, anim::mix({132, 134, 138, 255}, fa.flow > 0 ? Color{138, 34, 38, 255} : Color{150, 152, 156, 255}, lit));
+            BeginScissorMode((int)(at.x - h), (int)std::lround(at.y + h - 2 * h * level), (int)(2 * h), (int)std::ceil(2 * h * level) + 1);
+            bolt(0, 0, col);
+            EndScissorMode();
+        }
+    }
     {
         const rr::Compound& comp = rr::compoundInfo(c.state.compound);
         const float tw = std::round(14 * S), th = std::round(23 * S), mid = xl - 8 * S;
