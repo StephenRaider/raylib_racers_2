@@ -63,6 +63,11 @@ typedef void (*CapFn)(unsigned);
 typedef void (*DelFn)(int, const unsigned*);
 typedef void (*TexImageFn)(unsigned, int, int, int, int, int, unsigned, unsigned, const void*);
 TexImageFn texImage2D;
+#if defined(RR_ES3)
+typedef void (*CompressedFn)(unsigned, int, unsigned, int, int, int, int, const void*);
+CompressedFn compressedTexImage2D;
+bool astc = false, astcDecodeMode = false;  // (can read ASTC; can be told to unpack it to 8 bits)
+#endif
 GenFn genTextures;
 BindFn bindTexture;
 GenFn genRenderbuffers;
@@ -125,6 +130,7 @@ bool load() {
     typedef void (*GetIntFn)(unsigned, int*);
     const GetStringFn getStringi = (GetStringFn)glfwGetProcAddress("glGetStringi");
     const GetIntFn getInteger = (GetIntFn)glfwGetProcAddress("glGetIntegerv");
+    compressedTexImage2D = (CompressedFn)glfwGetProcAddress("glCompressedTexImage2D");
     int n = 0;
     bool one = false, two = false;
     if (getStringi && getInteger) getInteger(0x821D /* NUM_EXTENSIONS */, &n);
@@ -132,6 +138,8 @@ bool load() {
         const char* e = (const char*)getStringi(0x1F03 /* EXTENSIONS */, (unsigned)i);
         if (e && !std::strcmp(e, "GL_EXT_multisampled_render_to_texture")) one = true;
         if (e && !std::strcmp(e, "GL_EXT_multisampled_render_to_texture2")) two = true;  // (depth textures too)
+        if (e && !std::strcmp(e, "GL_KHR_texture_compression_astc_ldr")) astc = compressedTexImage2D != nullptr;
+        if (e && !std::strcmp(e, "GL_EXT_texture_compression_astc_decode_mode")) astcDecodeMode = true;
     }
     framebufferTexture2DMultisample = one && two ? (TexMsFn)glfwGetProcAddress("glFramebufferTexture2DMultisampleEXT") : nullptr;
     if (!drawElements || !invalidateFramebuffer || !bufferData || !bufferSubData || !bindBuffer) return false;
@@ -1787,6 +1795,21 @@ Texture2D floatTexture(const std::vector<float>& rgb, int w, int h, bool repeatU
     return t;
 }
 
+#if defined(RR_ES3)
+// assets/packed.txt: a line for each picture, "name|file" (pictures that are the same share a file)
+const std::map<std::string, std::string>& packedList() {
+    static const std::map<std::string, std::string> list = [] {
+        std::map<std::string, std::string> m;
+        std::ifstream in("assets/packed.txt");
+        for (std::string line; std::getline(in, line);)
+            if (const size_t bar = line.find('|'); bar != std::string::npos) m[line.substr(0, bar)] = line.substr(bar + 1);
+        return m;
+    }();
+    return list;
+}
+std::map<unsigned, Vector3> packedMeans;
+#endif
+
 Texture2D loadTex(Image im) {
     Texture2D t{};
     if (im.data) t = LoadTextureFromImage(im);
@@ -2048,10 +2071,130 @@ void report() {
 
 // ---------------------------------------------------------------- textures
 
+#if defined(RR_ES3)
+bool gMips = false;
+
+std::string packedFile(const std::string& picture) {
+    if (!gl::astc) return "";
+    const auto& list = packedList();
+    const auto it = list.find(picture);
+    return it == list.end() ? "" : it->second;
+}
+
+bool packedUnreadable() { return !gl::astc && !packedList().empty(); }
+
+// The file: "RRT1", the blocks' width and height, the picture's, how many levels, 1 for a normal map (x and y alone, in red and
+// alpha, which pack far better), the size of the levels' blocks, the mean colour (3 floats), then the blocks, deflated.
+Texture2D loadPacked(const std::string& file) {
+    Texture2D t{};
+    if (file.empty() || !gl::astc) return t;
+    struct Head { char tag[4]; int bw, bh, w, h, levels, normal, bytes; float mean[3]; } head;
+    int size = 0;
+    unsigned char* data = LoadFileData(file.c_str(), &size);
+    if (data && size > (int)sizeof head) std::memcpy(&head, data, sizeof head);
+    else head = {};
+    static const int kBlocks[][3] = {{4, 4, 0x93B0}, {5, 4, 0x93B1}, {5, 5, 0x93B2}, {6, 5, 0x93B3}, {6, 6, 0x93B4}, {8, 8, 0x93B7}};  // (GL_COMPRESSED_RGBA_ASTC_*_KHR)
+    int format = 0;
+    for (const auto& b : kBlocks)
+        if (b[0] == head.bw && b[1] == head.bh) format = b[2];
+    auto bytes = [&](int l) {
+        const int w = std::max(1, head.w >> l), h = std::max(1, head.h >> l);
+        return (w + head.bw - 1) / head.bw * ((h + head.bh - 1) / head.bh) * 16;
+    };
+    bool good = !std::memcmp(head.tag, "RRT1", 4) && format && head.w > 0 && head.h > 0 && head.w <= 8192 && head.h <= 8192 && head.levels > 0 && head.levels <= 14;
+    unsigned char* blocks = nullptr;
+    if (good) {
+        int all = 0, got = 0;
+        for (int l = 0; l < head.levels; ++l) all += bytes(l);
+        if (all == head.bytes) blocks = DecompressData(data + sizeof head, size - (int)sizeof head, &got);
+        good = blocks && got == all;
+    }
+    if (good) {
+        gl::genTextures(1, &t.id);
+        gl::bindTexture(gl::TEXTURE_2D, t.id);
+        // (by default the chip unpacks to 16-bit floats, which take twice the room in its texture cache)
+        if (gl::astcDecodeMode) gl::texParameteri(gl::TEXTURE_2D, 0x8F69 /* TEXTURE_ASTC_DECODE_PRECISION_EXT */, 0x8058 /* RGBA8 */);
+        // A raylib texture made from a PNG takes the nearest texel of the full picture until TRILINEAR is asked for, and only the
+        // leaves and the boards do that (ANISOTROPIC alone does not, though the rest have mip levels too). The grain of the road
+        // comes from that, so it stays the same here, unless gMips.
+        gl::texParameteri(gl::TEXTURE_2D, 0x2800 /* TEXTURE_MAG_FILTER */, gMips ? 0x2601 /* LINEAR */ : (int)gl::NEAREST);
+        gl::texParameteri(gl::TEXTURE_2D, 0x2801 /* TEXTURE_MIN_FILTER */, gMips && head.levels > 1 ? 0x2703 /* LINEAR_MIPMAP_LINEAR */ : (int)gl::NEAREST);
+        const unsigned char* p = blocks;
+        for (int l = 0; l < head.levels; p += bytes(l++))
+            gl::compressedTexImage2D(gl::TEXTURE_2D, l, (unsigned)format, std::max(1, head.w >> l), std::max(1, head.h >> l), 0, bytes(l), p);
+        gl::texParameteri(gl::TEXTURE_2D, 0x813D /* TEXTURE_MAX_LEVEL */, head.levels - 1);
+        if (head.normal) {
+            gl::texParameteri(gl::TEXTURE_2D, 0x8E43 /* TEXTURE_SWIZZLE_G */, 0x1906 /* ALPHA */);
+            gl::texParameteri(gl::TEXTURE_2D, 0x8E44 /* TEXTURE_SWIZZLE_B */, 1 /* ONE */);
+        }
+        gl::bindTexture(gl::TEXTURE_2D, 0);
+        t.width = head.w, t.height = head.h, t.mipmaps = head.levels;
+        t.format = PIXELFORMAT_COMPRESSED_ASTC_4x4_RGBA;  // (raylib has no names for the others; nobody asks)
+        packedMeans[t.id] = {head.mean[0], head.mean[1], head.mean[2]};
+    } else {
+        TraceLog(LOG_WARNING, "RRGO: cannot use the packed picture %s", file.c_str());
+    }
+    MemFree(blocks);
+    UnloadFileData(data);
+    return t;
+}
+
+bool packedMean(unsigned id, Vector3* mean) {
+    const auto it = packedMeans.find(id);
+    if (it != packedMeans.end()) *mean = it->second;
+    return it != packedMeans.end();
+}
+
+static const char* dumpDir() {
+    static const char* const dir = std::getenv("RR_DUMP_TEXTURES");
+    return dir && *dir ? dir : nullptr;
+}
+bool dumping() { return dumpDir() != nullptr; }
+
+// Every level the picture has as RGBA, under a file name made from the picture's (called from several threads).
+void dumpPicture(const std::string& picture, const Image& im) {
+    if (!dumpDir() || !im.data) return;
+    std::string name = picture;
+    for (char& c : name)
+        if (c == '/') c = '@';
+    Image c = ImageCopy(im);
+    ImageFormat(&c, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    std::ofstream out(std::string(dumpDir()) + "/" + name + ".raw", std::ios::binary);
+    const int head[3] = {c.width, c.height, c.mipmaps};
+    out.write((const char*)head, sizeof head);
+    out.write((const char*)c.data, GetPixelDataSize(c.width, c.height, c.format));
+    const unsigned char* p = (const unsigned char*)c.data + (size_t)c.width * c.height * 4;
+    for (int l = 1; l < c.mipmaps; ++l) {
+        const size_t n = (size_t)std::max(1, c.width >> l) * std::max(1, c.height >> l) * 4;
+        out.write((const char*)p, n);
+        p += n;
+    }
+    UnloadImage(c);
+}
+#endif
+
 bool loadTextureSets(const std::vector<std::pair<std::string, TextureSet*>>& sets, std::string* err) {
     static const char* const names[3] = {"/albedo.jpg", "/normal.jpg", "/orm.jpg"};
     std::vector<Image> pics(sets.size() * 3);
+#if defined(RR_ES3)
+    packedList();
+    parallelFor((int)pics.size(), [&](int i) {
+        const std::string name = sets[i / 3].first + names[i % 3];
+        if (!packedFile(name).empty()) return;
+        pics[i] = LoadImage(name.c_str());
+        if (dumping()) dumpPicture(name, pics[i]);
+    });
+    auto loadTex = [&](Image& im) {
+        const int i = (int)(&im - pics.data());
+        if (im.data) return gfx::loadTex(im);
+        Texture2D t = packedTexture(sets[i / 3].first + names[i % 3]);
+        // (raylib's SetTextureWrap puts the anisotropy back to none, and does so after a PNG as well)
+        if (t.id && gMips) SetTextureFilter(t, aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
+        return t;
+    };
+#else
     parallelFor((int)pics.size(), [&](int i) { pics[i] = LoadImage((sets[i / 3].first + names[i % 3]).c_str()); });
+#endif
     bool ok = true;
     for (size_t i = 0; i < sets.size(); ++i) {
         TextureSet& t = *sets[i].second;
@@ -2060,6 +2203,9 @@ bool loadTextureSets(const std::vector<std::pair<std::string, TextureSet*>>& set
         t.orm = loadTex(pics[i * 3 + 2]);
         if (t.albedo.id && t.normal.id && t.orm.id) continue;
         if (err && ok) *err = "missing textures in " + sets[i].first;
+#if defined(RR_ES3)
+        if (err && ok && packedUnreadable()) *err = "this phone's graphics chip cannot read ASTC textures (it needs the build with PNG textures)";
+#endif
         unloadTextureSet(t);
         ok = false;
     }

@@ -92,3 +92,8 @@ Tree Pack, CC BY 4.0, see [assets/scenery/CREDITS.md](assets/scenery/CREDITS.md)
 ## assets/fonts
 
 DejaVu fonts, see [assets/fonts/DEJAVU_LICENSE.txt](assets/fonts/DEJAVU_LICENSE.txt).
+
+## mobile/textures
+
+The pictures above (materials, cars, trees) packed into ASTC blocks for the phone game by `mobile/tools/encode_textures.py`; the
+same authors and licences apply. Packed with Arm's [astcenc](https://github.com/ARM-software/astc-encoder) 5.3.0 (Apache 2.0), which is not in the repository.

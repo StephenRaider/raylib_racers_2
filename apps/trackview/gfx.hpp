@@ -49,6 +49,18 @@ bool loadTextureSets(const std::vector<std::pair<std::string, TextureSet*>>& set
 // A set from one albedo texture (with alpha), with a flat normal map and constant roughness.
 TextureSet flatTextureSet(Texture2D albedo, float roughness, float metalness = 0.0f);
 void unloadTextureSet(TextureSet& t);
+#if defined(RR_ES3)
+// Pictures packed for the phone's graphics chip (ASTC blocks, mip levels made beforehand: mobile/tools/encode_textures.py).
+// `picture` is the name the game knows it by, mostly the path of the PNG or JPG; assets/packed.txt says which are there.
+std::string packedFile(const std::string& picture);  // "" when it is not packed, or this chip cannot read ASTC
+Texture2D loadPacked(const std::string& file);       // id 0 when that fails
+inline Texture2D packedTexture(const std::string& picture) { return loadPacked(packedFile(picture)); }
+extern bool gMips;                                   // use the levels of the surfaces' and cars' pictures (see loadPacked)
+bool packedMean(unsigned id, Vector3* mean);         // a packed texture's mean colour, squared (it cannot be read back)
+bool packedUnreadable();                             // the game's pictures are packed and this chip cannot read them
+bool dumping();                                      // for the tool: RR_DUMP_TEXTURES=dir writes the pictures out
+void dumpPicture(const std::string& picture, const Image& im);
+#endif
 
 // How a mesh is shaded. Up to three texture layers, mixed per vertex by the vertex
 // colour's rgb (weights); the vertex alpha is baked ambient occlusion. Layers repeat

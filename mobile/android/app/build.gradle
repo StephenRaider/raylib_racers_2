@@ -29,9 +29,13 @@ android {
     lint { checkReleaseBuilds false }
 }
 
+// The textures in the package: astc (packed for the graphics chip, mobile/textures; practically every arm64 phone reads it), png
+// (the emulator's build: its graphics may not have ASTC), or both. -PrrTextures=... chooses.
+def rrTextures = project.findProperty('rrTextures') ?: ((project.findProperty('rrAbi') ?: 'arm64-v8a') == 'arm64-v8a' ? 'astc' : 'png')
+
 // The game's data comes from the repository (the list is in the script).
 tasks.register('collectRrAssets', Exec) {
     // (on Windows python3 is often only the shop's placeholder; -PrrPython=... names another one)
-    commandLine project.findProperty('rrPython') ?: (System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3'), file('../../tools/collect_assets.py').path, "$buildDir/rr_assets"
+    commandLine project.findProperty('rrPython') ?: (System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3'), file('../../tools/collect_assets.py').path, "$buildDir/rr_assets", rrTextures
 }
 preBuild.dependsOn 'collectRrAssets'

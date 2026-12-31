@@ -98,6 +98,9 @@ private:
     std::vector<Model> models_;         // keep the glTF textures alive
     std::string liveryFile_;            // dir/livery.png, if there is one
     Texture2D liveryTex_{};
+#if defined(RR_ES3)
+    std::map<std::string, Texture2D> packed_;  // the models' pictures, where they are packed (gfx::packedTexture), by file
+#endif
     // team paints: the model's paint and mask, and a texture set per colour made from them
     CarRender* origin_ = this;          // the car that owns the meshes (and these)
     Image paintBase_{}, paintMask_{};

@@ -102,6 +102,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "haze") t.haze = v > 0;
     else if (what == "reach") t.nearReach = v;
     else if (what == "far") t.farReach = v;
+    else if (what == "mips") gfx::gMips = v > 0;  // (whatever the level; before the textures load)
 }
 
 void View::setPicture(int size, bool blur) {
