@@ -1,6 +1,7 @@
 # raylib 5.5's Android start-up asks for an OpenGL ES 2 context even in its ES 3 build, and gives up when the screen has no 4x antialiased mode.
 # Asks for ES 3, and tries again without antialiasing. (Changes the fetched copy; running it twice does nothing.)
 file(READ "${RL_ANDROID}" T)
+string(REPLACE "\r\n" "\n" T "${T}")
 if(NOT T MATCHES "RRGO patch")
   string(REPLACE "EGL_CONTEXT_CLIENT_VERSION, 2" "EGL_CONTEXT_CLIENT_VERSION, 3" T "${T}")
   string(REPLACE "    // Set rendering API
