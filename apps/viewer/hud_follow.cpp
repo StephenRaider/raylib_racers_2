@@ -42,8 +42,8 @@ void Hud::fig(const char* s, float x, float y, float size, Color c, int align, b
     const float left = std::round(align < 0 ? x : align > 0 ? x - w : x - w / 2);
     y = std::round(y);
     const float a = c.a / 255.0f, d = std::max(1.0f, size * 0.035f);
-    for (const Vector2 o : {Vector2{-d, 0}, Vector2{d, 0}, Vector2{0, -d}, Vector2{d * 0.7f, d * 1.5f}})
-        DrawTextEx(f, s, {left + o.x, y + o.y}, size, 0, Fade(BLACK, (size < 30 * GetScreenHeight() / 1080.0f ? 0.42f : 0.26f) * a));
+    for (const Vector2 o : {Vector2{-d, 0}, Vector2{d, 0}, Vector2{0, -d}, Vector2{d, d}, Vector2{d * 0.7f, d * 1.7f}})
+        DrawTextEx(f, s, {left + o.x, y + o.y}, size, 0, Fade(BLACK, (size < 30 * GetScreenHeight() / 1080.0f ? 0.62f : 0.3f) * a));
     DrawTextEx(f, s, {left, y}, size, 0, c);
 }
 
@@ -71,7 +71,9 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
     // Where the figures stand: beside the car, going part of the way with it as the camera swings.
     FollowAnim& fa = followAnim_;
     const float wantX = W / 2 + std::clamp((st.carBox.x + st.carBox.width / 2 - W / 2) * 0.9f, -0.14f * W, 0.14f * W);
-    const float wantY = std::clamp(st.carBox.y + st.carBox.height * 0.45f, 0.56f * H, 0.68f * H);
+    const float R = 74 * S, thick = 6.5f * S;  // small: the car is the larger thing in the picture
+    // the arcs stand on the line the car stands on (its box has a margin below the wheels), with room below them for four rows of text
+    const float wantY = std::clamp(st.carBox.y + st.carBox.height * 0.91f, 0.62f * H, H - 158 * S) - R;
     const float wantHalf = std::clamp(st.carBox.width / 2 + 50 * S, 0.09f * W, 0.25f * W);
     const float rpm = std::clamp(c.state.rpm / c.phys.maxRpm, 0.0f, 1.0f);
     const float store = std::clamp(c.state.kersCharge / std::max(1.0f, c.phys.kersStore), 0.0f, 1.0f);
@@ -80,15 +82,15 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
     if (!fa.started || fa.car != st.focus) fa.rpm = rpm, fa.store = store, fa.pos = {}, fa.car = st.focus;
     if (!fa.started) fa.x = wantX, fa.y = wantY, fa.half = wantHalf, fa.started = true;
     fa.x = anim::approach(fa.x, wantX, dt_, 0.25f);
-    fa.y = anim::approach(fa.y, wantY, dt_, 0.6f);
+    fa.y = anim::approach(fa.y, wantY, dt_, 0.4f);
     fa.half = anim::approach(fa.half, wantHalf, dt_, 0.8f);
     fa.rpm = anim::approach(fa.rpm, rpm, dt_, 0.07f);
     fa.store = anim::approach(fa.store, store, dt_, 0.2f);
     fa.shift = anim::ramp(fa.shift, rpm > 0.955f ? 1.0f : 0.0f, dt_, 0.08f);
 
-    const float R = 74 * S, thick = 6.5f * S;  // small: the car is the larger thing in the picture
     const float xl = fa.x - fa.half, xr = fa.x + fa.half, cy = fa.y;
-    const float topY = cy - R - 58 * S, lowY = cy + R + 14 * S;
+    const float topY = cy - R - 66 * S;
+    auto row = [&](int i) { return cy + R + (24 + 26 * i) * S; };  // the middle of a row of text under the arcs
     // half circles, open towards the car and leaning away from it; raylib's angles run clockwise from the right
     constexpr float kLean = 20;
     auto bracket = [&](Vector2 g, bool right, float from, float to, Color col, float r0, float r1) {
@@ -111,6 +113,8 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
         DrawCircleGradient((int)mid, (int)cy, 2.05f * R, Fade(BLACK, 0.36f), Fade(BLACK, 0.0f));
     DrawCircleGradient((int)(xr + 66 * S), (int)(topY + 26 * S), 96 * S, Fade(BLACK, 0.34f), Fade(BLACK, 0.0f));
     DrawCircleGradient((int)(xl - 34 * S), (int)(topY + 26 * S), 70 * S, Fade(BLACK, 0.24f), Fade(BLACK, 0.0f));
+    for (const float mid : {xl - 62 * S, xr + 70 * S})
+        DrawCircleGradient((int)mid, (int)row(1), 128 * S, Fade(BLACK, 0.46f), Fade(BLACK, 0.0f));
     rail(gr, true);
     constexpr float kRed = 0.90f;
     bracket(gr, true, kRed, 1, Fade(kSignal, 0.55f), R - thick, R);
@@ -124,18 +128,10 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
     }
     const float inX = xr + 18 * S;  // the middle of what the arc encloses
     const std::string gear = c.state.gear < 0 ? "R" : c.state.gear == 0 ? "N" : std::to_string(c.state.gear);
-    fig(gear.c_str(), inX, cy - 60 * S, 29 * S, anim::mix(kWhite, kSignal, fa.shift), 0, false);
+    fig(gear.c_str(), inX, cy - 63 * S, 35 * S, anim::mix(kWhite, kSignal, fa.shift), 0, false);
     std::snprintf(buf, sizeof buf, "%.0f", rr::length(c.state.velWorld()) * 3.6f);
-    digits(buf, inX, cy - 33 * S, 46 * S, kWhite, 0);
-    fig("km/h", inX, cy + 10 * S, 15 * S, kSoft, 0, true);
-    {
-        const int r = (int)std::lround(c.state.rpm / 10) * 10;
-        if (r >= 1000) std::snprintf(buf, sizeof buf, "%d,%03d", r / 1000, r % 1000);
-        else std::snprintf(buf, sizeof buf, "%d", r);
-        const float wn = figWidth("00,000", 16 * S, false), w = wn + 3 * S + figWidth("rpm", 14 * S, true), x0 = inX - 5 * S - w / 2;
-        digits(buf, x0 + wn, cy + 30 * S, 16 * S, kWhite, 1);
-        fig("rpm", x0 + w, cy + 32 * S, 14 * S, kSoft, 1, true);
-    }
+    digits(buf, inX, cy - 33 * S, 58 * S, kWhite, 0);
+    fig("km/h", inX, cy + 22 * S, 20 * S, kSoft, 0, true);
 
     // the place, and who holds it
     {
@@ -143,92 +139,99 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
         fa.pos.update(dt_, 0.45f);
         const float t = anim::easeOutCubic(fa.pos.t);
         std::snprintf(buf, sizeof buf, "%d", fa.pos.current);
-        const float w = figWidth(buf, 44 * S, false), wo = figWidth(ordinal(fa.pos.current), 19 * S, true);
-        fig(buf, xr, topY + (1 - t) * 10 * S, 44 * S, Fade(kWhite, t), -1, false);
-        fig(ordinal(fa.pos.current), xr + w + 3 * S, topY + 5 * S, 19 * S, kWhite, -1, true);
+        const float w = figWidth(buf, 56 * S, false), wo = figWidth(ordinal(fa.pos.current), 24 * S, true);
+        fig(buf, xr, topY + (1 - t) * 10 * S, 56 * S, Fade(kWhite, t), -1, false);
+        fig(ordinal(fa.pos.current), xr + w + 3 * S, topY + 6 * S, 24 * S, kWhite, -1, true);
         const char* who = c.name.c_str();  // (without the car's number, which would read as another place)
         if (carNumber(c.name))
             while (*who && (std::isdigit((unsigned char)*who) || *who == ' ' || *who == '#')) ++who;
-        const float nx = xr + w + wo + 14 * S;
-        DrawRectangleRec({nx, topY + 16 * S, 3 * S, 19 * S}, kSignal);
-        fig(*who ? who : c.name.c_str(), nx + 9 * S, topY + 13 * S, 24 * S, kWhite, -1, false);
+        const float nx = xr + w + wo + 15 * S;
+        DrawRectangleRec({nx, topY + 19 * S, 3 * S, 25 * S}, kSignal);
+        fig(*who ? who : c.name.c_str(), nx + 10 * S, topY + 16 * S, 31 * S, kWhite, -1, false);
     }
 
-    // pedals: white to go, red to stop
+    // under the arc: revs, and the pedals, white to go and red to stop
+    constexpr float kLabel = 20, kValue = 22;
     {
+        const float x0 = xr + 74 * S, x1 = x0 + 78 * S;
+        const int r = (int)std::lround(c.state.rpm / 10) * 10;
+        if (r >= 1000) std::snprintf(buf, sizeof buf, "%d,%03d", r / 1000, r % 1000);
+        else std::snprintf(buf, sizeof buf, "%d", r);
+        fig("rpm", xr, row(0) - 10 * S, kLabel * S, kSoft, -1, true);
+        digits(buf, x1, row(0) - 11 * S, kValue * S, kWhite, 1);
         auto pedal = [&](const char* name, float y, float v, Color col) {
-            fig(name, xr, y - 8 * S, 15 * S, kSoft, -1, true);
-            const Rectangle b = {xr + 54 * S, y - S, 66 * S, 4 * S};
+            fig(name, xr, y - 10 * S, kLabel * S, kSoft, -1, true);
+            const Rectangle b = {x0, y - 2 * S, x1 - x0, 5 * S};
             DrawRectangleRec({b.x - 1, b.y - 1, b.width + 2, b.height + 2}, Fade(BLACK, 0.25f));
             DrawRectangleRec(b, kFaint);
             DrawRectangleRec({b.x, b.y, b.width * std::clamp(v, 0.0f, 1.0f), b.height}, col);
         };
-        pedal("throttle", lowY + 8 * S, c.control.accel, kWhite);
-        pedal("brake", lowY + 26 * S, c.control.brake, kSignal);
+        pedal("throttle", row(1), c.control.accel, kWhite);
+        pedal("brake", row(2), c.control.brake, kSignal);
         // DRS and KERS: outlined when they can be used, filled when at work
         auto lamp = [&](const char* name, float x, bool ready, bool on) {
-            const float w = std::round(figWidth(name, 15 * S, false) + 12 * S);
-            const Rectangle b = {std::round(x), std::round(lowY + 37 * S), w, std::round(19 * S)};
+            const float w = std::round(figWidth(name, 19 * S, false) + 16 * S);
+            const Rectangle b = {std::round(x), std::round(row(3) - 11 * S), w, std::round(24 * S)};
             if (on) DrawRectangleRec(b, kWhite);
             else DrawRectangleRec(b, Fade(BLACK, 0.22f)), DrawRectangleLinesEx(b, std::max(1.0f, S), ready ? kWhite : kFaint);
-            const float tx = b.x + 6 * S, ty = b.y + 2 * S;
-            if (on) DrawTextEx(small_, name, {std::round(tx), std::round(ty)}, 15 * S, 0, kBlack);
-            else fig(name, tx, ty, 15 * S, ready ? kWhite : Fade(kWhite, 0.45f), -1, false);
+            const float tx = b.x + 8 * S, ty = b.y + 2.5f * S;
+            if (on) DrawTextEx(small_, name, {std::round(tx), std::round(ty)}, 19 * S, 0, kBlack);
+            else fig(name, tx, ty, 19 * S, ready ? kWhite : Fade(kWhite, 0.45f), -1, false);
             return w;
         };
         float x = xr;
-        if (hasDrs) x += lamp("DRS", x, c.drsState == RR_DRS_AVAILABLE || c.drsState == RR_DRS_ARMED, c.state.drsOpen) + 6 * S;
+        if (hasDrs) x += lamp("DRS", x, c.drsState == RR_DRS_AVAILABLE || c.drsState == RR_DRS_ARMED, c.state.drsOpen) + 7 * S;
         if (hasKers) lamp("KERS", x, store > 0.02f, c.state.kersPowerNow > 1000);
     }
 
-    // ---- left: the lap and its clock
+    // ---- left: the lap
     {
         const int lap = c.currentLap(race.laps());
         std::snprintf(buf, sizeof buf, "/%d", race.laps());
-        const float wOf = figWidth(buf, 21 * S, true);
-        fig(buf, xl, topY + 18 * S, 21 * S, kSoft, 1, true);
+        const float wOf = figWidth(buf, 27 * S, true);
+        fig(buf, xl, topY + 22 * S, 27 * S, kSoft, 1, true);
         std::snprintf(buf, sizeof buf, "%d", lap);
-        const float wNow = figWidth(buf, 44 * S, false);
-        fig(buf, xl - wOf - 3 * S, topY, 44 * S, kWhite, 1, false);
-        fig(c.finished ? "finished" : "lap", xl - wOf - wNow - 9 * S, topY + 18 * S, 21 * S, kWhite, 1, true);
+        const float wNow = figWidth(buf, 56 * S, false);
+        fig(buf, xl - wOf - 3 * S, topY, 56 * S, kWhite, 1, false);
+        fig(c.finished ? "finished" : "lap", xl - wOf - wNow - 10 * S, topY + 22 * S, 27 * S, kWhite, 1, true);
     }
 
     // tyres inside the arc of KERS charge (of fuel in a car without): filled to the life left, tinted out of their
-    // window. They stand well clear of the arc: its inner edge is 67 px from the centre, their furthest corner 56.
+    // window. They stand well clear of the arc: its inner edge is 67 px from the centre, their furthest corner 61.
     rail(gl, false);
     bracket(gl, false, 0, hasKers ? fa.store : fuel, kWhite, R - thick, R);
     {
         const rr::Compound& comp = rr::compoundInfo(c.state.compound);
-        const float tw = std::round(13 * S), th = std::round(21 * S), mid = xl - 8 * S;
+        const float tw = std::round(14 * S), th = std::round(23 * S), mid = xl - 8 * S;
         for (int i = 0; i < 4; ++i) {
             const int axle = i / 2;
             const float life = 1 - std::clamp(c.state.tireWear[axle], 0.0f, 1.0f), temp = c.state.wheelTemp[i];
             const Color tint = tyreTint(temp, comp.tempLo, comp.tempHi);
-            const Rectangle r = {std::round(mid + (i % 2 == 0 ? -17 : 17) * S - tw / 2), std::round(axle == 0 ? cy - 11 * S - th : cy + 11 * S), tw, th};
+            const Rectangle r = {std::round(mid + (i % 2 == 0 ? -19 : 19) * S - tw / 2), std::round(axle == 0 ? cy - 5 * S - th : cy + 5 * S), tw, th};
             DrawRectangleRounded({r.x - 1.5f * S, r.y - 1.5f * S, r.width + 3 * S, r.height + 3 * S}, 0.35f, 5, Fade(BLACK, 0.55f));
             DrawRectangleRounded(r, 0.3f, 5, Fade(tint, 0.24f));
             BeginScissorMode((int)r.x, (int)std::lround(r.y + r.height * (1 - life)), (int)r.width + 1, (int)std::ceil(r.height * life) + 1);
             DrawRectangleRounded(r, 0.3f, 5, life < 0.3f ? anim::mix(kSignal, tint, life / 0.3f) : tint);
             EndScissorMode();
             std::snprintf(buf, sizeof buf, "%.0f", temp);
-            digits(buf, r.x + r.width / 2, axle == 0 ? r.y - 17 * S : r.y + r.height + 2 * S, 15 * S, tint, 0);
+            digits(buf, r.x + r.width / 2, axle == 0 ? r.y - 21 * S : r.y + r.height + 2 * S, 19 * S, tint, 0);
         }
-        // the compound and its age, between the axles
-        const char* l = c.state.compound == RR_TIRE_SOFT ? "soft" : c.state.compound == RR_TIRE_HARD ? "hard" : "medium";
-        std::snprintf(buf, sizeof buf, "%s %d", l, c.lapsOnTires);
-        fig(buf, mid, cy - 8 * S, 15 * S, kWhite, 0, true);
     }
-    // times and fuel, level with the pedals opposite
+    // the clock, fuel and rubber, level with the rows opposite
     {
-        auto line = [&](const char* name, const std::string& v, float y, Color col) {
-            digits(v.c_str(), xl, y - 9 * S, 17 * S, col, 1);
-            fig(name, xl - 66 * S, y - 7 * S, 15 * S, kSoft, 1, true);
+        auto line = [&](const char* name, const std::string& v, int i, Color col) {
+            digits(v.c_str(), xl, row(i) - 11 * S, kValue * S, col, 1);
+            fig(name, xl - 86 * S, row(i) - 10 * S, kLabel * S, kSoft, 1, true);
         };
         const bool done = c.finished && st.lapClock < 0;
-        line(done ? "race" : "time", lapTime(done ? c.finishTime : st.lapClock >= 0 ? st.lapClock : race.time() - c.lapStart), lowY + 8 * S, kWhite);
-        line("best", lapTime(st.bestLap >= 0 ? st.bestLap : c.bestLap), lowY + 26 * S, kWhite);
+        line(done ? "race" : "time", lapTime(done ? c.finishTime : st.lapClock >= 0 ? st.lapClock : race.time() - c.lapStart), 0, kWhite);
+        line("best", lapTime(st.bestLap >= 0 ? st.bestLap : c.bestLap), 1, kWhite);
         std::snprintf(buf, sizeof buf, "%.1f L", c.state.fuel);
-        line("fuel", buf, lowY + 44 * S, fuel < 0.08f ? kSignal : kWhite);
+        line("fuel", buf, 2, fuel < 0.08f ? kSignal : kWhite);
+        // the compound and the laps on it
+        const char* l = c.state.compound == RR_TIRE_SOFT ? "soft" : c.state.compound == RR_TIRE_HARD ? "hard" : "medium";
+        std::snprintf(buf, sizeof buf, "%d %s", c.lapsOnTires, c.lapsOnTires == 1 ? "lap" : "laps");
+        line(l, buf, 3, kWhite);
     }
 
     // ---- bottom: what the driver is up to
@@ -246,7 +249,7 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
         if (race.twoCompoundRule() && !c.finished && !c.dnf && (c.compoundsUsed & (c.compoundsUsed - 1)) == 0)
             plan += (plan.empty() ? "" : "   ") + std::string("second compound due");
         if (c.state.damage > 0.5f) std::snprintf(buf, sizeof buf, "%sdamage %.0f", plan.empty() ? "" : "   ", c.state.damage), plan += buf;
-        if (!plan.empty()) fig(plan.c_str(), W / 2, H - 40 * S, 17 * S, kSoft, 0, true);
+        if (!plan.empty()) fig(plan.c_str(), W / 2, H - 36 * S, 21 * S, kSoft, 0, true);
     }
 
     // ---- top middle: flags and penalties; the camera's name for a moment after a change
