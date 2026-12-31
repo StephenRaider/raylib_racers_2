@@ -110,7 +110,7 @@ void Assist::reset() { absF_ = tcF_ = 1; steerSmooth_ = escSteer_ = 0; }
 
 float Assist::reach(const rr::CarState& c, const rr::CarParams& p, int level, float grip) {
     if (level <= 0) return 1;
-    static const float slip[4] = {0, 0.19f, 0.135f, 0.10f};  // rad the front tyres may be asked to slip
+    static const float slip[4] = {0, 0.22f, 0.165f, 0.105f};  // rad the front tyres may be asked to slip
     const float v = std::max(c.vx, 6.0f);
     const float a = p.tireMu * grip * (9.81f + p.downforceCoeff * v * v / p.mass);  // m/s2 the tyres can give
     return clampf((std::atan(p.wheelbase() * a / (v * v)) + slip[level]) / p.maxSteer, 0.1f, 1.0f);
@@ -129,8 +129,8 @@ RRControl Assist::apply(const DriverInput& in, const rr::CarState& c, const rr::
     // --- corner speed: brakes for you (and lifts) when you carry too much speed into a corner
     const float vTarget = line.built ? line.speedAt(trackS) : 95.0f;
     if (a.autoBrake > 0 && line.built && std::fabs(lateral) < 30.0f) {
-        static const float margin[4] = {0, 0.12f, 0.05f, 0.0f};
-        static const float maxBrk[4] = {0, 0.55f, 0.8f, 1.0f};
+        static const float margin[4] = {0, 0.20f, 0.08f, 0.0f};
+        static const float maxBrk[4] = {0, 0.40f, 0.7f, 1.0f};
         const float over = v - vTarget * (1.0f + margin[a.autoBrake]);
         if (over > 0) {
             const float want = clampf(over * 0.10f, 0.0f, maxBrk[a.autoBrake]);
@@ -149,20 +149,23 @@ RRControl Assist::apply(const DriverInput& in, const rr::CarState& c, const rr::
     // --- stability: counter-steers a slide and lifts when the rear lets go
     float escSteerTarget = 0;
     if (a.stability > 0 && v > 8.0f) {
-        static const float gain[4] = {0, 0.5f, 0.85f, 1.2f};
+        static const float gain[4] = {0, 0.35f, 0.65f, 1.15f};
         const float beta = std::atan2(c.vy, std::max(v, 1.0f));
         const float dead = 0.05f;
         const float mag = std::max(0.0f, std::fabs(beta) - dead);
         escSteerTarget = clampf((beta < 0 ? -mag : mag) / std::max(p.maxSteer, 0.1f) * gain[a.stability], -0.6f, 0.6f);
         if (mag > 0.02f) r.stability = true;
-        if (c.gripUse[1] > 1.1f) thr *= 1.0f - 0.35f * a.stability * clampf(c.gripUse[1] - 1.1f, 0.0f, 1.0f);
+        if (c.gripUse[1] > 1.1f) {
+            static const float lift[4] = {0, 0.2f, 0.45f, 1.0f};
+            thr *= 1.0f - lift[a.stability] * clampf(c.gripUse[1] - 1.1f, 0.0f, 1.0f);
+        }
     }
     escSteer_ += (escSteerTarget - escSteer_) * clampf(dt * 12.0f, 0.0f, 1.0f);
     steer = clampf(steer + escSteer_, -1.0f, 1.0f);
 
     // --- ABS: eases the brakes when a tyre is past its grip
     if (a.abs > 0 && brk > 0.02f) {
-        static const float thr0[4] = {9, 1.12f, 1.05f, 0.99f};
+        static const float thr0[4] = {9, 1.16f, 1.09f, 0.99f};
         const float gu = std::max(c.gripUse[0], c.gripUse[1]);
         if (gu > thr0[a.abs]) absF_ -= 5.0f * dt; else absF_ += 6.0f * dt;
         absF_ = clampf(absF_, 0.35f, 1.0f);
@@ -173,7 +176,7 @@ RRControl Assist::apply(const DriverInput& in, const rr::CarState& c, const rr::
     }
     // --- traction control: eases the throttle when the rear spins
     if (a.tc > 0 && thr > 0.02f) {
-        static const float thr1[4] = {9, 1.12f, 1.05f, 0.99f};
+        static const float thr1[4] = {9, 1.18f, 1.10f, 0.99f};
         if (c.gripUse[1] > thr1[a.tc]) tcF_ -= 5.0f * dt; else tcF_ += 3.0f * dt;
         tcF_ = clampf(tcF_, 0.15f, 1.0f);
         if (tcF_ < 0.95f) r.tc = true;

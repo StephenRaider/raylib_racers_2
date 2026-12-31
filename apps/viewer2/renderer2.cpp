@@ -74,6 +74,8 @@ struct Renderer::Impl {
     TrackScene scene;
     std::string assets;
     std::vector<std::unique_ptr<CarRender>> cars;
+    int keepCars = 0;  // the budget's
+    std::vector<std::pair<int, std::unique_ptr<CarRender>>> parked;  // by model, the latest last: cars driven before, still loaded
     std::vector<int> carModel;
     std::vector<int> carSlot;      // the livery slot (team and number) each car was painted for
     std::vector<Color> carPaint;   // the team colour each car was painted with (model 0 only)
@@ -247,6 +249,9 @@ struct Renderer::Impl {
                 return;
             }
         }
+        if (keepCars > 0 && n == 1 && cars.size() == 1 && cars[0] && cars[0]->isOwner()) {
+            parked.emplace_back(carModel[0], std::move(cars[0]));
+        }
         unloadCars();
         carModel.assign(n, 0);
         carPaint.assign(n, Color{0, 0, 0, 0});
@@ -262,6 +267,12 @@ struct Renderer::Impl {
             if (!loaded[m] && !fs::exists(assets + dir + "/car.json")) {
                 m = 2;
                 std::snprintf(dir, sizeof dir, "/cars/f1_2013_%02d", m);
+            }
+            const auto kept = std::find_if(parked.begin(), parked.end(), [&](const auto& k) { return k.first == want; });
+            if (n == 1 && kept != parked.end()) {
+                cars.push_back(std::move(kept->second));
+                parked.erase(kept);
+                continue;
             }
             cars.push_back(std::make_unique<CarRender>());
             if (loaded[m]) {
@@ -285,6 +296,7 @@ struct Renderer::Impl {
                 wishes.push_back(paintOf(i));
             }
         CarRender::prepare(wishes);
+        while ((int)parked.size() > keepCars) parked.front().second->unload(), parked.erase(parked.begin());
         for (int i = 0; i < n; ++i)
             if (cars[i]) {
                 applyPaint(i);
@@ -298,6 +310,10 @@ struct Renderer::Impl {
             for (auto& c : cars)
                 if (c && (c->isOwner() == (pass == 1))) c->unload();
         cars.clear();
+    }
+    void unloadParked() {
+        for (auto& k : parked) k.second->unload();
+        parked.clear();
     }
 
     void sync(const rr::Race& race, float dt) {
@@ -341,6 +357,7 @@ bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& as
     p_->gr.setBudget(budget.detail, budget.nearMap, budget.farMap, budget.carMap);
     const auto side = [this](int px) { return std::max(2, (int)(px * budget.scale + 0.5f)); };
     if (!p_->gr.init(side(GetScreenWidth()), side(GetScreenHeight()), err, budget.msaa)) return false;
+    p_->keepCars = budget.keepCars;
     p_->scene.setReach(budget.nearReach, budget.farReach);
     gfx::tick("sky");
     if (!p_->gr.loadSky(assetsDir + "/sky", "kloofendal_partly_cloudy", err)) return false;
@@ -468,6 +485,7 @@ void Renderer::shutdown() {
     if (gImpl == p_.get()) gImpl = nullptr;
     if (p_->tvReady.valid()) p_->tvReady.wait();
     p_->unloadCars();
+    p_->unloadParked();
     p_->decals.release();
     for (Mesh* m : {&p_->lightLens, &p_->lightLeds})
         if (m->vertexCount) UnloadMesh(*m);

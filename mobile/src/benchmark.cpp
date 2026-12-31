@@ -1,0 +1,137 @@
+#include "benchmark.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+
+#include "platform.hpp"
+
+namespace {
+struct Scene { const char* name; int weather, tod, tyre; };
+const Scene kScenes[] = {
+    {"CLEAR, DAY", W_CLEAR, T_DAY, TY_MEDIUM},     {"PARTLY CLOUDY, DAY", W_CLOUDY, T_DAY, TY_MEDIUM}, {"OVERCAST, DAY", W_OVERCAST, T_DAY, TY_MEDIUM},
+    {"DAMP, DAY", W_DAMP, T_DAY, TY_INTER},        {"RAIN, DAY", W_RAIN, T_DAY, TY_WET},               {"HEAVY RAIN, DAY", W_HEAVY, T_DAY, TY_WET},
+    {"CLEAR, DUSK", W_CLEAR, T_DUSK, TY_MEDIUM},   {"RAIN, DUSK", W_RAIN, T_DUSK, TY_WET},             {"CLEAR, NIGHT", W_CLEAR, T_NIGHT, TY_MEDIUM},
+    {"HEAVY RAIN, NIGHT", W_HEAVY, T_NIGHT, TY_WET}};
+constexpr int kCount = (int)(sizeof kScenes / sizeof kScenes[0]);
+constexpr float kWarm = 2.0f;
+
+// Android's own words for how hot the phone is (PowerManager's thermal status).
+const char* heatName(int h) {
+    static const char* n[] = {"NORMAL", "WARM", "HOT", "VERY HOT", "CRITICAL", "CRITICAL", "CRITICAL"};
+    return h < 0 ? "-" : n[std::min(h, 6)];
+}
+std::string degrees(float t) {
+    char b[24];
+    std::snprintf(b, sizeof b, "%.1f C", t);
+    return t > 0 ? b : "-";
+}
+}  // namespace
+
+void Benchmark::start(const Settings& s, View* view, Drive* drive) {
+    s_ = s, view_ = view, drive_ = drive;
+    applyPreset(s_, 1);
+    s_.camera = 0, s_.power = 2, s_.tyreWear = false, s_.showFps = false;
+    rows_.clear(), ms_.clear();
+    scene_ = 0, t_ = 0, card_ = true, done_ = stopped_ = false;
+    tempAtStart_ = batteryTemp();
+}
+
+void Benchmark::begin() {
+    const Scene& c = kScenes[scene_];
+    s_.weather = c.weather, s_.tod = c.tod, s_.tyre = c.tyre;
+    drive_->start(&s_, false);
+    drive_->skipIntro();
+    drive_->setAutopilot(true);
+    drive_->placeAt(600, 55);
+    view_->fullPicture();
+    ms_.clear(), t_ = 0, card_ = false;
+}
+
+bool Benchmark::frame(UI& ui, float dt) {
+    if (done_) {
+        results(ui);
+        const bool leave = ui.outlined({ui.W() * 0.5f - 170, ui.H() - 110, 340, 62}, "DONE") || IsKeyPressed(KEY_BACK) || IsKeyPressed(KEY_ESCAPE);
+        ui.end2D();
+        return !leave;
+    }
+    char b[96];
+    if (card_) {  // said before the conditions load, which takes a moment
+        BeginDrawing();
+        ClearBackground(BLACK);
+        ui.begin2D();
+        std::snprintf(b, sizeof b, "BENCHMARK  %d / %d", scene_ + 1, kCount);
+        ui.text(b, ui.W() * 0.5f, ui.H() * 0.45f, 34, Fade(WHITE, 0.6f), 1, 8);
+        ui.text(kScenes[scene_].name, ui.W() * 0.5f, ui.H() * 0.52f, 56, WHITE, 1, 6);
+        ui.end2D();
+        if ((t_ += 1) >= 2) begin();  // (once the card is on the glass)
+        return true;
+    }
+    BeginDrawing();
+    const Drive::Out out = drive_->frame(ui, std::min(dt, 0.05f));
+    t_ += dt;
+    if (t_ > std::min(kWarm, seconds / 3)) ms_.push_back(1000 * dt);
+    float sum = 0;
+    for (float m : ms_) sum += m;
+    const float fps = ms_.empty() ? 0 : 1000 * ms_.size() / std::max(sum, 1.0f);
+    ui.begin2D();
+    std::snprintf(b, sizeof b, "BENCHMARK %d / %d   %s", scene_ + 1, kCount, kScenes[scene_].name);
+    ui.text(b, ui.W() * 0.5f, 50, 30, WHITE, 1, 4);
+    std::snprintf(b, sizeof b, "%.0f FPS   PAUSE TO STOP", fps);
+    ui.text(ms_.empty() ? "GETTING UP TO SPEED" : b, ui.W() * 0.5f, 92, 26, Fade(WHITE, 0.75f), 1, 2);
+    ui.end2D();
+    if (t_ >= seconds) {
+        std::sort(ms_.begin(), ms_.end());
+        const size_t slow = std::max<size_t>(1, ms_.size() / 100);  // the slowest hundredth
+        float worst = 0;
+        for (size_t i = 0; i < slow && i < ms_.size(); ++i) worst += ms_[ms_.size() - 1 - i];
+        Row r{kScenes[scene_].name, fps, worst > 0 ? 1000 * slow / worst : 0, batteryTemp(), thermalStatus()};
+        TraceLog(LOG_INFO, "RRGO benchmark: %-20s %5.1f fps, slowest 1%% %5.1f, battery %.1f C, heat %d", r.name.c_str(), r.fps, r.low, r.temp, r.heat);
+        rows_.push_back(r);
+        t_ = 0, card_ = true;
+        if (++scene_ >= kCount) finish();
+    } else if (out == Drive::PAUSE) stopped_ = true, finish();
+    return true;
+}
+
+void Benchmark::finish() {
+    done_ = true;
+    drive_->setAutopilot(false);
+    view_->audio.setMaster(0);  // (the next session sets it again)
+    if (FILE* f = std::fopen((std::string(rrDataDir()) + "/benchmark.txt").c_str(), "w")) {
+        std::fprintf(f, "graphics %d, battery at the start %.1f C\n", s_.quality, tempAtStart_);
+        for (const Row& r : rows_) std::fprintf(f, "%-20s %5.1f fps  slowest 1%% %5.1f  battery %.1f C  heat %d\n", r.name.c_str(), r.fps, r.low, r.temp, r.heat);
+        std::fclose(f);
+    }
+}
+
+void Benchmark::results(UI& ui) {
+    BeginDrawing();
+    ClearBackground(BLACK);
+    ui.begin2D();
+    const float W = ui.W(), mid = W * 0.5f, x[5] = {mid - 700, mid + 60, mid + 270, mid + 480, mid + 700};
+    static const char* quality[3] = {"LOW", "MEDIUM", "HIGH"};
+    ui.text(stopped_ ? "BENCHMARK, STOPPED EARLY" : "BENCHMARK", mid, 70, 42, WHITE, 1, 10);
+    const Color dim = Fade(WHITE, 0.55f);
+    float sum = 0;
+    for (const Row& r : rows_) sum += r.fps;
+    char b[160];
+    std::snprintf(b, sizeof b, "GRAPHICS %s, FULL PICTURE SIZE   AVERAGE %.0f FPS   BATTERY %s TO %s", quality[std::clamp(s_.quality, 0, 2)], rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(batteryTemp()).c_str());
+    ui.text(b, mid, 126, 26, dim, 1, 2);
+    const char* const head[5] = {"CONDITIONS", "FPS", "SLOWEST 1%", "BATTERY", "HEAT"};
+    for (int k = 0; k < 5; ++k) ui.text(head[k], x[k], 194, 24, dim, k ? 2 : 0, 2);
+    ui.line({x[0], 218}, {x[4], 218}, 1.5f, dim);
+    for (size_t i = 0; i < rows_.size(); ++i) {
+        const Row& r = rows_[i];
+        const float y = 256 + 66.0f * i;
+        // (below 50 yellow, below 40 red)
+        const Color c = r.fps < 40 ? Color{235, 60, 50, 255} : r.fps < 50 ? Color{245, 195, 50, 255} : WHITE;
+        ui.text(r.name, x[0], y, 30, WHITE, 0, 2);
+        std::snprintf(b, sizeof b, "%.0f", r.fps);
+        ui.text(b, x[1], y, 34, c, 2);
+        std::snprintf(b, sizeof b, "%.0f", r.low);
+        ui.text(b, x[2], y, 30, Fade(WHITE, 0.8f), 2);
+        ui.text(degrees(r.temp), x[3], y, 30, Fade(WHITE, 0.8f), 2);
+        ui.text(heatName(r.heat), x[4], y, 30, r.heat >= 3 ? Color{235, 60, 50, 255} : Fade(WHITE, 0.8f), 2);
+    }
+}

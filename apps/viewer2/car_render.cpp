@@ -247,7 +247,8 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
     // every model of the pack has the same wheels, so only the Mercedes' folder carries them
     const auto wheelFile = [&](const char* name) {
         const std::string own = dir + "/" + name;
-        return FileExists(own.c_str()) ? own : dir + "/../f1_2013_02/" + name;
+        // (without the "..", so that cars with the same wheels share their sidewalls' pictures)
+        return FileExists(own.c_str()) ? own : dir.substr(0, dir.find_last_of('/')) + "/f1_2013_02/" + name;
     };
     if (!loadPart(dir + "/body.glb", paint, livery, &body_parts_, false, 0, err, &steer_parts_, steerMat) ||
         !loadPart(wheelFile_[0] = wheelFile("wheel_front.glb"), paint, -1, &wheel_parts_[0], true, wheels_[0].radius, err) ||

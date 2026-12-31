@@ -275,6 +275,7 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             v.push_back({std::string("GRAPHICS - ") + q[s.quality], qa[s.quality], [l = s.quality](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l + 1, 3); }});
             v.push_back({std::string("SOUND - ") + vol[s.volume], "Tap to change.", [l = s.volume](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l, 4); }});
             onoff("SHOW FRAME RATE", s.showFps, "Small figures at the bottom left while driving. Tap to change.", [&ui](Vector2 c, float k, Color w) { ui.text("60", c.x, c.y, k * 1.2f, w, 1, 0); });
+            if (!inRace_) v.push_back({"BENCHMARK", "Ten kinds of weather and light in about two minutes: frame rate and temperature.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); DrawLineEx(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); DrawCircleV(c, 7, w); }});
             break;
         }
         case PAUSED:
@@ -342,7 +343,8 @@ Menu::Out Menu::enter(int i) {
         case OPTIONS:
             if (i == 0) up(s.quality, 3), view_->setQuality(s.quality);
             else if (i == 1) up(s.volume, 5);
-            else s.showFps = !s.showFps;
+            else if (i == 2) s.showFps = !s.showFps;
+            else return BENCHMARK;
             break;
         case PAUSED:
             if (i == 0) return CONTINUE;
@@ -365,6 +367,7 @@ void Menu::back(Out* out) {
 
 Menu::Out Menu::frame(UI& ui, float dt) {
     ui_ = &ui;
+    dt = std::min(dt, 0.05f);  // (the picture after a load took long: nothing should leap)
     t_ += dt;
     Out out = STAY;
     const float W = ui.W(), H = ui.H(), mid = W * 0.5f;
@@ -372,12 +375,15 @@ Menu::Out Menu::frame(UI& ui, float dt) {
     ClearBackground(BLACK);
     if (inRace_) drive_->still(ui);
     else {
-        // (a car's model is loaded once the row has come to rest on it)
-        if (shownCar_ < 0 || (shownCar_ != s_->car && std::fabs(pos_ - s_->car) < 0.05f) || screen_ != CAR) shownCar_ = s_->car, view_->setCar(s_->car);
+        // Another car: the old one fades to black, the new one is loaded there once the row has come to rest on it, and fades in.
+        const bool other = shownCar_ != s_->car, rest = screen_ != CAR || (grab_ == -1000 && std::fabs(pos_ - s_->car) < 0.02f);
+        carFade_ = clampf(carFade_ + (other ? -dt / 0.16f : dt / 0.35f), 0, 1);
+        if (shownCar_ < 0 || (other && carFade_ <= 0 && rest)) shownCar_ = s_->car, view_->setCar(s_->car);
         view_->studio(dt);
     }
     ui.begin2D();
     const float top = H * 0.40f;
+    if (!inRace_ && carFade_ < 1) DrawRectangleRec({0, 0, W + 2, top + 2}, Fade(BLACK, 1 - carFade_ * carFade_ * (3 - 2 * carFade_)));
     if (inRace_) DrawRectangleRec({0, 0, W + 2, top}, Fade(Color{70, 70, 74, 255}, 0.55f));
     DrawRectangleGradientV(0, (int)(top - H * 0.10f), (int)W + 2, (int)(H * 0.10f) + 1, Fade(BLACK, 0), BLACK);
     DrawRectangleRec({0, top, W + 2, H - top + 2}, BLACK);

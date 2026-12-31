@@ -70,8 +70,29 @@ bool prepareData(const std::function<void(float)>& progress, std::string* err) {
     }
     return writeFile(dir + "manifest.done", manifest);
 }
+
+namespace {
+// Asks one of GameActivity's own methods for a number.
+int askJava(const char* method, int otherwise) {
+    ANativeActivity* act = GetAndroidApp()->activity;
+    JNIEnv* env = nullptr;
+    const bool here = act->vm->GetEnv((void**)&env, JNI_VERSION_1_6) == JNI_OK;
+    if (!here && act->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return otherwise;
+    int v = otherwise;
+    jclass c = env->GetObjectClass(act->clazz);
+    if (jmethodID m = env->GetMethodID(c, method, "()I")) v = env->CallIntMethod(act->clazz, m);
+    if (env->ExceptionCheck()) env->ExceptionClear(), v = otherwise;
+    env->DeleteLocalRef(c);
+    if (!here) act->vm->DetachCurrentThread();
+    return v;
+}
+}  // namespace
+float batteryTemp() { return askJava("batteryTenths", 0) / 10.0f; }
+int thermalStatus() { return askJava("thermalStatus", -1); }
 #else
 #include <unistd.h>
+float batteryTemp() { return 0; }
+int thermalStatus() { return -1; }
 const char* rrDataDir() {
     static std::string dir;  // (where the program was started, before prepareData moves away)
     if (dir.empty()) {

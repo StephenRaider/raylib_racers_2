@@ -31,6 +31,7 @@ public:
     void studio(float dt);                     // the menus' picture: the car turning in a dark room
     void frame();                              // the track, from r.camera
     void adapt(float dt);                      // steps the picture's size to hold the frame rate
+    void fullPicture() { step_ = floorStep_ = 0, slow_ = good_ = 0, avg_ = 1 / 60.0f, setQuality(quality_); }  // undoes adapt()
     float scale() const { return r.budget.scale; }
 
     Renderer r;

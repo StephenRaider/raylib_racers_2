@@ -29,3 +29,6 @@ it. Locally: `gradle -p mobile/android assembleRelease` with the Android SDK, ND
 With a phone on USB, `adb shell setprop debug.rrgo "--bench --drive --autopilot --quality 1 --set msaa=1"` and a fresh start of the game drive laps
 without the 60 FPS cap and write `RRGO bench:` lines to the log every 5 s. `--set` changes one value of the graphics level: scale, msaa, detail,
 near, blur, ao, haze, reach, far. `adb shell setprop debug.rrgo ""` goes back to normal.
+
+OPTIONS, BENCHMARK in the game takes the test driver through ten kinds of weather and light, 12 s each, with the picture at its full size, and lists frame
+rate, battery temperature and Android's thermal status (also in the log as `RRGO benchmark:` and in the app's `benchmark.txt`). `--benchmark 12` starts it at once.

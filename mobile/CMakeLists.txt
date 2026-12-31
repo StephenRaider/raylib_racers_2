@@ -49,7 +49,7 @@ if(ANDROID)
 endif()
 
 set(RR_MOBILE_SRC
-  src/main.cpp src/view.cpp src/platform.cpp src/assist.cpp src/drive.cpp src/hud.cpp src/loading.cpp src/menu.cpp src/settings.cpp src/ui.cpp)
+  src/main.cpp src/view.cpp src/platform.cpp src/assist.cpp src/benchmark.cpp src/drive.cpp src/hud.cpp src/loading.cpp src/menu.cpp src/settings.cpp src/ui.cpp)
 # RR2's renderer and sound, as the desktop has them (RR_ES3: their few differences on phones)
 set(A ${RR_ROOT}/apps)
 list(APPEND RR_MOBILE_SRC

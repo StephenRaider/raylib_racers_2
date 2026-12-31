@@ -69,6 +69,7 @@ public:
         int msaa = 4, detail = 2;                         // detail: see gfx::Renderer::setBudget
         int nearMap = 4096, farMap = 2048, carMap = 2048;
         bool ao = true, motionBlur = true, hazeBlur = true;
+        int keepCars = 0;                                 // with one car: how many earlier ones stay loaded
         bool tvCameras = true;                            // place the trackside cameras
     } budget;
     // A preset of one's own making (a wet night), and those in assets/presets to make it from.

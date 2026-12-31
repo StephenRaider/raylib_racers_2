@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "benchmark.hpp"
 #include "drive.hpp"
 #include "gfx.hpp"
 #include "loading.hpp"
@@ -28,6 +29,7 @@ namespace {
 
 // For tests on a computer; see mobile/README.md.
 struct Args {
+    float benchmark = 0;
     std::string shot, touch;
     std::vector<std::pair<std::string, float>> set;
     int screen = -1;          // a Menu::Screen, or 100: straight to the track
@@ -60,6 +62,7 @@ Args parse(int argc, char** argv) {
         else if (is("--clean")) a.clean = true;
         else if (is("--prof")) a.prof = true;
         else if (is("--bench")) a.bench = true;
+        else if (is("--benchmark")) a.benchmark = (float)std::atof(next());  // the menu's benchmark, with so many seconds a scene
         else if (is("--set")) {  // name=value of the graphics level (tuneTier)
             const std::string kv = next();
             const size_t eq = kv.find('=');
@@ -195,7 +198,9 @@ int main(int argc, char** argv) {
     menu.open(args.screen >= 0 && args.screen < Menu::SCREENS ? (Menu::Screen)args.screen : Menu::MAIN);
     if (args.item >= 0) menu.focus(args.item);
 
-    enum { IN_MENU, IN_DRIVE, IN_PAUSE } state = IN_MENU;
+    Benchmark benchmark;
+    enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK } state = IN_MENU;
+    if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.start(settings, view.get(), drive.get());
     if (args.screen == 100) {
         state = IN_DRIVE;
         drive->start(&settings, args.intro);
@@ -278,6 +283,11 @@ int main(int argc, char** argv) {
             }
             if (args.laps > 0 && drive->laps() > args.laps) break;
             if (args.headless && args.seconds > 0 && t >= args.seconds) break;
+        } else if (state == IN_BENCHMARK) {
+            if (!benchmark.frame(*ui, args.benchmark > 0 ? dt : GetFrameTime())) {
+                state = IN_MENU, menu.open(Menu::MAIN);
+                view->fullPicture();
+            }
         } else {
             const Menu::Out out = menu.frame(*ui, dt);
             if (out != Menu::STAY && !test) saveSettings(settings);
@@ -288,6 +298,7 @@ int main(int argc, char** argv) {
                 TraceLog(LOG_INFO, "RRGO: on the track at %.1f s", since());
                 continue;
             }
+            if (out == Menu::BENCHMARK) state = IN_BENCHMARK, benchmark.start(settings, view.get(), drive.get());
             if (out == Menu::RESTART) drive->start(&settings, false), state = IN_DRIVE;
             if (out == Menu::CONTINUE) drive->applySettings(), state = IN_DRIVE;
             if (out == Menu::QUIT) menu.open(Menu::MAIN), state = IN_MENU;

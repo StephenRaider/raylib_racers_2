@@ -304,7 +304,7 @@ void Drive::physicsStep(const DriverInput& in, float dt) {
     rr::stepCar(cs_, params_, ctl, true, surf, rates_, dt);
     // the handling aid: the car turns as fast as the steering asks, within what the tyres can hold, and a slide dies out
     if (settings_->assists.steering > 0 && cs_.vx > 6.0f) {
-        static const float gain[4] = {0, 0.8f, 1.8f, 3.2f};
+        static const float gain[4] = {0, 0.5f, 1.15f, 3.0f};
         const float v = cs_.vx, hold = (params_.tireMu * grip_ * (9.81f + params_.downforceCoeff * v * v / params_.mass)) / v;
         const float want = clampf(v * std::tan(cs_.steerAngle) / params_.wheelbase(), -hold, hold);
         const float k = std::min(1.0f, (gain[settings_->assists.steering] * (float)(4 - wheelsOff_) / 4) * dt);
