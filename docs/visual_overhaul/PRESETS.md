@@ -31,6 +31,7 @@ under a car one read as a broken shadow).
 | `sun.elevation`, `sun.azimuth` | degrees; azimuth from the middle of the sky picture. Only used with `sun.color` |
 | `sun.disc` | draw the sun in the sky |
 | `fog.density` (1/m), `fog.color`, `fog.mist` | colour: default the sky's horizon; mist 0..1 veils the sky itself |
+| `grade.saturation` `grade.contrast` | the whole picture; 1 and 0 leave it alone |
 | `grade.amount` `neutral` `vignette` `bloom` `bloom_threshold`, `blur.lens` `blur.haze` | post effects; blur in px at 1080 lines |
 | `wet.wetness` `dry_line` `puddles` | 0..1 |
 | `rain`, `spray` | 0..1: streaks and ripples; spray behind the cars |
@@ -51,9 +52,13 @@ under a car one read as a broken shadow).
   Reflections: the prefiltered sky, a box per nearby car in its team colour, a GGX lobe for up to 24 lamps and rear lights (a rear light
   only when seen from behind). No SSR: an invented, uneven skyline darkens the low sky, real walls and trees are not mirrored.
 - **Fog** in the weather programs is thin nearby and closes in with distance.
-- **Spray**: streaky jets from every tyre, a plume that rises behind the car, and mist left hanging; at most 4200 puffs, drawn after the MSAA resolve at one sample a pixel, at most 12 screens of overdraw, thinner near
-  the lens, sparser beyond 350 m, none beyond 1.1 km.
-- **Floodlights**: the light map, one directional term with the cars' shadows, one fill term. A venue's own lamp posts
+- **Spray**: streaky jets from every tyre, a plume that rises behind the car, and mist left hanging; at most 4200 balls of water.
+  `kSoftFS` follows the view ray through each ball in three steps of a noise that hangs in the world, so neighbours join into
+  one cloud with billows; `lightSpray()` works out how much sky and sun reaches each. At one sample a pixel after the MSAA
+  resolve, at most 12 screens of overdraw, thinner near the lens, sparser beyond 350 m, none beyond 1.1 km. Tyre smoke is drawn the same way.
+- **Falling rain** (`drawRain`): up to 2700 drops at real places in three depths before the camera, hidden by what stands in front,
+  leaning with the camera's own speed. Not an overlay on the picture.
+- **Floodlights**: the light map with a pool under each mast (`poolLight`), a fan of car shadows, a sheen of the lamps on dry road, one directional term with the cars' shadows, one fill term. A venue's own lamp posts
   (`poles`, kind 0) are lit; stretches more than 90 m from any get masts of six lamps every 45 m on alternate sides
   (109 at Monza, 145 at Spa, 115 at Sepang).
 - **Fences** are drawn by `TrackScene::drawCutouts()` after the sky and the cars. Before, both painted over the mesh.

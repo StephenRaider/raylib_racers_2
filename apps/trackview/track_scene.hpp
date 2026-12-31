@@ -33,6 +33,7 @@ public:
         Vector4 rect{0, 0, 1, 1};  // x0, z0, 1 / width, 1 / depth
         Vector2 y{0, 1};           // lowest height, range
         int w = 0, h = 0;
+        std::vector<unsigned char> px;     // the whole picture, until the lamps are built and their light is in it
         std::vector<unsigned char> flood;  // the r channel, for light on things that are not meshes
         float floodAt(float x, float z) const;
     };
@@ -70,6 +71,7 @@ private:
     std::vector<Part> parts_;
     gfx::TextureSet tarmac_, asphaltWorn_, concrete_, turf_, gravel_, earth_, metal_;
     bool lampsOn_ = false, lampsBuilt_ = false;
+    void poolLight();
     std::vector<Vector3> lampHeads_;     // the venue's lamp posts, then the masts of buildLamps()
     void buildLamps(const std::function<bool(Vector3 foot, float top)>& inTheWay);
     GroundMap groundMap_;

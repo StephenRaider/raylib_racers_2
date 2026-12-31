@@ -2,11 +2,11 @@
   "title": "Night, floodlit",
   "sky": ["night", "dusk", "overcast_soil"],
   "sky_intensity": 0.008,
-  "exposure": 1.16,
+  "exposure": 1.75,
   "shadow_deepen": 0.35,
-  "sun": {"color": [0.9, 0.98, 1.06], "intensity": 2.6, "elevation": 58, "disc": false},
+  "sun": {"color": [0.9, 0.98, 1.06], "intensity": 3.4, "elevation": 58, "disc": false},
   "fog": {"density": 0.00025, "mist": 0.6, "color": [0.004, 0.005, 0.009]},
-  "grade": {"vignette": 0.26, "bloom": 0.2, "bloom_threshold": 1.2, "neutral": 0.5},
+  "grade": {"vignette": 0.26, "bloom": 0.2, "bloom_threshold": 1.2, "neutral": 0.5, "contrast": 0.3},
   "blur": {"lens": 8, "haze": 0.6},
-  "lamps": {"key": 1.0, "fill": [0.8, 0.9, 1.06], "power": 1.3}
+  "lamps": {"key": 1.0, "fill": [1.05, 1.13, 1.24], "power": 1.3}
 }

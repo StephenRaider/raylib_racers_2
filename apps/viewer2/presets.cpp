@@ -81,6 +81,8 @@ std::vector<Preset> loadPresets(const std::string& assetsDir) {
         num(g["tv"], p.tv);
         num(g["vignette"], p.vignette);
         num(g["bloom"], p.bloom);
+        num(g["saturation"], p.saturation);
+        num(g["contrast"], p.contrast);
         num(g["bloom_threshold"], p.bloomThreshold);
         num(j["blur"]["lens"], p.lensBlur);
         num(j["blur"]["haze"], p.hazeBlur);

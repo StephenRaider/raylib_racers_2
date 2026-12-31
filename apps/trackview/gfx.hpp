@@ -271,11 +271,7 @@ public:
         // bloom
         float bloom = 0;        // strength; 0 = off
         float bloomThreshold = 1.0f;
-        // rain streaks between the lens and the scene
-        float rain = 0;         // 0..1; 0 = off
-        float rainSlant = 0;    // sideways drift per unit of fall
-        float rainTime = 0;     // s
-        Vector3 rainLight = {0, 0, 0};
+        float saturation = 1, contrast = 0;  // last of all: colour, and an S-curve about a mid grey
     } post;
 
     // Tone map to the current framebuffer (the screen, or a texture for screenshots), after the post effects.
@@ -292,10 +288,13 @@ public:
         Vector3 p;
         Vector3 axis;         // world direction it is drawn out along
         float size, stretch;  // m across; how much longer than wide
-        float alpha, rot;
-        Vector3 color;        // halos: 0..1, times the call's light; spray: x the light on it, y how streaky, z any number of its own (0..1)
+        float alpha;
+        Vector3 color;        // halos: 0..1, times the call's light; spray: x how much sky it sees, y how streaky, z how much sun reaches it
     };
-    void drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos);
+    // halos: light is theirs. Spray: light is the sky's, sunLight the sun's (or the floodlights'), drift how far the wind has blown.
+    void drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos, Vector3 sunLight = {}, Vector3 drift = {});
+    // Falling rain (amount 0..1): the drops' velocity and the camera's in m/s, seconds a clock. After the spray.
+    void drawRain(float amount, Vector3 light, Vector3 velocity, float seconds, Vector3 eyeVelocity);
     Vector3 ambientColor() const;  // what a white, matt thing looks like in the shade: the sky's horizon light
 
     int width() const { return w_; }
@@ -326,8 +325,11 @@ private:
     static constexpr int kBloomLevels = 6;
     Target ppA_, ppB_, bloomDown_[kBloomLevels], bloomUp_[kBloomLevels];
     int bloomLevels_ = 0;
-    Shader dof_{}, mblur_{}, bloomDownS_{}, bloomUpS_{}, puff_{}, ssao_{}, aoApply_{}, soft_{}, tonemapRain_{};
-    unsigned softFbo_ = 0;       // the resolved colour without its depth, which the soft billboards read
+    Shader dof_{}, mblur_{}, bloomDownS_{}, bloomUpS_{}, puff_{}, ssao_{}, aoApply_{}, soft_{}, softMix_{}, rain_{};
+    Target softT_;               // spray and halos, on their own: laid over the picture once the lens has blurred it
+    bool softLive_ = false;
+    void beginSoft();
+    void endSoft(const Matrix& proj, const Matrix& view);
     Texture2D puffTex_{};
     Texture2D noiseTex_{};  // tiling noise for the ground
     Matrix prevViewProj_{};

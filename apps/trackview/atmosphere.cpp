@@ -61,7 +61,10 @@ void TrackScene::drawCutouts(gfx::Renderer& r) const {
 
 void TrackScene::setLamps(bool on, const std::function<bool(Vector3, float)>& inTheWay) {
     lampsOn_ = on;
-    if (on && !lampsBuilt_) buildLamps(inTheWay);
+    if (on && !lampsBuilt_) {
+        buildLamps(inTheWay);
+        poolLight();
+    }
 }
 
 // Masts of six floodlights every 45 m on alternate sides, wherever the venue has no lamp posts of its own within
@@ -179,6 +182,31 @@ std::vector<float> TrackScene::racingLine() const {
     return out;
 }
 
+// The floodlight gathers in a pool under every mast and thins out between them.
+void TrackScene::poolLight() {
+    GroundMap& g = groundMap_;
+    if (g.px.empty() || lampHeads_.empty()) return;
+    const float texel = 1.0f / (g.rect.z * g.w), reach = 60.0f;
+    std::vector<float> sum((size_t)g.w * g.h, 0.0f);
+    for (const Vector3& p : lampHeads_) {
+        // (it is aimed at the road: the brightest spot lies some way in front of the mast, which is close enough to under it)
+        const float h = std::clamp(p.y - groundHeight(p.x, p.z), 9.0f, 22.0f);
+        const int cx = (int)((p.x - g.rect.x) / texel), cz = (int)((p.z - g.rect.y) / texel), r = (int)(reach / texel);
+        for (int z = std::max(0, cz - r); z <= std::min(g.h - 1, cz + r); ++z)
+            for (int x = std::max(0, cx - r); x <= std::min(g.w - 1, cx + r); ++x) {
+                const float dx = (x - cx) * texel, dz = (z - cz) * texel, q = (dx * dx + dz * dz) / (h * h * 1.7f);
+                sum[(size_t)z * g.w + x] += 1.0f / ((1 + q) * (1 + q)) * (1.0f - smooth(0.6f * reach, reach, std::sqrt(dx * dx + dz * dz)));
+            }
+    }
+    for (size_t k = 0; k < sum.size(); ++k)
+        if (g.flood[k]) {
+            const float pool = 0.30f + 0.78f * (1.0f - std::exp(-1.15f * sum[k]));
+            g.px[k * 4] = g.flood[k] = (unsigned char)std::min(255.0f, g.flood[k] * pool + 0.5f);
+        }
+    rlUpdateTexture(g.tex, 0, 0, g.w, g.h, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, g.px.data());
+    g.px.clear(), g.px.shrink_to_fit();
+}
+
 float TrackScene::GroundMap::floodAt(float x, float z) const {
     const int i = (int)((x - rect.x) * rect.z * w), k = (int)((z - rect.y) * rect.w * h);
     return i < 0 || k < 0 || i >= w || k >= h || flood.empty() ? 0.0f : flood[(size_t)k * w + i] / 255.0f;
@@ -251,7 +279,7 @@ const TrackScene::GroundMap& TrackScene::groundMap() {
             const size_t k = (size_t)z * n + x;
             relax(k, k + 1, d1), relax(k, k + n, d1), relax(k, k + n + 1, d2), relax(k, k + n - 1, d2);
         }
-    // even light between the barriers, falling off quickly behind them
+    // light between the barriers, falling off quickly behind them (even, until poolLight)
     g.flood.assign(cells, 0);
     for (size_t k = 0; k < cells; ++k) {
         const float d = std::max(0.0f, dist[k] - 2.0f) / 7.0f;
@@ -259,6 +287,8 @@ const TrackScene::GroundMap& TrackScene::groundMap() {
         px[k * 4] = g.flood[k] = (unsigned char)(f * 255 + 0.5f);
     }
     g.tex = rlLoadTexture(px.data(), n, n, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+    g.px = std::move(px);
+    if (lampsBuilt_) poolLight();
     rlTextureParameters(g.tex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(g.tex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(g.tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);

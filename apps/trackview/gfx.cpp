@@ -656,6 +656,7 @@ void main() {
     float flood = 0.0, film = 0.0;
     wetSurface(camDist, albedo, s.n, rough, metal, flood, film);
     vec3 sunC = sunColor * mix(1.0, flood, floodFill.a);
+    float fan = ground >= 2 && floodFill.a > 0.0 && blobCount > 0 && camDist < 160.0 ? lampShade() : 1.0;
 #endif
 
     // (interpolated normals and tangents may cancel out or line up: no division by zero then)
@@ -687,6 +688,9 @@ void main() {
     vec3 col = vec3(0.0);
     float shRaw = (NoL > 0.0 || translucency > 0.0) ? shadow(Ng) : 0.0;
     if (translucency > 0.0) shRaw = 0.22 + 0.78 * shRaw;  // light finds its way through a crown
+#ifdef WEATHER
+    if (ground >= 2) shRaw = mix(shRaw, mix(shRaw, 1.0, 0.6) * fan, floodFill.a);
+#endif
     float sh = (NoL > 0.0 ? shRaw : 0.0) * carOcc.y;
     // the shading normal can face the sun when the surface does not: no light there
     sh *= smoothstep(-0.05, 0.05, dot(Ng, L));
@@ -712,7 +716,7 @@ void main() {
         E = mix(E, road, 0.85 * smoothstep(0.1, -0.8, n.y));
     }
 #ifdef WEATHER
-    vec3 fillE = floodFill.rgb * flood * (0.7 + 0.3 * n.y);
+    vec3 fillE = floodFill.rgb * flood * (0.7 + 0.3 * n.y) * (0.35 + 0.65 * fan) * (clearcoat > 0.0 ? 1.0 + 0.9 * floodFill.a : 1.0);  // (a car stands among the lamps: they light all its sides)
     E += fillE;
 #endif
     vec2 ab = envBRDF(rough, NoV);
@@ -748,6 +752,9 @@ void main() {
         float band = 0.14 * smoothstep(0.5, 0.02, abs(Rf.y - 0.06)) + 0.05 * step(Rf.y, 0.0);
         amb += clearcoat * fillE * band * (0.05 + 0.95 * pow(max(1.0 - NoV, 0.0), 4.0)) * specAO;
     }
+    // (a dry road worn smooth shines a little under the lamps too, looking towards them)
+    if (lightCount > 0 && film <= 0.05 && ground >= 2 && camDist < 300.0)
+        amb += lampGlints(n, V, 0.40, 0.55) * carOcc.y * fan;
     if (lightCount > 0 && (film > 0.05 || clearcoat > 0.0))
         amb += lampGlints(clearcoat > 0.0 ? N : n, V, clearcoat > 0.0 ? 0.13 : max(rough, 0.16), clearcoat > 0.0 ? clearcoat : film) * carOcc.y;
     amb += glowCol;
@@ -802,7 +809,7 @@ vec3 glowOf(vec3 albedo) {
 void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rough, inout float metal, out float flood, out float film) {
     vec4 m = texture(trackMap, (fragPos.xz - trackMapRect.xy) * trackMapRect.zw);
     flood = m.r * (1.0 - 0.85 * smoothstep(7.0, 24.0, fragPos.y - trackMapY.x - m.a * trackMapY.y));
-    if (ground == 1) flood *= 0.30;  // the lamps are aimed at the road, not the grass
+    if (ground == 1) flood *= 0.48;  // the lamps are aimed at the road, not the grass
     film = 0.0;
     if (wet.x <= 0.0 || clearcoat > 0.0 || alphaCut > 0.0) return;
     float up = abs(normalize(fragNormal).y);
@@ -882,6 +889,36 @@ vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light)
         c = mix(c, body * (irradianceSH(vec3(0.0, 1.0, 0.0)) * 0.5 + light) / PI * spec, hit * film * 0.85);
     }
     return c;
+}
+
+// How much of the floodlight gets past the cars to the ground here: every mast near by throws a shadow of its own, each as
+// faint as its share of the light, so that a car stands in a fan of them.
+float lampShade() {
+    float all = 0.0, kept = 0.0;
+    for (int i = 0; i < blobCount; ++i) {
+        vec4 b = blob[i];
+        vec2 d = fragPos.xz - b.xy;
+        if (dot(d, d) > 90.0 || abs(fragPos.y - b.w) > 0.6) continue;
+        float cs = cos(b.z), sn = sin(b.z);
+        vec2 o = vec2(cs * d.x - sn * d.y, -sn * d.x - cs * d.y);
+        for (int k = 0; k < lightCount; ++k) {
+            vec3 l = lightPos[k] - fragPos;
+            float q = dot(l.xz, l.xz) / max(l.y * l.y, 1.0);
+            if (l.y < 4.0 || q > 14.0) continue;
+            float w = 1.0 / ((1.0 + q) * (1.0 + q));
+            vec2 s = vec2(cs * l.x - sn * l.z, -sn * l.x - cs * l.z) / l.y;
+            float hit = 0.0;
+            for (int j = 0; j < 3; ++j) {   // the floor and sidepods, the body, the wing and the airbox
+                float h = 0.22 + 0.30 * float(j);
+                vec2 e = abs(o + s * h - vec2(j == 2 ? -1.1 : 0.0, 0.0)) - (j == 0 ? vec2(2.25, 0.80) : j == 1 ? vec2(1.75, 0.55) : vec2(1.05, 0.38));
+                float away = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0), soft = 0.06 + 0.16 * h;
+                hit = max(hit, 1.0 - smoothstep(-soft, soft, away));
+            }
+            all += w;
+            kept += w * (1.0 - hit);
+        }
+    }
+    return all > 0.0 ? kept / all : 1.0;
 }
 
 // Highlights of the lamps and rear lights: a plain GGX lobe each, which wet road draws out into streaks.
@@ -976,6 +1013,8 @@ uniform float grade;
 uniform float glare;
 uniform float vignette;  // 0.35 default
 uniform float neutral;   // 0..1: broadcast grade, no S-curve or warm/cool split, natural saturation
+uniform float saturation;  // 1: as it is
+uniform float contrast;    // 0: as it is; about a mid grey
 uniform float tv;        // 0..1: on top of that, the contrast, colour and warm highlights of a TV broadcast
 uniform sampler2D depthTex;
 uniform vec3 camFwd;      // the camera's axes, right and up scaled by the tan of the half field of view
@@ -985,33 +1024,6 @@ uniform vec3 sunDirW;
 uniform vec3 sunTint;     // the sun's colour, normalised
 uniform vec3 sunUV;       // where the sun is on screen (uv, 1 when in front of the camera)
 uniform float aspect;
-#ifdef RAIN
-uniform float rain;
-uniform float rainSlant;
-uniform float rainTime;
-uniform vec3 rainLight;
-float rh(vec2 p) {
-    vec3 q = fract(vec3(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-}
-// falling streaks at three depths: fine and dense far off, a few long soft ones near the lens
-float streaks(vec2 uv) {
-    float s = 0.0;
-    for (int k = 0; k < 3; ++k) {
-        float f = float(k), cols = 46.0 + 52.0 * f, rows = 2.1 + 1.7 * f;
-        vec2 p = vec2((uv.x - 0.5) * aspect + uv.y * rainSlant * (1.0 - 0.15 * f), uv.y);
-        float x = p.x * cols + 13.0 * f, c = floor(x);
-        float y = p.y * rows + rainTime * (4.2 + 0.5 * f) * (0.85 + 0.3 * rh(vec2(c, f + 5.0))) + 23.0 * rh(vec2(c, f));
-        float r = floor(y), h = rh(vec2(c + 61.0 * f, r));
-        float on = step(1.0 - 0.34 * rain, h);
-        float dx = abs(fract(x) - 0.25 - 0.5 * rh(vec2(r, c)));
-        float t = fract(y);
-        s += on * smoothstep(0.055 + 0.03 * f, 0.0, dx) * smoothstep(0.0, 0.25, t) * smoothstep(0.62, 0.3, t) * (0.55 - 0.12 * f);
-    }
-    return s;
-}
-#endif
 out vec4 finalColor;
 vec3 aces(vec3 x) {
     const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
@@ -1020,9 +1032,6 @@ vec3 aces(vec3 x) {
 void main() {
     vec3 hdr = texture(texture0, fragTexCoord).rgb * exposure;
     if (bloomAmt > 0.0) hdr += texture(bloomTex, fragTexCoord).rgb * bloomAmt;  // (the bloom is already in exposed units)
-#ifdef RAIN
-    hdr = mix(hdr, hdr * 0.55 + rainLight * exposure, min(streaks(fragTexCoord) * (0.25 + 0.35 * rain), 0.5));
-#endif
     hdr *= 1.0 - 0.22 * glare;  // the haze look is a stop or so darker, so the sunlit side does not blow out
     if (glare > 0.0) {
         vec2 ndc = fragTexCoord * 2.0 - 1.0;
@@ -1073,6 +1082,8 @@ void main() {
         g *= mix(vec3(0.990, 0.994, 1.022), vec3(1.030, 1.004, 0.960), light);
         c = mix(c, clamp(g, 0.0, 1.0), tv);
     }
+    if (contrast > 0.0) c = mix(c, c * c * (3.0 - 2.0 * c), contrast);
+    if (saturation != 1.0) c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, saturation), 0.0, 1.0);
     vec2 q = fragTexCoord - 0.5;
     c *= 1.0 - dot(q, q) * vignette;  // a gentle vignette
     finalColor = vec4(c, 1.0);
@@ -1337,56 +1348,119 @@ void main() {
 )";
 
 // Spray and halos: like the puffs, but drawn after the resolve with the depth buffer as a texture.
+// Soft particles. Halos are flat glows; spray is a ball of water in the air: the view ray is followed through it from
+// where it enters to where it leaves or meets something solid, gathering a cloud of noise that hangs in the world (so
+// neighbouring balls join up into one body, and it shifts as the camera moves), and the ball is lit as a round thing.
 const char* kSoftVS = R"(#version 330
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
+in vec3 vertexNormal;
 in vec4 vertexColor;
 uniform mat4 mvp;
-out vec2 fragTexCoord;
+out vec2 at;
+out vec2 ball;     // its radius, m; the angle its long axis is turned by
+out vec3 pos;
 out vec4 fragColor;
 out float viewZ;
 void main() {
-    fragTexCoord = vertexTexCoord;
+    at = vertexTexCoord;
+    ball = vertexNormal.xz / max(vertexNormal.y, 1e-6);
+    pos = vertexPosition;
     fragColor = vertexColor;
     gl_Position = mvp * vec4(vertexPosition, 1.0);
     viewZ = gl_Position.w;
 }
 )";
 const char* kSoftFS = R"(#version 330
-in vec2 fragTexCoord;
+in vec2 at;
+in vec2 ball;
+in vec3 pos;
 in vec4 fragColor;
 in float viewZ;
-uniform sampler2D texture0;
-uniform vec3 tint;
+uniform vec3 tint;         // halos: the light; spray: the sky's light on it
+uniform vec3 sunTint;      // the sun's, or the floodlights'
+uniform vec3 sunDir;
+uniform vec3 eye, axR, axU, axF;
+uniform vec3 drift;        // how far the wind has carried the cloud
 uniform vec2 texelSize;
 uniform float halos;
 out vec4 finalColor;
-float h1(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float vn(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
+float h1(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float vn(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y);
+    vec2 o = vec2(0.0, 1.0);
+    return mix(mix(mix(h1(i), h1(i + o.yxx), f.x), mix(h1(i + o.xyx), h1(i + o.yyx), f.x), f.y),
+               mix(mix(h1(i + o.xxy), h1(i + o.yxy), f.x), mix(h1(i + o.xyy), h1(i + o.yyy), f.x), f.y), f.z);
 }
 void main() {
-    vec3 lum = fragColor.rgb;
     float zs = linZ(texture(depthTex, gl_FragCoord.xy * texelSize).r);
-    float a;
+    float d2 = dot(at, at);
+    if (d2 >= 1.0) discard;
     if (halos > 0.5) {
-        float r = length(fragTexCoord * 2.0 - 1.0);
-        a = max(1.0 - r, 0.0);
-        a = (a * a * 0.25 + pow(a, 8.0)) * clamp((zs - viewZ) * 2.0 + 0.5, 0.0, 1.0);
-    } else {
-        // spray: red is the light on it, green how streaky it is (drawn out along u), blue a number of its own
-        float st = fragColor.g;
-        vec2 q = fragTexCoord * mix(vec2(4.5), vec2(2.5, 15.0), st) + fragColor.b * vec2(61.0, 37.0);
-        float n = 0.62 * vn(q) + 0.38 * vn(q * 2.3 + 11.0);
-        a = texture(texture0, fragTexCoord).a * clamp((zs - viewZ) / 1.2, 0.0, 1.0);
-        a = min(a * mix(0.35 + 1.25 * n, 2.3 * n * n + 0.1, st), 1.0);
-        lum = fragColor.rrr * (0.80 + 0.36 * n);
+        float a = 1.0 - sqrt(d2);
+        a = (a * a * 0.25 + pow(a, 8.0)) * clamp((zs - viewZ) * 2.0 + 0.5, 0.0, 1.0) * fragColor.a;
+        if (a < 0.002) discard;
+        finalColor = vec4(tint * fragColor.rgb, a);
+        return;
     }
-    a *= fragColor.a;
-    if (a < 0.002) discard;
-    finalColor = vec4(tint * lum, a);
+    // red: how much sky it sees, green: how streaky, blue: how much sun gets to it, alpha: how thick it is through the middle
+    float r = ball.x, st = fragColor.g, bulge = sqrt(1.0 - d2);
+    float z0 = max(viewZ - r * bulge, 0.6), z1 = min(viewZ + r * bulge, zs);
+    if (z1 <= z0) discard;
+    float cs = cos(ball.y), sn = sin(ball.y);
+    vec3 axis = axR * cs + axU * sn, ray = (pos - eye) / viewZ;
+    // (small balls hold finer billows)
+    float fine = exp2(clamp(floor(log2(3.0 / r)), 0.0, 2.0)), body = 0.0, relief = 0.0, seen = 0.0;
+    vec3 from = normalize(sunDir * 0.6 + vec3(0.0, 1.0, 0.0));
+    for (int i = 0; i < 3; ++i) {
+        float z = mix(z0, z1, (float(i) + 0.4) / 3.0), dz = (z - viewZ) / r;
+        vec3 q = eye + ray * z - drift;
+        q -= axis * dot(q, axis) * 0.88 * st;                      // jets: drawn out along the way they fly
+        q *= mix(0.40 * fine, 2.6, st);
+        float big = vn(q), n = 0.52 * big + 0.30 * vn(q * 2.7 + 7.0) + 0.18 * vn(q * 7.1 + 19.0);
+        float in_ = max(1.0 - d2 - dz * dz, 0.0);
+        float d = in_ * smoothstep(0.49, 0.67, n + 0.22 * in_);     // wisps at the rim, billows further in
+        // each billow is bright where it faces the light and dark behind (how much thinner the cloud is towards the light)
+        float w = d * exp(-3.0 * body);
+        relief += w * clamp(0.5 + 1.5 * (n - 0.52 * vn(q + from * 0.55) - 0.24) + 0.5 * (n - 0.5), 0.0, 1.0);
+        seen += w;
+        body += d;
+    }
+    float a = 1.0 - exp(-fragColor.a * 8.5 * body / 3.0 * (z1 - z0) / (2.0 * r));
+    if (a < 0.003) discard;
+    relief /= max(seen, 1e-4);
+    vec2 c = vec2(cs * at.x - sn * at.y, sn * at.x + cs * at.y);
+    vec3 n = normalize(axR * c.x + axU * c.y - axF * bulge);
+    // water scatters light forward: bright against the light, and the side turned to it brighter than the other
+    float phase = 0.30 + 0.45 * max(dot(n, sunDir) * 0.6 + 0.4, 0.0) + 1.1 * pow(max(dot(normalize(ray), sunDir), 0.0), 8.0);
+    vec3 col = tint * fragColor.r * mix(0.60, 1.10, n.y * 0.5 + 0.5) + sunTint * fragColor.b * phase;
+    finalColor = vec4(col * mix(0.42, 1.38, relief), a);
+}
+)";
+
+// Falling rain: streaks of real size at real places, behind whatever stands in front of them.
+const char* kRainFS = R"(#version 330
+in vec2 at;                // along the streak, across it
+in vec4 fragColor;
+in float viewZ;
+uniform vec2 texelSize;
+out vec4 finalColor;
+void main() {
+    float zs = linZ(texture(depthTex, gl_FragCoord.xy * texelSize).r);
+    float a = fragColor.a * (1.0 - at.y * at.y) * (1.0 - at.x * at.x) * clamp((zs - viewZ) * 4.0, 0.0, 1.0);
+    if (a < 0.003) discard;
+    finalColor = vec4(fragColor.rgb * 2.7, a);
+}
+)";
+const char* kSoftMixFS = R"(#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform sampler2D softTex;
+out vec4 finalColor;
+void main() {
+    vec4 s = texture(softTex, fragTexCoord);
+    finalColor = vec4(texture(texture0, fragTexCoord).rgb * (1.0 - clamp(s.a, 0.0, 1.0)) + s.rgb, 1.0);
 }
 )";
 
@@ -1784,13 +1858,14 @@ int Renderer::checkShaders() {
         {"depth, instanced", kDepthInstVS, kDepthCutFS, "alphaCut"},
         {"sky", kSkyVS, withSkyCommon(kSkyFS), "skyTex"},
         {"tone map", nullptr, kTonemapFS, "exposure"},
-        {"tone map, rain", nullptr, std::string(kTonemapFS).insert(13, "#define RAIN 1\n"), "rain"},
         {"depth of field", nullptr, withPost(kDofFS), "focus"},
         {"motion blur", nullptr, withPost(kMotionFS), "shutter"},
         {"bloom down", nullptr, kBloomDownFS, "threshold"},
         {"bloom up", nullptr, kBloomUpFS, "highTex"},
         {"smoke", kPuffVS, kPuffFS, "tint"},
         {"spray", kSoftVS, withPost(kSoftFS), "depthTex"},
+        {"falling rain", kSoftVS, withPost(kRainFS), "depthTex"},
+        {"spray over the picture", nullptr, kSoftMixFS, "softTex"},
         {"occlusion", nullptr, withPost(kSsaoFS), "radius"},
         {"occlusion, applied", nullptr, withPost(kAoApplyFS), "aoTex"},
     };
@@ -1973,7 +2048,8 @@ void Renderer::freeTargets() {
     bloomLevels_ = 0;
     if (fbo_) rlUnloadFramebuffer(fbo_);  // also frees the attachments
     fbo_ = color_ = depth_ = 0;
-    if (softFbo_) rlUnloadFramebuffer(softFbo_), softFbo_ = 0;
+    freeTarget(softT_);
+    softLive_ = false;
     if (msFbo_) {
         gl::deleteRenderbuffers(1, &msColor_);
         gl::deleteRenderbuffers(1, &msDepth_);
@@ -2001,7 +2077,7 @@ void Renderer::shutdown() {
     }
     for (Texture2D* t : {&skyTex_, &specTex_})
         if (t->id) UnloadTexture(*t), t->id = 0;
-    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &pbrW_, &pbrCutW_, &pbrInstW_, &soft_, &tonemapRain_})
+    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &pbrW_, &pbrCutW_, &pbrInstW_, &soft_, &softMix_, &rain_})
         if (s->id) UnloadShader(*s), s->id = 0;
     if (noiseTex_.id) UnloadTexture(noiseTex_), noiseTex_ = Texture2D{};
     if (puffTex_.id) UnloadTexture(puffTex_), puffTex_ = Texture2D{};
@@ -2656,6 +2732,15 @@ void Renderer::present(int x, int y, int width, int height) {
         runPass(dst, dof_, cur, {{"depthTex", depth_}});
         cur = dst.tex;
     }
+    if (softLive_) {
+        // the spray goes on after the blurs: they go by the depth buffer, which does not know it, and would smear it with
+        // whatever stands far behind it
+        if (!softMix_.id) softMix_ = LoadShaderFromMemory(nullptr, kSoftMixFS);
+        softLive_ = false;
+        Target& dst = nextTarget();
+        runPass(dst, softMix_, cur, {{"softTex", softT_.tex}});
+        cur = dst.tex;
+    }
     unsigned bloomTex = cur;
     float bloomAmt = 0;
     if (P.bloom > 0 && bloomLevels_ >= 2) {
@@ -2686,16 +2771,7 @@ void Renderer::present(int x, int y, int width, int height) {
         bloomAmt = P.bloom;
     }
 
-    if (P.rain > 0 && !tonemapRain_.id) tonemapRain_ = LoadShaderFromMemory(nullptr, std::string(kTonemapFS).insert(13, "#define RAIN 1\n").c_str());
-    const bool raining = P.rain > 0 && tonemapRain_.id && tonemapRain_.id != rlGetShaderIdDefault();
-    Shader& tm = raining ? tonemapRain_ : tonemap_;
-    if (raining) {
-        set1(tm, "rain", P.rain);
-        set1(tm, "rainSlant", P.rainSlant);
-        set1(tm, "rainTime", P.rainTime);
-        set1(tm, "aspect", (float)w_ / h_);
-        SetShaderValue(tm, uloc(tm, "rainLight"), &P.rainLight, SHADER_UNIFORM_VEC3);
-    }
+    Shader& tm = tonemap_;
     Texture2D t{cur, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
     SetShaderValue(tm, uloc(tm, "exposure"), &exposure, SHADER_UNIFORM_FLOAT);
     SetShaderValue(tm, uloc(tm, "bloomAmt"), &bloomAmt, SHADER_UNIFORM_FLOAT);
@@ -2703,6 +2779,8 @@ void Renderer::present(int x, int y, int width, int height) {
     SetShaderValue(tm, uloc(tm, "vignette"), &P.vignette, SHADER_UNIFORM_FLOAT);
     SetShaderValue(tm, uloc(tm, "neutral"), &P.neutral, SHADER_UNIFORM_FLOAT);
     SetShaderValue(tm, uloc(tm, "tv"), &P.tv, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(tm, uloc(tm, "saturation"), &P.saturation, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(tm, uloc(tm, "contrast"), &P.contrast, SHADER_UNIFORM_FLOAT);
     if (P.glare > 0) {
         const Sun sn = sun();
         const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam_.target, cam_.position));
@@ -2739,6 +2817,76 @@ void Renderer::present(int x, int y, int width, int height) {
     // render targets are stored bottom-up
     DrawTexturePro(t, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
     EndShaderMode();
+}
+
+// The drops are not kept: each has its place in a box of air that repeats for ever, and falls through it. Three boxes, near
+// to far, each about as wide as the view at its distance, so that a long lens and a wide one see as much rain.
+void Renderer::drawRain(float amount, Vector3 light, Vector3 velocity, float seconds, Vector3 eyeVelocity) {
+    if (amount <= 0) return;
+    if (!rain_.id) rain_ = LoadShaderFromMemory(kSoftVS, std::string(kRainFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
+    if (rain_.id == rlGetShaderIdDefault()) return;
+    const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam_.target, cam_.position));
+    const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, cam_.up)), up = Vector3CrossProduct(right, fwd);
+    const float tanV = 1.0f / proj_.m5, tanH = 1.0f / proj_.m0;
+    const Matrix savedProj = rlGetMatrixProjection(), savedView = rlGetMatrixModelview();
+    beginSoft();
+    const float texel[2] = {1.0f / w_, 1.0f / h_}, zn = 0.5f, zf = 15000.0f;
+    SetShaderValue(rain_, uloc(rain_, "texelSize"), texel, SHADER_UNIFORM_VEC2);
+    SetShaderValue(rain_, uloc(rain_, "zNear"), &zn, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(rain_, uloc(rain_, "zFar"), &zf, SHADER_UNIFORM_FLOAT);
+    BeginShaderMode(rain_);
+    rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
+    rlSetBlendMode(RL_BLEND_CUSTOM_SEPARATE);
+    const int depthLoc = uloc(rain_, "depthTex");
+    const Texture2D depth{depth_, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
+    // what one 1/50 s exposure of a drop looks like from a moving camera
+    const Vector3 trail = Vector3Scale(Vector3Subtract(velocity, eyeVelocity), 1.0f / 50.0f);
+    auto b8 = [](float v) { return (unsigned char)(std::clamp(v, 0.0f, 1.0f) * 255 + 0.5f); };
+    const float thin = std::min(1.0f, std::pow(0.35f / std::max(Vector3Length(trail), 0.01f), 0.45f));  // (the same water over a longer streak)
+    // (through a long lens the nearest rain is out of focus altogether and the picture's own begins further off)
+    const float reach = std::clamp(0.30f / tanH, 0.7f, 12.0f);
+    static constexpr float kNear[3] = {2.0f, 5.0f, 13.0f}, kFar[3] = {6.0f, 15.0f, 42.0f};
+    for (int layer = 0; layer < 3; ++layer) {
+        const float z0 = kNear[layer] * reach, z1 = kFar[layer] * reach, want = 2.3f * z1 * tanH;
+        const float side = std::max(std::exp2(std::ceil(std::log2(want) * 2) * 0.5f), 1.5f);  // (in steps, or zooming would stir the rain)
+        const int boxes = std::clamp((int)std::ceil((z1 - z0) / side), 1, 24);  // one behind the other along the view
+        const int count = (int)((layer == 0 ? 400 : layer == 1 ? 900 : 1400) * (0.35f + 0.65f * amount));
+        SetShaderValueTexture(rain_, depthLoc, depth);
+        rlSetTexture(rlGetTextureIdDefault());
+        rlBegin(RL_QUADS);
+        unsigned seed = 7919u * (layer + 1);
+        auto rnd = [&]() { seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5; return (seed >> 8) * (1.0f / 16777216.0f); };
+        for (int i = 0; i < count; ++i) {
+            const float speed = 0.85f + 0.3f * rnd();
+            const Vector3 mid = Vector3Add(cam_.position, Vector3Scale(fwd, z0 + (z1 - z0) * (i % boxes + 0.5f) / boxes));
+            auto wrap = [&](float home, float v, float centre) {
+                const float x = home * side + (float)std::fmod((double)v * speed * seconds, (double)side) - centre;
+                return centre + x - side * std::floor(x / side + 0.5f);
+            };
+            const float hx = rnd(), hy = rnd(), hz = rnd(), big = rnd();
+            const Vector3 p = {wrap(hx, velocity.x, mid.x), wrap(hy, velocity.y, mid.y), wrap(hz, velocity.z, mid.z)};
+            const Vector3 d = Vector3Subtract(p, cam_.position);
+            const float z = Vector3DotProduct(d, fwd);
+            if (z < z0 || z > z1 || std::fabs(Vector3DotProduct(d, right)) > z * tanH * 1.15f || std::fabs(Vector3DotProduct(d, up)) > z * tanV * 1.15f) continue;
+            const Vector3 half = Vector3Scale(trail, 0.5f);
+            Vector3 across = Vector3CrossProduct(half, d);
+            const float l = Vector3Length(across);
+            if (l < 1e-6f) continue;
+            // a drop 2 to 4 mm wide, never drawn thinner than a pixel and a bit, but then fainter
+            const float mm = 0.0011f + 0.0010f * big * big, px = z * tanV / h_ * 1.3f, w = std::max(mm, px);
+            const float edge = std::min(1.0f, (z - z0) / (0.25f * z0)) * std::min(1.0f, (z1 - z) / (0.2f * z1));
+            const float a = (0.36f + 0.44f * big) * std::pow(mm / w, 0.45f) * edge * (0.55f + 0.45f * amount) * thin;
+            across = Vector3Scale(across, w / l);
+            rlColor4ub(b8(light.x * 0.5f), b8(light.y * 0.5f), b8(light.z * 0.5f), b8(a));
+            const Vector3 c[4] = {Vector3Subtract(Vector3Subtract(p, half), across), Vector3Add(Vector3Subtract(p, half), across),
+                                  Vector3Add(Vector3Add(p, half), across), Vector3Subtract(Vector3Add(p, half), across)};
+            static constexpr float uv[4][2] = {{-1, -1}, {-1, 1}, {1, 1}, {1, -1}};
+            for (int v = 0; v < 4; ++v) rlTexCoord2f(uv[v][0], uv[v][1]), rlVertex3f(c[v].x, c[v].y, c[v].z);
+        }
+        rlEnd();
+        rlDrawRenderBatchActive();
+    }
+    endSoft(savedProj, savedView);
 }
 
 Vector3 Renderer::ambientColor() const { return Vector3Scale(fogColor_, skyIntensity); }
@@ -2792,16 +2940,41 @@ void Renderer::drawPuffs(const std::vector<Puff>& puffs) {
     rlSetMatrixModelview(savedView);
 }
 
-void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos) {
-    if (list.empty() || !puffTex_.id) return;
+// Spray, glows and rain are drawn into a picture of their own, without the depth buffer attached (they read it).
+void Renderer::beginSoft() {
+    if (!softT_.fbo) makeTarget(softT_, w_, h_);
+    rlDrawRenderBatchActive();
+    rlEnableFramebuffer(softT_.fbo);
+    rlViewport(0, 0, w_, h_);
+    if (!softLive_) {
+        rlClearColor(0, 0, 0, 0);
+        rlClearScreenBuffers();
+        softLive_ = true;
+    }
+    rlSetMatrixProjection(proj_);
+    rlSetMatrixModelview(view_);
+    rlDisableBackfaceCulling();
+    rlDisableDepthTest();
+    rlDisableDepthMask();
+}
+
+void Renderer::endSoft(const Matrix& proj, const Matrix& view) {
+    rlSetTexture(0);
+    EndShaderMode();
+    rlSetBlendMode(RL_BLEND_ALPHA);
+    rlEnableDepthMask();
+    rlEnableBackfaceCulling();
+    rlDisableFramebuffer();
+    rlSetMatrixProjection(proj);
+    rlSetMatrixModelview(view);
+}
+
+void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos, Vector3 sunLight, Vector3 drift) {
+    if (list.empty()) return;
     if (!soft_.id) {
         soft_ = LoadShaderFromMemory(kSoftVS, std::string(kSoftFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
     }
     if (soft_.id == rlGetShaderIdDefault()) return;
-    if (!softFbo_) {
-        softFbo_ = rlLoadFramebuffer();
-        rlFramebufferAttach(softFbo_, color_, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
-    }
     const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam_.target, cam_.position));
     const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, cam_.up));
     const Vector3 up = Vector3CrossProduct(right, fwd);
@@ -2839,52 +3012,52 @@ void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float scre
 
     rlDrawRenderBatchActive();
     const Matrix savedProj = rlGetMatrixProjection(), savedView = rlGetMatrixModelview();
-    rlEnableFramebuffer(softFbo_);
-    rlViewport(0, 0, w_, h_);
-    rlSetMatrixProjection(proj_);
-    rlSetMatrixModelview(view_);
+    beginSoft();
     const float texel[2] = {1.0f / w_, 1.0f / h_}, zn = 0.5f, zf = 15000.0f, h = halos ? 1.0f : 0.0f;
     SetShaderValue(soft_, uloc(soft_, "tint"), &light, SHADER_UNIFORM_VEC3);
     SetShaderValue(soft_, uloc(soft_, "texelSize"), texel, SHADER_UNIFORM_VEC2);
     SetShaderValue(soft_, uloc(soft_, "zNear"), &zn, SHADER_UNIFORM_FLOAT);
     SetShaderValue(soft_, uloc(soft_, "zFar"), &zf, SHADER_UNIFORM_FLOAT);
     SetShaderValue(soft_, uloc(soft_, "halos"), &h, SHADER_UNIFORM_FLOAT);
-    rlDisableBackfaceCulling();
-    rlDisableDepthTest();
-    rlDisableDepthMask();
+    const Vector3 sd = sun().dir;
+    auto v3 = [&](const char* n, const Vector3& v) { SetShaderValue(soft_, uloc(soft_, n), &v, SHADER_UNIFORM_VEC3); };
+    v3("sunTint", sunLight), v3("sunDir", sd), v3("eye", cam_.position), v3("axR", right), v3("axU", up), v3("axF", fwd), v3("drift", drift);
     BeginShaderMode(soft_);
-    rlSetBlendMode(halos ? RL_BLEND_ADDITIVE : RL_BLEND_ALPHA);
+    // (what comes out: light, already times its cover, and how much of what lies behind is covered; a glow covers nothing)
+    if (halos) rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE, RL_ZERO, RL_ONE, RL_FUNC_ADD, RL_FUNC_ADD);
+    else rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
+    rlSetBlendMode(RL_BLEND_CUSTOM_SEPARATE);
     const int depthLoc = uloc(soft_, "depthTex");
     const Texture2D depth{depth_, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
     for (size_t k = 0; k < items.size();) {
         SetShaderValueTexture(soft_, depthLoc, depth);  // (a flushed batch forgets it)
-        rlSetTexture(puffTex_.id);
+        rlSetTexture(rlGetTextureIdDefault());
         rlBegin(RL_QUADS);
         for (int n = 0; n < 1000 && k < items.size(); ++n, ++k) {
             const Soft& p = list[items[k].i];
             Vector3 ax, ay;
             const float hs = p.size * 0.5f;
+            float turn = 0;
             if (p.stretch > 0) {
                 // drawn out along its axis, as far as the axis lies across the view
                 float sx = Vector3DotProduct(p.axis, right), sy = Vector3DotProduct(p.axis, up);
                 const float len = std::sqrt(sx * sx + sy * sy);
                 if (len > 1e-3f) sx /= len, sy /= len; else sx = 1, sy = 0;
+                turn = std::atan2(sy, sx);
                 ax = Vector3Scale(Vector3Add(Vector3Scale(right, sx), Vector3Scale(up, sy)), hs * (1 + p.stretch * std::min(len, 1.0f)));
                 ay = Vector3Scale(Vector3Add(Vector3Scale(right, -sy), Vector3Scale(up, sx)), hs);
             } else {
-                const float cs = std::cos(p.rot) * hs, sn = std::sin(p.rot) * hs;
-                ax = Vector3Add(Vector3Scale(right, cs), Vector3Scale(up, sn));
-                ay = Vector3Add(Vector3Scale(up, cs), Vector3Scale(right, -sn));
+                ax = Vector3Scale(right, hs);
+                ay = Vector3Scale(up, hs);
             }
             auto b8 = [](float v) { return (unsigned char)(std::clamp(v, 0.0f, 1.0f) * 255 + 0.5f); };
             rlColor4ub(b8(p.color.x), b8(p.color.y), b8(p.color.z), b8(items[k].alpha));
             const Vector3 c[4] = {Vector3Subtract(Vector3Subtract(p.p, ax), ay), Vector3Subtract(Vector3Add(p.p, ay), ax),
                                   Vector3Add(Vector3Add(p.p, ax), ay), Vector3Subtract(Vector3Add(p.p, ax), ay)};
-            // turned pictures of the same puff, so that neighbours do not look alike
-            const int q = (int)(std::fabs(p.rot) * 7.0f) & 3;
-            const float uv[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+            const float uv[4][2] = {{-1, -1}, {-1, 1}, {1, 1}, {1, -1}};
+            rlNormal3f(hs, 1.0f, turn);  // (it arrives as a unit vector: the shader divides by the middle one)
             for (int v = 0; v < 4; ++v) {
-                rlTexCoord2f(uv[(v + q) & 3][0], uv[(v + q) & 3][1]);
+                rlTexCoord2f(uv[v][0], uv[v][1]);
                 rlVertex3f(c[v].x, c[v].y, c[v].z);
             }
         }

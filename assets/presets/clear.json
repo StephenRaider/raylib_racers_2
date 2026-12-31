@@ -1,11 +1,11 @@
 {
   "title": "Clear",
   "sky": ["clear_day", "kloofendal_partly_cloudy"],
-  "sky_intensity": 1.1,
-  "exposure": 0.84,
-  "sun": {"intensity": 1.1},
+  "sky_intensity": 1.0,
+  "exposure": 0.64,
+  "sun": {"color": [1.06, 0.98, 0.86], "intensity": 8.6, "elevation": 34, "disc": true},
   "fog": {"density": 0.0003},
-  "grade": {"tv": 1, "vignette": 0.1, "bloom": 0.12, "bloom_threshold": 1.1, "neutral": 0.75},
+  "grade": {"tv": 1, "vignette": 0.1, "bloom": 0.12, "bloom_threshold": 1.1, "neutral": 0.75, "saturation": 0.86, "contrast": 0.16},
   "blur": {"lens": 8, "haze": 0.4},
-  "shadow_deepen": 0.05
+  "shadow_deepen": 0.3
 }

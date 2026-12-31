@@ -137,10 +137,15 @@ struct Renderer::Impl {
     void setPost(const Camera3D& cam, const ViewOptions& opt);
     void updateSmoke(const rr::Race& race, float dt);
     // Spray behind the cars in the wet: a capped pool of puffs, picture only.
-    struct Drop { Vector3 p, v, axis; float age, life, size0, size1, alpha0, rot, streak, sink; };
+    struct Drop { Vector3 p, v, axis; float age, life, size0, size1, alpha0, streak, sink, sky, lit; };  // sky, lit: the light that reaches it (< 0: not known yet)
+    std::vector<float> murk;   // how thick the spray is, 2.5 m cells in a hash table
+    std::vector<unsigned> murkKey;
+    void lightSpray();
     std::vector<Drop> spray;
     std::vector<float> sprayCarry;
     double sprayTime = -1;
+    Vector3 rainEye{}, rainEyeV{};  // the camera, for the slant of the rain
+    double rainTime = -1;
     void updateSpray(const rr::Race& race);
     void prepareWeather(const rr::Race& race, const Camera3D& cam);
     void drawWeather(const rr::Race& race, const Camera3D& cam);
@@ -867,12 +872,7 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
     if (q) {
         P.grade = q->grade, P.neutral = q->neutral, P.tv = q->tv, P.vignette = q->vignette;
         P.bloom = q->bloom, P.bloomThreshold = q->bloomThreshold;
-        if (q->rain > 0 && ground) {
-            P.rain = q->rain;
-            P.rainTime = gr.weather.time;
-            P.rainSlant = 0.10f;
-            P.rainLight = Vector3Add(Vector3Scale(gr.ambientColor(), 0.75f), Vector3Scale(q->floodFill, 0.25f));
-        }
+        P.saturation = q->saturation, P.contrast = q->contrast;
     }
 
     if (ground) {
@@ -1041,6 +1041,7 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
             sprayCarry[i] -= gap;
             const float back = sprayCarry[i];
             Drop s{};
+            s.sky = s.lit = -1;
             if (fine)
                 for (int w = 0; w < 4; ++w) {  // the jets: front left, front right, rear left, rear right
                     const bool rear = w >= 2;
@@ -1052,23 +1053,23 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
                     s.v = Vector3Add(Vector3Scale(vel, (rear ? 0.42f : 0.55f) + 0.15f * rnd()), Vector3Add(aside, {0, lift, 0}));
                     s.axis = Vector3Normalize(Vector3Add(Vector3Scale(dir, -1.0f), {0, rear ? 0.42f : 0.2f, 0}));
                     s.sink = 5.0f;
-                    s.age = 0, s.life = (rear ? 0.55f : 0.32f) * (0.7f + 0.6f * rnd());
+                    s.age = 0, s.life = (rear ? 0.5f : 0.28f) * (0.5f + 0.9f * rnd());
                     s.size0 = rear ? 0.5f : 0.35f, s.size1 = (rear ? 2.1f : 1.1f) * (0.8f + 0.4f * rnd());
-                    s.alpha0 = (rear ? 0.62f : 0.42f) * std::sqrt(k);
-                    s.rot = 0, s.streak = 1;
+                    s.alpha0 = (rear ? 0.21f : 0.17f) * std::sqrt(k);
+                    s.streak = 1;
                     spray.push_back(s);
                 }
             // the plume
             const float wide = fine ? 1.0f : gap / 2.0f;
-            s.p = at(-2.3f - back, (rnd() - 0.5f) * 1.5f, 0.45f + 0.6f * rnd());
-            const float lift = 4.6f * (0.45f + 0.75f * rnd()) * (0.12f + 0.88f * fast);
+            s.p = at(-2.3f - back, (rnd() - 0.5f) * 2.0f, 0.15f + 0.9f * rnd());
+            const float lift = 4.8f * (0.12f + 1.1f * rnd()) * (0.12f + 0.88f * fast);
             s.v = Vector3Add(Vector3Scale(vel, 0.30f + 0.14f * rnd()), {(rnd() - 0.5f) * 3.0f, lift, (rnd() - 0.5f) * 3.0f});
             s.axis = dir;
             s.sink = 0.8f;
             s.life = (1.7f + 1.5f * rnd()) * (0.55f + 0.65f * k);
             s.size0 = 1.2f + 0.9f * fast + 0.5f * rnd(), s.size1 = (2.4f + 5.4f * fast + 1.6f * rnd()) * std::sqrt(wide);
-            s.alpha0 = std::min(0.75f, (0.46f + 0.16f * q->rain) * std::sqrt(k) * (0.75f + 0.45f * rnd()));
-            s.rot = rnd() * 6.2832f, s.streak = 0;
+            s.alpha0 = std::min(0.75f, (0.40f + 0.14f * q->rain) * std::sqrt(k) * (0.75f + 0.45f * rnd()));
+            s.streak = 0;
             spray.push_back(s);
             // the mist it leaves
             if (rnd() < 0.22f * wide) {
@@ -1078,7 +1079,6 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
                 s.life = (3.5f + 2.5f * rnd()) * (0.5f + 0.5f * k);
                 s.size0 = 3.0f, s.size1 = 5.0f + 9.0f * fast;
                 s.alpha0 = (0.13f + 0.08f * q->rain) * k;
-                s.rot = rnd() * 6.2832f;
                 spray.push_back(s);
             }
         }
@@ -1128,25 +1128,78 @@ void Renderer::Impl::prepareWeather(const rr::Race& race, const Camera3D& cam) {
     for (const Cand& x : c) w.lights.push_back({x.p, x.c});
 }
 
+// How much light gets into the spray: the drops are poured into 2.5 m cells, and from each one the way up to the sky and
+// the way to the sun are followed through them. The heart and the foot of a plume are darker than its crest, and its far
+// side than the one the sun is on: that, more than anything, makes it look thick.
+void Renderer::Impl::lightSpray() {
+    constexpr unsigned kCells = 1u << 14;
+    constexpr float kCell = 2.5f;
+    murk.assign(kCells, 0.0f), murkKey.assign(kCells, 0u);
+    auto cell = [&](int x, int y, int z, bool make) -> float* {
+        const unsigned key = ((unsigned)(x & 0xfff) << 18 | (unsigned)(z & 0xfff) << 6 | (unsigned)(y & 0x3f)) + 1u;
+        for (unsigned h = key * 2654435761u >> 18, n = 0; n < 24; h = (h + 1) & (kCells - 1), ++n) {
+            if (murkKey[h] == key) return &murk[h];
+            if (!murkKey[h]) {
+                if (!make) return nullptr;
+                murkKey[h] = key;
+                return &murk[h];
+            }
+        }
+        return nullptr;
+    };
+    auto fl = [](float v) { return (int)std::floor(v / kCell); };
+    for (const Drop& s : spray) {
+        const float t = s.age / s.life, size = s.size0 + (s.size1 - s.size0) * std::sqrt(t);
+        const float amount = s.alpha0 * (1.0f - t) * std::min(size * size / (kCell * kCell), 5.0f) * (s.streak > 0 ? 0.3f : 1.0f);
+        // (shared between the two nearest cells each way up, so that it does not jump as a drop rises)
+        const float y = s.p.y / kCell - 0.5f, f = y - std::floor(y);
+        const int x = fl(s.p.x), z = fl(s.p.z), y0 = (int)std::floor(y);
+        if (float* c = cell(x, y0, z, true)) *c += amount * (1 - f);
+        if (float* c = cell(x, y0 + 1, z, true)) *c += amount * f;
+    }
+    const Vector3 L = gr.sun().dir;
+    for (Drop& s : spray) {
+        auto through = [&](Vector3 d) {
+            float sum = 0;
+            for (int i = 1; i <= 3; ++i) {
+                const Vector3 q = Vector3Add(s.p, Vector3Scale(d, kCell * (i - 0.3f)));
+                if (const float* c = cell(fl(q.x), fl(q.y), fl(q.z), false)) sum += *c;
+            }
+            return sum;
+        };
+        const float sky = 0.36f + 0.64f * std::exp(-0.55f * through({0, 1, 0})), lit = std::exp(-0.6f * through(L));
+        s.sky = s.sky < 0 ? sky : s.sky + (sky - s.sky) * 0.2f;
+        s.lit = s.lit < 0 ? lit : s.lit + (lit - s.lit) * 0.2f;
+    }
+}
+
 // After the resolve: the spray, then the halos of lamps and rear lights over it.
 void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
     const Preset& q = *pre();
     std::vector<gfx::Renderer::Soft> list;
     const bool onboard = lastMode == CAM_TCAM || lastMode == CAM_NOSE;
-    if (!spray.empty()) {
+    if (!spray.empty() || !smoke.empty()) {
         const TrackScene::GroundMap& m = scene.groundMap();
-        list.reserve(spray.size());
+        list.reserve(spray.size() + smoke.size());
+        lightSpray();
         for (const Drop& s : spray) {
             const float t = s.age / s.life;
             const float grow = std::sqrt(t), fade = std::min(1.0f, s.age / (s.streak > 0 ? 0.02f : 0.06f)) * (1.0f - t) * (1.0f - 0.35f * t);
             const float young = s.streak > 0 ? 1.4f : std::max(0.0f, 1.0f - s.age / 0.7f);
-            const float lit = q.lamps ? (q.floodKey > 0 ? 0.12f + 0.88f * m.floodAt(s.p.x, s.p.z) : 1.0f) : 1.0f;
-            list.push_back({s.p, s.axis, s.size0 + (s.size1 - s.size0) * grow, 1.6f * young, s.alpha0 * fade, s.rot, {lit, s.streak, std::fmod(s.alpha0 * 97.0f + s.life * 31.0f, 1.0f)}});
+            const float lit = q.lamps && q.floodKey > 0 ? 0.12f + 0.88f * m.floodAt(s.p.x, s.p.z) : 1.0f;
+            list.push_back({s.p, s.axis, s.size0 + (s.size1 - s.size0) * grow, 1.6f * young, s.alpha0 * fade, {lit * s.sky, s.streak, lit * s.lit}});
+        }
+        // tyre smoke, in the same air; on a wet road a locked wheel makes hardly any
+        for (const Smoke& s : smoke) {
+            const float t = s.age / s.life, fade = std::min(1.0f, s.age / 0.12f) * std::pow(1.0f - t, 1.5f);
+            const float lit = q.lamps && q.floodKey > 0 ? 0.12f + 0.88f * m.floodAt(s.p.x, s.p.z) : 1.0f;
+            list.push_back({s.p, {0, 1, 0}, s.size0 + (s.size1 - s.size0) * std::sqrt(t), 0, s.alpha0 * fade * 0.13f * (1.0f - 0.8f * q.wetness), {0.7f * lit, 0, 0.7f * lit}});
         }
         const Vector3 sun = gr.sun().irradiance;
-        const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.12f), Vector3Add(Vector3Scale(q.floodFill, 0.22f), Vector3Scale(sun, 0.07f)));
+        const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.25f), Vector3Scale(q.floodFill, 0.22f));
         const float grey = (light.x + light.y + light.z) / 3;  // water is white: only a hint of the sky's colour
-        gr.drawSoft(list, Vector3Lerp({grey * 0.98f, grey, grey * 1.03f}, light, 0.2f), 12.0f, false);
+        const float blown = (float)std::fmod(race.time(), 600.0);
+        gr.drawSoft(list, Vector3Lerp({grey * 0.98f, grey, grey * 1.03f}, light, 0.2f), 12.0f, false, Vector3Scale(sun, 0.20f), {1.6f * blown, 0.5f * blown, 0.7f * blown});
         list.clear();
     }
     if (q.wetness > 0) {
@@ -1158,7 +1211,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
             if (facing < 0.05f) continue;
             const float a = std::min(1.0f, facing * 2.0f) * on;
             const Vector3 at = Vector3Add(p, Vector3Scale(Vector3Normalize(d), 0.15f));
-            list.push_back({at, {}, 0.6f + 1.1f * mist, 0, 0.42f * a, 0, {1.0f, 0.10f, 0.05f}});
+            list.push_back({at, {}, 0.6f + 1.1f * mist, 0, 0.42f * a, {1.0f, 0.10f, 0.05f}});
         }
         gr.drawSoft(list, {3.0f, 3.0f, 3.0f}, 1.0f, true);
         list.clear();
@@ -1169,9 +1222,18 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
             const float z = Vector3Length(d);
             if (z > 1500.0f) continue;
             // (a halo keeps a little size far off, as a bright point does in a lens)
-            list.push_back({Vector3Add(h, Vector3Scale(d, 1.2f / z)), {}, 5.0f + 0.018f * z + 6.0f * q.rain, 0, 0.30f * q.lampPower, 0, {0.93f, 0.97f, 1.0f}});
+            list.push_back({Vector3Add(h, Vector3Scale(d, 1.2f / z)), {}, 5.0f + 0.018f * z + 6.0f * q.rain, 0, 0.30f * q.lampPower, {0.93f, 0.97f, 1.0f}});
         }
         gr.drawSoft(list, {1.6f, 1.6f, 1.6f}, 1.5f, true);
+    }
+    const double now = race.time(), past = now - rainTime;
+    if (past > 0 || past < -1e-6) {
+        rainEyeV = !camCut && past > 1e-4 && past < 0.2 ? Vector3Scale(Vector3Subtract(cam.position, rainEye), (float)(1.0 / past)) : Vector3{};
+        rainEye = cam.position, rainTime = now;
+    }
+    if (q.rain > 0 && lastMode != CAM_TOP && lastMode != CAM_OVERVIEW) {
+        const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.15f), Vector3Scale(q.floodFill, 0.30f));
+        gr.drawRain(q.rain, light, {1.3f, -8.5f, 0.7f}, (float)std::fmod(now, 600.0), rainEyeV);
     }
 }
 
@@ -1307,7 +1369,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     p.gr.drawSky();
     p.scene.drawCutouts(p.gr);  // fences go over the sky and the cars behind them
     p.updateSmoke(race, std::min(GetFrameTime(), 0.1f));
-    {
+    if (!p.pre()) {  // no presets, no light for the clouds: plain puffs (otherwise drawWeather draws the smoke)
         std::vector<gfx::Renderer::Puff> puffs;
         puffs.reserve(p.smoke.size());
         for (const auto& s : p.smoke) {
@@ -1319,9 +1381,9 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     }
     gfx::prof::mark("resolve");
     p.gr.endScene();
-    if (weather) {
+    if (p.pre() && (weather || !p.smoke.empty())) {
         gfx::prof::mark("spray, halos");
-        p.updateSpray(race);
+        if (weather) p.updateSpray(race);
         p.drawWeather(race, camera);
     }
     gfx::prof::mark("post");
