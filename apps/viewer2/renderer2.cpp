@@ -1016,38 +1016,53 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
         s.p = Vector3Add(s.p, Vector3Scale(s.v, dt));
     }
     spray.erase(std::remove_if(spray.begin(), spray.end(), [](const Drop& s) { return s.age >= s.life; }), spray.end());
-    constexpr size_t kMax = 1400;
+    constexpr size_t kMax = 4200;
     for (size_t i = 0; i < race.cars().size(); ++i) {
         const rr::Car& c = race.cars()[i];
         const float v = std::hypot(c.state.vx, c.state.vy);
         const float k = std::clamp((v - 9.0f + 5.0f * q->rain) / (60.0f - 22.0f * q->rain), 0.0f, 1.0f) * q->spray;
         if (c.dnf || k <= 0.01f) continue;
-        // a far-off car makes do with half as many, larger puffs
+        // a far-off car makes do with fewer, larger puffs
         const Vector3 here = W2(c.state.pos);
         const float far = haveCamPos ? std::hypot(here.x - lastCamPos.x, here.z - lastCamPos.z) : 0.0f;
         if (far > 1100.0f) continue;
-        const float gap = far > 350.0f ? 3.6f : 1.4f;
+        const float gap = far > 350.0f ? 2.8f : (far > 120.0f ? 1.2f : 0.8f);
         sprayCarry[i] += v * dt;
         const rr::Vec2 vw = c.state.velWorld();
         const Vector3 vel = {vw.x, 0, -vw.y}, dir = Vector3Scale(vel, 1.0f / std::max(v, 1.0f));
         const float cy = std::cos(c.state.yaw), sy = std::sin(c.state.yaw);
         while (sprayCarry[i] >= gap && spray.size() < kMax) {
             sprayCarry[i] -= gap;
-            const int lane = (int)(rnd() * 3) - 1;  // left tyre, diffuser, right tyre
-            const float lx = -2.1f - sprayCarry[i], ly = lane * 0.75f + (rnd() - 0.5f) * 0.4f;
-            Drop s;
-            s.p = W2(c.state.pos + rr::Vec2{lx * cy - ly * sy, lx * sy + ly * cy});
-            s.p.y = scene.groundHeight(s.p.x, s.p.z) + 0.35f + 0.5f * rnd();
-            const float lift = (lane ? 1.3f : 2.4f) * (0.5f + 0.7f * rnd()) * (0.4f + 0.6f * v / 70.0f);
-            s.v = Vector3Add(Vector3Scale(vel, 0.30f + 0.12f * rnd()), {(rnd() - 0.5f) * 2.4f, lift, (rnd() - 0.5f) * 2.4f});
-            s.axis = dir;
-            s.age = 0;
-            s.life = (1.1f + 1.3f * rnd()) * (0.6f + 0.7f * k);
-            s.size0 = 0.9f + 0.4f * rnd();
-            s.size1 = (3.2f + 3.2f * k + 1.4f * rnd()) * (gap > 3 ? 1.35f : 1.0f);
-            s.alpha0 = (0.32f + 0.20f * q->rain) * std::sqrt(k) * (0.7f + 0.5f * rnd());
-            s.rot = rnd() * 6.2832f;
-            spray.push_back(s);
+            // Each step both rear tyres throw a rooster tail (fine, fast drops that rise and fall quickly) and
+            // a soft mist that hangs behind; now and then the diffuser adds a plume between them.
+            for (int lane = -1; lane <= 1; ++lane) {
+                if (lane == 0 && rnd() > 0.45f) continue;
+                const bool tyre = lane != 0;
+                const float lx = -1.9f - sprayCarry[i], ly = lane * 0.82f + (rnd() - 0.5f) * 0.3f;
+                Drop s;
+                s.p = W2(c.state.pos + rr::Vec2{lx * cy - ly * sy, lx * sy + ly * cy});
+                s.p.y = scene.groundHeight(s.p.x, s.p.z) + 0.3f + 0.4f * rnd();
+                s.axis = dir;
+                s.age = 0;
+                s.rot = rnd() * 6.2832f;
+                const float fast = 0.4f + 0.6f * v / 80.0f;
+                if (tyre && rnd() < 0.55f) {  // the rooster tail
+                    const float lift = (2.2f + 2.6f * rnd()) * fast;
+                    s.v = Vector3Add(Vector3Scale(vel, 0.55f + 0.2f * rnd()), {(rnd() - 0.5f) * 1.2f + lane * 0.6f, lift, (rnd() - 0.5f) * 1.2f});
+                    s.life = (0.55f + 0.7f * rnd()) * (0.6f + 0.6f * k);
+                    s.size0 = 0.30f + 0.2f * rnd();
+                    s.size1 = (1.1f + 1.3f * k) * (0.8f + 0.5f * rnd());
+                    s.alpha0 = (0.55f + 0.30f * q->rain) * std::sqrt(k) * (0.7f + 0.5f * rnd());
+                } else {  // the mist
+                    const float lift = (tyre ? 1.4f : 2.6f) * (0.5f + 0.7f * rnd()) * fast;
+                    s.v = Vector3Add(Vector3Scale(vel, 0.30f + 0.12f * rnd()), {(rnd() - 0.5f) * 2.4f, lift, (rnd() - 0.5f) * 2.4f});
+                    s.life = (1.5f + 1.6f * rnd()) * (0.6f + 0.7f * k);
+                    s.size0 = 0.9f + 0.4f * rnd();
+                    s.size1 = (3.6f + 3.8f * k + 1.4f * rnd()) * (gap > 2 ? 1.4f : 1.0f);
+                    s.alpha0 = (0.30f + 0.22f * q->rain) * std::sqrt(k) * (0.7f + 0.5f * rnd());
+                }
+                spray.push_back(s);
+            }
         }
         sprayCarry[i] = std::min(sprayCarry[i], gap);
     }
