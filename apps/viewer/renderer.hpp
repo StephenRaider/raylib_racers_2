@@ -22,6 +22,7 @@ const char* camName(CamMode mode);
 struct ViewOptions {
     bool showPaths = true;    // robots' debug_path polylines
     bool showSensors = false; // focused car's range finders
+    bool tvLook = false;      // as if watched on television (viewer 2)
     int quality = 2;          // 0 low (plain), 1 medium (no particles), 2 high
 };
 

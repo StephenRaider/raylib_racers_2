@@ -261,7 +261,8 @@ TV, helicopter, top down, orbit, dynamic follow (low and close, on springs: it s
 `T` is the roll-hoop camera and `B` the nose camera, both also in the `C` cycle,
 and `K` picks the next look (three skies, a muted "sunny haze" look with a low warm sun, glare and lens ghosts, the TV broadcast look it starts in, then eight weather and time presets from clear to heavy rain, dusk and night, also `--preset NAME`; they change the picture only, never grip; turn the sun with `;` `'` to face it), `;` and `'` turn the sun, `,` and `.` change the
 exposure). The mouse wheel zooms the orbit,
-helicopter and top-down cameras. `Space` pauses, `+`/`-` change speed
+helicopter and top-down cameras. `V` shows names and speeds over the cars, `O` the positions tower (in any view), `X` the picture as a TV broadcast
+shows it (also `--labels`, `--tower`, `--tv-look`). `Space` pauses, `+`/`-` change speed
 (up to 64x), `N` single-steps while paused, `R` restarts, `P` toggles robot
 paths, `S` shows the focused car's range finders, `M` mutes, `Esc` returns to
 the menu, `H` hides the HUD, `F1` help.

@@ -157,7 +157,7 @@ public:
     float shadowDeepen = 0.5f;  // 0..1: how much darker (and cooler) the sky light is inside a shadow, in a sunny sky
     // Contact shadows under cars: up to kBlobs footprints (centre x, z, yaw, ground height),
     // darkening the ground under and around each car and the car's own underside. Set each frame.
-    static constexpr int kBlobs = 8;
+    static constexpr int kBlobs = 12;
     struct Blob { float x, z, yaw, y; Vector2 tilt; };  // (tilt: the road's climb per metre of x and z)
     std::vector<Blob> blobs;
     Sun sun() const;            // after skyYaw and sunIntensity
@@ -195,7 +195,7 @@ public:
         // Bright things mirrored by wet road and lacquer: the lamp heads and rear lights near the view.
         struct Light { Vector3 p; Vector3 c; };
         std::vector<Light> lights;
-        Vector3 blobTint[8] = {};  // the cars' colours, for their reflection in the road
+        Vector3 blobTint[12] = {};  // the cars' colours, for their reflection in the road
     } weather;
 
     // A frame: shadow passes, then the colour pass into the HDR target, then present().
@@ -271,6 +271,7 @@ public:
         // bloom
         float bloom = 0;        // strength; 0 = off
         float bloomThreshold = 1.0f;
+        float camera = 0;       // 0..1: as if watched on television (kTvFS), after everything else
         float saturation = 1, contrast = 0;  // last of all: colour, and an S-curve about a mid grey
     } post;
 
@@ -339,7 +340,8 @@ private:
     void runPass(Target& dst, Shader& s, unsigned tex, const std::vector<std::pair<const char*, unsigned>>& samplers = {});
     int cascade_ = 0;
     Matrix lightVP_[kCascades] = {}, viewProj_{};
-    Shader pbr_{}, pbrCut_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{};
+    Shader pbr_{}, pbrCut_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{}, tvCam_{};
+    int tvFrame_ = 0;
     Texture2D skyTex_{}, specTex_{};
     Vector3 sh_[9]{};
     Sun skySun_{};

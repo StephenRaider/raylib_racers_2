@@ -157,7 +157,7 @@ const char* compoundName(int compound) {
 static const float kTowerX = 16, kTowerW = 196, kTowerRowH = 27, kTowerTop = 82;
 
 int Hud::towerCarAt(const rr::Race& race, const HudState& st, Vector2 p) const {
-    if (!st.showHud || st.qualifying || !st.figures()) return -1;
+    if (!st.showHud || st.qualifying || !st.tower()) return -1;
     if (race.isOver() && st.showResults) return -1;  // hidden under the race-end window
     if (p.x < kTowerX || p.x > kTowerX + kTowerW || p.y < kTowerTop) return -1;
     const int row = (int)((p.y - kTowerTop) / kTowerRowH);

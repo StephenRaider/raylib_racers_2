@@ -86,7 +86,7 @@ private:
     Matrix drsM_ = MatrixIdentity();
     std::vector<Part> wheel_parts_[2];  // front, rear (left-side wheel)
     // the same for the shadow maps: positions only, everything that moves together in one mesh
-    enum { kBody, kSteer, kDrs, kWheelF, kWheelR, kSolids };  // (the driver goes with the body)
+    enum { kBody, kSteer, kDrs, kWheelF, kWheelR, kHead, kSolids };  // (the driver but for the head goes with the body)
     std::vector<Mesh> solid_[kSolids], solidCoarse_[kSolids];
     static std::vector<Mesh> solidOf(const std::vector<Part>& parts, bool coarse);
     static void makeCoarse(std::vector<Part>& parts);
@@ -113,7 +113,11 @@ private:
     void dropPaint();
     // the driver: head and body in one mesh with a small picture of its own per car, the hands on the wheel,
     // a forearm that follows each hand
-    std::vector<Part> driver_parts_, hand_parts_, arm_parts_[2];
+    std::vector<Part> driver_parts_, head_parts_, hand_parts_, arm_parts_[2];
+    // the head turns on the neck: into the corner ahead, against the forces, shaken by speed and bumps
+    void moveHead(const rr::Car& car, const rr::Track& track, float dt);
+    Matrix headM_ = MatrixIdentity();
+    float headYaw_ = 0, headPitch_ = 0, headRoll_ = 0, headTime_ = 0, rough_ = 0;
     Vector3 elbow_[2]{}, wrist_[2]{};
     Matrix armM_[2]{};
     Vector3 head_{-0.028f, 0.715f, 0.21f};

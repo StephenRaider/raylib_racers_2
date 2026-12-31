@@ -94,11 +94,10 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
     if (st.focus < 0 || st.focus >= (int)race.cars().size()) return;
     if (st.showLabels) drawLabels(race, st);
     drawNotices(race, st);
-    if (!st.figures()) return;
-    drawFigures(race, st);
+    if (st.figures()) drawFigures(race, st), drawFollowMap(race, st);
+    if (!st.tower()) return;
     if (st.qualifying) drawFollowQuali(race, st);
     else drawFollowTower(race, st);
-    drawFollowMap(race, st);
 }
 
 void Hud::drawFigures(const rr::Race& race, const HudState& st) {
@@ -581,7 +580,7 @@ void Hud::drawHelp() {
         {"Tab, Right", "next car"}, {"Left", "previous car"}, {"1 to 9", "the car in that place"}, {"L", "follow the leader"},
         {"C, Shift+C", "next, previous camera"}, {"F2 to F8", "follow, cinematic, TV, helicopter, top down, orbit, dynamic follow"},
         {"T, B", "T-cam, nose camera"}, {"F9", "TV director"}, {"Mouse drag", "turn the orbit camera"},
-        {"Wheel", "zoom (orbit, helicopter, top down)"}, {"H", "hide all this"}, {"V", "names and speeds over the cars"}, {"F1", "close this"},
+        {"Wheel", "zoom (orbit, helicopter, top down)"}, {"H", "hide all this"}, {"V", "names and speeds over the cars"}, {"O", "positions tower"}, {"X", "TV broadcast look"}, {"F1", "close this"},
         {"Space", "pause"}, {"+, -", "speed of time"}, {"N", "one step (paused)"}, {"R", "restart the race"}, {"Esc", "race setup"},
         {"M", "sound on or off"}, {"Q, F10", "graphics quality"}, {"K", "next sky and weather"}, {";  '", "turn the sun"},
         {",  .", "exposure"}, {"P, S", "robot paths, range finders"}, {"G", "results window on or off"}, {"F12", "screenshot"}};

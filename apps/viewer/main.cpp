@@ -517,6 +517,8 @@ int main(int argc, char** argv) {
 #endif
     // --focus N picks a car; without it the camera follows whoever leads.
     st.showLabels = cfg.labels;
+    st.towerOutside = cfg.tower;
+    st.view.tvLook = cfg.tvLook;
     if (cfg.focus >= 0 && cfg.focus < (int)race->cars().size()) {
         st.focus = cfg.focus;
         st.followLeader = false;
@@ -1328,6 +1330,7 @@ int main(int argc, char** argv) {
             if (IsKeyPressed(KEY_P)) st.view.showPaths = !st.view.showPaths;
             if (IsKeyPressed(KEY_F10) || IsKeyPressed(KEY_Q)) st.view.quality = (st.view.quality + 1) % 3;
             if (IsKeyPressed(KEY_S)) st.view.showSensors = !st.view.showSensors;
+            if (IsKeyPressed(KEY_X)) st.view.tvLook = !st.view.tvLook;
             if (IsKeyPressed(KEY_H)) st.showHud = !st.showHud;
             if (IsKeyPressed(KEY_F1)) st.showHelp = !st.showHelp;
             // mouse: the timeline, graphs, laps and events
@@ -1464,6 +1467,8 @@ int main(int argc, char** argv) {
             if (IsKeyPressed(KEY_S)) st.view.showSensors = !st.view.showSensors;
             if (IsKeyPressed(KEY_M)) st.muted = !st.muted;
             if (IsKeyPressed(KEY_V)) st.showLabels = !st.showLabels;
+            if (IsKeyPressed(KEY_O)) st.toggleTower();
+            if (IsKeyPressed(KEY_X)) st.view.tvLook = !st.view.tvLook;
             if (IsKeyPressed(KEY_H)) st.showHud = !st.showHud;
             if (IsKeyPressed(KEY_F1)) st.showHelp = !st.showHelp;
             const bool enter = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);

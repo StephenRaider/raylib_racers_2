@@ -52,6 +52,10 @@ struct HudState {
     // Labels over the cars in the picture (V): the point over the roof, the car's length on the screen, whether it is in sight and seen from above.
     struct Label { int car; Vector2 at; float size; bool seen, above; };
     bool showLabels = false;
+    // The positions tower (O): on in the views with figures, off in the others, and each kind remembers its own choice.
+    bool towerWithFigures = true, towerOutside = false;
+    bool tower() const { return figures() ? towerWithFigures : towerOutside; }
+    void toggleTower() { bool& t = figures() ? towerWithFigures : towerOutside; t = !t; }
     std::vector<Label> labels;
     // The figures and the order go with the views from the car; from outside the picture is left alone.
     bool figures() const { return camera == CAM_CHASE || camera == CAM_DYNAMIC || camera == CAM_TCAM; }

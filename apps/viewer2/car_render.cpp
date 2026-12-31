@@ -272,8 +272,8 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
             lo = Vector3Min(lo, v), hi = Vector3Max(hi, v);
         }
     if (lo.x < hi.x) buildDriver(lo, hi);
-    const std::vector<Part>* const from[kSolids] = {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1]};
-    for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_}) makeCoarse(*list);
+    const std::vector<Part>* const from[kSolids] = {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &head_parts_};
+    for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_, &head_parts_}) makeCoarse(*list);
     for (int k = 0; k < kSolids; ++k) solid_[k] = solidOf(*from[k], false), solidCoarse_[k] = solidOf(*from[k], true);
     for (Mesh& m : solidOf(driver_parts_, false)) solid_[kBody].push_back(m);
     for (Mesh& m : solidOf(driver_parts_, true)) solidCoarse_[kBody].push_back(m);
@@ -287,6 +287,7 @@ void CarRender::shareFrom(const CarRender& src) {
     steer_parts_ = src.steer_parts_;
     drs_parts_ = src.drs_parts_;
     driver_parts_ = src.driver_parts_;
+    head_parts_ = src.head_parts_;
     hand_parts_ = src.hand_parts_;
     for (int k = 0; k < 2; ++k) arm_parts_[k] = src.arm_parts_[k], elbow_[k] = src.elbow_[k], wrist_[k] = src.wrist_[k];
     drsPivot_ = src.drsPivot_;
@@ -590,21 +591,44 @@ void CarRender::buildDriver(Vector3 lo, Vector3 hi) {
         for (int i = 0; good && i < 3; ++i) good = model.meshes[i].indices && model.meshes[i].normals && model.meshes[i].texcoords;
         if (good) {
             ImageFormat(&driverMask_, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+            auto vertexOf = [&](const Mesh& m, int i, int k) {
+                gfx::Vertex w{};
+                w.p = ((const Vector3*)m.vertices)[k];
+                if (i == 0) w.p = Vector3Add(w.p, head);
+                w.n = ((const Vector3*)m.normals)[k];
+                w.uv = ((const Vector2*)m.texcoords)[k];
+                const Vector3 t = Vector3Normalize(Vector3CrossProduct(w.n, std::fabs(w.n.x) < 0.9f ? Vector3{1, 0, 0} : Vector3{0, 0, 1}));
+                w.t = {t.x, t.y, t.z, 1};
+                w.c[0] = w.c[1] = w.c[2] = w.c[3] = 255;
+                return w;
+            };
             for (int i = 0; i < 3; ++i) {
                 const Mesh& m = model.meshes[i];
-                for (int k = 0; k < m.vertexCount; ++k) {
-                    gfx::Vertex w{};
-                    w.p = ((const Vector3*)m.vertices)[k];
-                    if (i == 0) w.p = Vector3Add(w.p, head);
-                    w.n = ((const Vector3*)m.normals)[k];
-                    w.uv = ((const Vector2*)m.texcoords)[k];
-                    const Vector3 t = Vector3Normalize(Vector3CrossProduct(w.n, std::fabs(w.n.x) < 0.9f ? Vector3{1, 0, 0} : Vector3{0, 0, 1}));
-                    w.t = {t.x, t.y, t.z, 1};
-                    w.c[0] = w.c[1] = w.c[2] = w.c[3] = 255;
-                    mb.add(w);
+                // (the helmet with its visor has the upper half of the picture, the face a corner of its own: they are the head)
+                const Vector2* uv = (const Vector2*)m.texcoords;
+                auto ofHead = [&](int t) {
+                    const Vector2 a = uv[m.indices[3 * t]], b = uv[m.indices[3 * t + 1]], c = uv[m.indices[3 * t + 2]];
+                    return (a.y + b.y + c.y) / 3 < 0.5f || (a.x + b.x + c.x) / 3 > 0.8f;
+                };
+                std::vector<gfx::Vertex> all;
+                for (int k = 0; i == 0 && k < m.vertexCount; ++k) all.push_back(vertexOf(m, i, k));
+                for (int k = 0; i != 0 && k < m.vertexCount; ++k) mb.add(vertexOf(m, i, k));
+                for (int t = 0; i != 0 && t < m.triangleCount; ++t) mb.tri(m.indices[3 * t], m.indices[3 * t + 1], m.indices[3 * t + 2]);
+                for (int half = 0; i == 0 && half < 2; ++half) {
+                    std::vector<int> at(all.size(), -1);
+                    for (int t = 0; t < m.triangleCount; ++t) {
+                        if (ofHead(t) != (half == 1)) continue;
+                        int v[3];
+                        for (int k = 0; k < 3; ++k) {
+                            int& to = at[m.indices[3 * t + k]];
+                            if (to < 0) to = mb.add(all[m.indices[3 * t + k]]);
+                            v[k] = to;
+                        }
+                        mb.tri(v[0], v[1], v[2]);
+                    }
+                    finish(mb, half ? head_parts_ : driver_parts_);
                 }
-                for (int t = 0; t < m.triangleCount; ++t) mb.tri(m.indices[3 * t], m.indices[3 * t + 1], m.indices[3 * t + 2]);
-                finish(mb, i == 0 ? driver_parts_ : arm_parts_[i - 1]);
+                if (i != 0) finish(mb, arm_parts_[i - 1]);
             }
         } else {
             TraceLog(LOG_WARNING, "DRIVER: %s is not what tools/make_driver.py writes; using the home-made driver", file.c_str());
@@ -620,6 +644,7 @@ void CarRender::buildDriver(Vector3 lo, Vector3 hi) {
             return Vector3Add(head, helmetAt(u, v));
         });
         blob(mb, Vector3Add(head, {0, -0.125f, 0}), {0.075f, 0.06f, 0.08f}, kBlackU);                    // balaclava
+        finish(mb, head_parts_);
         blob(mb, Vector3Add(head, {0, -0.165f, -0.01f}), {0.125f, 0.035f, 0.125f}, kBlackU, 14, 6);        // the neck restraint's yoke
         // chest and shoulders; the straps are painted on, seen from above
         const Vector3 chest = Vector3Add(head, {0, -0.29f, 0.01f});
@@ -773,7 +798,7 @@ void CarRender::setDriver(Color team, int number) {
         GenTextureMipmaps(t);
         SetTextureFilter(*t, TEXTURE_FILTER_ANISOTROPIC_8X);
     }
-    for (auto* list : {&driver_parts_, &hand_parts_, &arm_parts_[0], &arm_parts_[1]})
+    for (auto* list : {&driver_parts_, &head_parts_, &hand_parts_, &arm_parts_[0], &arm_parts_[1]})
         for (Part& p : *list) p.mat.layer[0] = &driverSet_;
 }
 
@@ -925,7 +950,7 @@ void CarRender::unload() {
     gfx::unloadTextureSet(driverSet_);
     if (!owner_) {
         body_parts_.clear();
-        for (auto* list : {&driver_parts_, &hand_parts_, &arm_parts_[0], &arm_parts_[1]}) list->clear();
+        for (auto* list : {&driver_parts_, &head_parts_, &hand_parts_, &arm_parts_[0], &arm_parts_[1]}) list->clear();
         steer_parts_.clear();
         drs_parts_.clear();
         wheel_parts_[0].clear();
@@ -934,7 +959,7 @@ void CarRender::unload() {
         for (auto& s : solidCoarse_) s.clear();
         return;
     }
-    for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_, &hand_parts_, &arm_parts_[0], &arm_parts_[1]}) {
+    for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_, &head_parts_, &hand_parts_, &arm_parts_[0], &arm_parts_[1]}) {
         for (Part& p : *list) {
             UnloadMesh(p.mesh);
             if (p.coarse.vaoId) UnloadMesh(p.coarse);
@@ -1042,6 +1067,8 @@ void CarRender::update(const rr::Car& car, const rr::Track& track, const TrackSc
                                  MatrixTranslate(0, pivot + heave_, 0));
     body_ = MatrixMultiply(susp, road);
 
+    moveHead(car, track, dt);
+
     // The road-wheel angle is small at racing speeds (a couple of degrees in a fast bend),
     // which reads as the car turning more than its wheels do; show it 2.5 times larger, up
     // to about 24 degrees.
@@ -1081,6 +1108,40 @@ void CarRender::update(const rr::Car& car, const rr::Track& track, const TrackSc
     }
 }
 
+// Where the driver looks and how the head is thrown about. By race time, so a paused race holds it still.
+void CarRender::moveHead(const rr::Car& car, const rr::Track& track, float dt) {
+    const rr::CarState& st = car.state;
+    const float speed = rr::length(st.velWorld()), g = 9.81f;
+    // the eyes are on the road some way ahead, further off the faster the car: into the apex, then to the exit
+    const rr::TrackLoc loc = track.locate(st.pos, hint_, 40);
+    const float ahead = std::clamp(speed * 0.75f, 10.0f, 52.0f);
+    const rr::Vec2 to = track.pointAt(std::fmod(loc.s + ahead, track.length()), loc.lateral * 0.4f) - st.pos;
+    const rr::Vec2 f = {std::cos(st.yaw), std::sin(st.yaw)}, l = {-f.y, f.x};
+    float look = std::atan2(rr::dot(to, l), rr::dot(to, f));
+    if (std::fabs(look) > 1.4f) look = 0;  // (going the wrong way, or in the pits)
+    const float calm = std::clamp((speed - 3.0f) / 12.0f, 0.0f, 1.0f);
+    const float wantYaw = std::clamp(look * 1.7f, -0.6f, 0.6f) * calm;  // (the neck restraint lets it turn about 35 degrees)
+    const float wantPitch = std::clamp(-st.ax / g * 0.024f, -0.05f, 0.12f), wantRoll = std::clamp(st.ay / g * 0.030f, -0.13f, 0.13f);
+    // buffeting that grows with speed, and hard knocks off the road and on the kerbs
+    const float edge = std::fabs(loc.lateral) - loc.halfWidth;
+    const float bumps = !car.onTrack ? 2.6f : edge > -1.2f ? 1.5f : 0.0f;
+    const bool still = dt <= 0;
+    auto chase = [&](float& v, float want, float rate) { v = still && headTime_ == 0 ? want : v + (want - v) * (1.0f - std::exp(-rate * dt)); };
+    chase(headYaw_, wantYaw, 6.5f);
+    chase(headPitch_, wantPitch, 9.0f);
+    chase(headRoll_, wantRoll, 8.0f);
+    chase(rough_, bumps, 12.0f);
+    headTime_ += dt;
+    const float t = headTime_ + 0.37f * (float)(std::hash<std::string>{}(car.name) % 251);  // (no two heads in step)
+    const float k = calm * (0.25f + 0.75f * std::clamp(speed / 85.0f, 0.0f, 1.1f)) * (1.0f + rough_);
+    auto shake = [&](float a, float b, float c, float p) { return 0.5f * std::sin(a * t + p) + 0.32f * std::sin(b * t + 1.7f * p) + 0.26f * std::sin(c * t + 2.9f * p); };
+    const float sp = shake(41.0f, 67.3f, 23.1f, 0.4f) * k, sr = shake(36.7f, 58.9f, 19.3f, 2.1f) * k, sy = shake(47.9f, 73.1f, 27.7f, 4.4f) * k;
+    const Vector3 neck = Vector3Add(head_, {0, -0.15f, -0.015f});
+    const Matrix turn = MatrixMultiply(MatrixMultiply(MatrixRotateY(headYaw_ + 0.010f * sr), MatrixRotateX(headPitch_ + 0.017f * sp)), MatrixRotateZ(headRoll_ + 0.014f * sr));
+    headM_ = MatrixMultiply(MatrixMultiply(MatrixTranslate(-neck.x, -neck.y, -neck.z), turn),
+                            MatrixTranslate(neck.x + 0.0015f * sr, neck.y + 0.0028f * sy, neck.z));
+}
+
 void CarRender::draw(gfx::Renderer& r) const {
     const bool far = r.pixelSize(origin()) > 0.05f;
     auto part = [&](const Part& p, const Matrix& at) {
@@ -1090,6 +1151,7 @@ void CarRender::draw(gfx::Renderer& r) const {
     for (const Part& p : body_parts_) part(p, body_);
     for (const Part& p : steer_parts_) part(p, MatrixMultiply(steerM_, body_));
     for (const Part& p : driver_parts_) part(p, body_);
+    for (const Part& p : head_parts_) part(p, MatrixMultiply(headM_, body_));
     if (!far) {
         for (const Part& p : hand_parts_) part(p, MatrixMultiply(steerM_, body_));
         for (int k = 0; k < 2; ++k)
@@ -1106,6 +1168,7 @@ void CarRender::drawShadow(gfx::Renderer& r) const {
         for (const Mesh& m : (r.cascade() == gfx::Renderer::kCarCascade ? solid_ : solidCoarse_)[k]) r.drawShadow(m, at);
     };
     all(kBody, body_);
+    all(kHead, MatrixMultiply(headM_, body_));
     all(kSteer, MatrixMultiply(steerM_, body_));
     all(kDrs, MatrixMultiply(drsM_, body_));
     for (int i = 0; i < 4; ++i) all(wheels_[i].front ? kWheelF : kWheelR, wheel_[i]);

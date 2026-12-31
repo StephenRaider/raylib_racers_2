@@ -86,6 +86,8 @@ struct RaceConfig {
     std::string preset;        // viewer 2 weather and time of day, picture only (assets/presets/<name>.json)
     float sunTurn = 0;         // viewer 2: turns the sky and its sun about the vertical, degrees
     int stockCar = 0;          // viewer 2: every team drives this stock 2013 car (1..11; 2 is the Mercedes), 0 = as set up
+    bool tower = false;        // viewer: the positions tower in the views from outside too
+    bool tvLook = false;       // viewer 2: the picture as television shows it
     bool labels = false;       // viewer 2: position, name and speed over every car in the picture
     int focus = -1;            // car index to follow (-1: the leader)
     bool noMenu = false;       // start racing straight away

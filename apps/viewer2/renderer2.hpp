@@ -20,6 +20,7 @@ const char* camName(CamMode mode);
 struct ViewOptions {
     bool showPaths = true;    // robots' debug_path polylines (not drawn by this renderer yet)
     bool showSensors = false; // focused car's range finders (not drawn yet)
+    bool tvLook = false;      // as if watched on television (X)
     int quality = 2;          // 0 low .. 2 high: the MSAA level and shadow detail
 };
 

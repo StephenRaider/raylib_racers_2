@@ -893,6 +893,7 @@ void Renderer::reportCamera(const std::string& track) const { p_->stats.report(t
 void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
     gfx::Renderer::PostParams P;
     if (opt.quality <= 0 || lastFocus < 0) {
+        P.camera = opt.tvLook ? 1.0f : 0.0f;
         gr.post = P;
         return;
     }
@@ -950,6 +951,7 @@ void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
         case CAM_NOSE: shutter = 0.5f; break;
         default: break;
     }
+    P.camera = opt.tvLook ? 1.0f : 0.0f;
     P.shutter = shutter;
     P.cut = camCut;
     if (shutter > 0 && cr) {

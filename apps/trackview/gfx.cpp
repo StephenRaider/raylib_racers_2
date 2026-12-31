@@ -270,8 +270,8 @@ uniform sampler2D colorMap;
 uniform vec4 colorMapRect;
 uniform vec2 colorMapRange;
 uniform int useColorMap;
-uniform vec4 blob[8];   // car footprints: x, z, yaw, ground height
-uniform vec2 blobTilt[8];  // how the road under each climbs, per metre of x and of z
+uniform vec4 blob[12];   // car footprints: x, z, yaw, ground height
+uniform vec2 blobTilt[12];  // how the road under each climbs, per metre of x and of z
 uniform int blobCount;
 // Height above the road plane a car stands on: level ground would cut its shadow off on a slope.
 float overRoad(int i, vec2 d) { return fragPos.y - blob[i].w - dot(blobTilt[i], d); }
@@ -374,36 +374,42 @@ vec3 F_Schlick(vec3 f0, float VoH) { return f0 + (1.0 - f0) * pow(clamp(1.0 - Vo
 
 // Each tap is a hardware 2x2 comparison (linear-filtered depth compare), so a 3x3
 // pattern of them is a soft 4x4 filter.
-float shadowIn(sampler2DShadow map, mat4 vp, vec3 n, float offset, float bias, int r, out bool inside) {
+// r: taps each way, spread: texels between them (up to 2 without gaps). rim: 0 inside, 1 at the map's border and beyond.
+float shadowIn(sampler2DShadow map, mat4 vp, vec3 n, float offset, float bias, int r, float spread, out float rim) {
     vec4 lp = vp * vec4(fragPos + n * offset, 1.0);
     vec3 p = lp.xyz / lp.w * 0.5 + 0.5;
-    inside = p.x > 0.02 && p.x < 0.98 && p.y > 0.02 && p.y < 0.98 && p.z < 1.0;
-    if (!inside) return 1.0;
+    vec2 m = abs(p.xy - 0.5);
+    rim = p.z < 1.0 ? smoothstep(0.42, 0.48, max(m.x, m.y)) : 1.0;
+    if (rim >= 1.0) return 1.0;
     vec2 texel = 1.0 / vec2(textureSize(map, 0));
     float lit = 0.0, count = 0.0;
     for (int x = -r; x <= r; ++x)
         for (int y = -r; y <= r; ++y) {
-            lit += texture(map, vec3(p.xy + vec2(x, y) * texel * 1.5, p.z - bias));
-            count += 1.0;
+            float w = float((r + 1 - abs(x)) * (r + 1 - abs(y)));  // (a tent, so that the edge fades evenly)
+            lit += w * texture(map, vec3(p.xy + vec2(x, y) * texel * spread, p.z - bias));
+            count += w;
         }
     return lit / count;
 }
 
-// Two cascades: the sharp one near the camera, then the coarse one out to ~1 km; and over
+// Two cascades: the sharp one near the camera, then the coarse one out to ~1 km, one fading into the other; and over
 // them the cars near the one in view, from their own fine map (about 1 cm a texel, a tight
 // bias so the shadow reaches in under the floor, and a wide filter for a soft edge).
 float shadow(vec3 n) {
-    bool inside;
-    float sc = 1.0;
+    float rim, sc = 1.0;
     if (carShadow != 0) {
         float up = clamp(dot(n, normalize(sunDir)), 0.0, 1.0);
         // (the car's own skin needs the whole width of the filter, or it shades itself in fine stripes)
-        float off = clearcoat > 0.0 ? 0.012 + 0.05 * sqrt(1.0 - up * up) : 0.012 + 0.03 * (1.0 - up);
-        sc = shadowIn(shadowMap2, lightVP[2], n, off, 0.00004, 2, inside);
+        if (clearcoat > 0.0) sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.05 * sqrt(1.0 - up * up), 0.00004, 2, 1.5, rim);
+        else sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.03 * (1.0 - up), 0.00004, 3, 2.0, rim);
+        sc = mix(sc, 1.0, rim);
     }
-    float s0 = shadowIn(shadowMap0, lightVP[0], n, 0.08, 0.00008, 1, inside);
-    if (inside) return min(sc, s0);
-    return min(sc, shadowIn(shadowMap1, lightVP[1], n, 0.5, 0.00006, 0, inside));
+    float s = shadowIn(shadowMap0, lightVP[0], n, 0.08, 0.00008, 1, 1.9, rim);
+    if (rim > 0.0) {
+        float none;
+        s = mix(s, shadowIn(shadowMap1, lightVP[1], n, 0.5, 0.00006, 0, 1.0, none), rim);
+    }
+    return min(sc, s);
 }
 
 // a cheap arithmetic hash (no sin)
@@ -659,7 +665,7 @@ void main() {
     float flood = 0.0, film = 0.0;
     wetSurface(camDist, albedo, s.n, rough, metal, flood, film);
     vec3 sunC = sunColor * mix(1.0, flood, floodFill.a);
-    float fan = ground >= 2 && floodFill.a > 0.0 && blobCount > 0 && camDist < 160.0 ? lampShade() : 1.0;
+    float fan = (ground > 0 || grime > 0.0) && floodFill.a > 0.0 && blobCount > 0 && camDist < 160.0 ? lampShade() : 1.0;
 #endif
 
     // (interpolated normals and tangents may cancel out or line up: no division by zero then)
@@ -692,7 +698,7 @@ void main() {
     float shRaw = (NoL > 0.0 || translucency > 0.0) ? shadow(Ng) : 0.0;
     if (translucency > 0.0) shRaw = 0.22 + 0.78 * shRaw;  // light finds its way through a crown
 #ifdef WEATHER
-    if (ground >= 2) shRaw = mix(shRaw, mix(shRaw, 1.0, 0.6) * fan, floodFill.a);
+    if (ground > 0 || grime > 0.0) shRaw = mix(shRaw, mix(shRaw, 1.0, 0.6) * fan, floodFill.a);
 #endif
     float sh = (NoL > 0.0 ? shRaw : 0.0) * carOcc.y;
     // the shading normal can face the sun when the surface does not: no light there
@@ -795,7 +801,7 @@ uniform vec3 glowGain;
 uniform int lightCount;
 uniform vec3 lightPos[24];
 uniform vec3 lightCol[24];
-uniform vec3 blobTint[8];
+uniform vec3 blobTint[12];
 
 vec3 glowOf(vec3 albedo) {
     if (glow <= 0.0) return vec3(0.0);
@@ -926,7 +932,7 @@ float lampShade() {
             for (int j = 0; j < 3; ++j) {   // the floor and sidepods, the body, the wing and the airbox
                 float h = 0.22 + 0.30 * float(j);
                 vec2 e = abs(o + s * h - vec2(j == 2 ? -1.1 : 0.0, 0.0)) - (j == 0 ? vec2(2.25, 0.80) : j == 1 ? vec2(1.75, 0.55) : vec2(1.05, 0.38));
-                float away = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0), soft = 0.06 + 0.16 * h;
+                float away = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0), soft = 0.13 + 0.30 * h;
                 hit = max(hit, 1.0 - smoothstep(-soft, soft, away));
             }
             all += w;
@@ -1102,6 +1108,59 @@ void main() {
     vec2 q = fragTexCoord - 0.5;
     c *= 1.0 - dot(q, q) * vignette;  // a gentle vignette
     finalColor = vec4(c, 1.0);
+}
+)";
+
+// The way from the camera to the living room: a picture a little softer than the screen, colour at half its sharpness,
+// faint texture wiped away by the encoder where nothing has an edge, edges drawn again with a thin halo, a shorter range
+// from black to white, a glow round what is bright, and a trace of sensor noise.
+const char* kTvFS = R"(#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform vec2 texel;     // of a line of the broadcast: the picture has 640 of them
+uniform float amount;
+uniform float seed;
+out vec4 finalColor;
+const vec3 W = vec3(0.2126, 0.7152, 0.0722);
+float rand(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main() {
+    vec3 mid = texture(texture0, fragTexCoord).rgb;
+    float y0 = dot(mid, W), soft = 0.0, softW = 0.0, flat_ = 0.0, flatW = 0.0;
+    vec3 chroma = vec3(0.0);
+    float chromaW = 0.0;
+    for (int j = -2; j <= 2; ++j)
+        for (int i = -2; i <= 2; ++i) {
+            vec2 o = vec2(i, j);
+            vec3 c = texture(texture0, fragTexCoord + o * texel * vec2(0.9, 0.8)).rgb;
+            float y = dot(c, W), d2 = dot(o, o), near = exp(-d2 * 0.62), wide = exp(-d2 * 0.28), e = (y - y0) * 16.0;
+            soft += y * near, softW += near;
+            flat_ += y * wide * exp(-e * e), flatW += wide * exp(-e * e);
+            chroma += (c - y) * wide, chromaW += wide;
+        }
+    soft /= softW, flat_ /= flatW, chroma /= chromaW;
+    // texture within a few hundredths of its surroundings is what the encoder drops first
+    float y = mix(soft, flat_, 0.62);
+    vec2 hx = vec2(texel.x * 2.1, 0.0), hy = vec2(0.0, texel.y * 2.1);
+    float round_ = 0.25 * (dot(texture(texture0, fragTexCoord + hx).rgb + texture(texture0, fragTexCoord - hx).rgb
+                             + texture(texture0, fragTexCoord + hy).rgb + texture(texture0, fragTexCoord - hy).rgb, W));
+    float edge = soft - round_;
+    y += clamp(sign(edge) * max(abs(edge) - 0.02, 0.0) * 0.85, -0.09, 0.09);
+    // light that spills in the lens and the sensor
+    vec3 glow = vec3(0.0);
+    for (int k = 0; k < 8; ++k) {
+        float a = float(k) * 0.7854 + 0.39;
+        glow += max(texture(texture0, fragTexCoord + vec2(cos(a), sin(a)) * texel * (k % 2 == 0 ? 7.0 : 13.0)).rgb - 0.72, 0.0);
+    }
+    vec3 c = vec3(y) + chroma * 0.92 + glow * 0.09;
+    // blacks lifted, highlights rolled off, the slightly cool, flat colour of a race feed
+    c = 0.042 + 0.925 * c;
+    c = mix(c, 1.0 - exp(-c * 2.2), 0.10);
+    c *= vec3(0.992, 1.0, 1.006);
+    vec2 cell = floor(fragTexCoord / texel);
+    float n = rand(cell + seed * 17.0) + rand(cell + seed * 31.0 + 7.0) - 1.0;
+    float block = rand(floor(cell / 8.0) + seed) - 0.5;
+    c += n * 0.022 * (1.0 - 0.6 * clamp(y, 0.0, 1.0)) + block * 0.006;
+    finalColor = vec4(clamp(mix(mid, c, amount), 0.0, 1.0), 1.0);
 }
 )";
 
@@ -1908,6 +1967,7 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
     depthCut_ = LoadShaderFromMemory(kDepthCutVS, kDepthCutFS);
     sky_ = LoadShaderFromMemory(kSkyVS, withSkyCommon(kSkyFS).c_str());
     tonemap_ = LoadShaderFromMemory(nullptr, kTonemapFS);
+    tvCam_ = LoadShaderFromMemory(nullptr, kTvFS);
     const std::string common = std::string("#version 330\n") + kPostCommon;
     auto withPost = [&](const char* fs) { return std::string(fs).replace(0, 13, common); };  // (swaps the "#version 330\n" line)
     dof_ = LoadShaderFromMemory(nullptr, withPost(kDofFS).c_str());
@@ -1917,7 +1977,7 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
     puff_ = LoadShaderFromMemory(kPuffVS, kPuffFS);
     ssao_ = LoadShaderFromMemory(nullptr, withPost(kSsaoFS).c_str());
     aoApply_ = LoadShaderFromMemory(nullptr, withPost(kAoApplyFS).c_str());
-    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_})
+    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_})
         if (s->id == 0 || s->id == rlGetShaderIdDefault()) {
             if (err) *err = "shader compilation failed (OpenGL 3.3 required); see the log above";
             return false;
@@ -2097,7 +2157,7 @@ void Renderer::shutdown() {
     }
     for (Texture2D* t : {&skyTex_, &specTex_})
         if (t->id) UnloadTexture(*t), t->id = 0;
-    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &pbrW_, &pbrCutW_, &pbrInstW_, &soft_, &softMix_, &rain_})
+    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &pbrW_, &pbrCutW_, &pbrInstW_, &soft_, &softMix_, &rain_})
         if (s->id) UnloadShader(*s), s->id = 0;
     if (noiseTex_.id) UnloadTexture(noiseTex_), noiseTex_ = Texture2D{};
     if (puffTex_.id) UnloadTexture(puffTex_), puffTex_ = Texture2D{};
@@ -2836,11 +2896,28 @@ void Renderer::present(int x, int y, int width, int height) {
         const float zero = 0;
         SetShaderValue(tm, uloc(tm, "glare"), &zero, SHADER_UNIFORM_FLOAT);
     }
+    // (television looks at the finished picture: that goes to a target of its own first)
+    Target* tv = P.camera > 0 ? &nextTarget() : nullptr;
+    if (tv) BeginTextureMode(RenderTexture2D{tv->fbo, Texture2D{tv->tex, tv->w, tv->h, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}, {}});
     BeginShaderMode(tm);
     if (P.glare > 0) SetShaderValueTexture(tm, uloc(tm, "depthTex"), Texture2D{depth_, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
     SetShaderValueTexture(tm, uloc(tm, "bloomTex"), Texture2D{bloomTex, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
     // render targets are stored bottom-up
-    DrawTexturePro(t, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
+    if (!tv) {
+        DrawTexturePro(t, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
+        EndShaderMode();
+        return;
+    }
+    DrawTexturePro(t, {0, 0, (float)w_, (float)-h_}, {0, 0, (float)w_, (float)h_}, {0, 0}, 0, WHITE);
+    EndShaderMode();
+    EndTextureMode();
+    const float line = 1.0f / std::min(640.0f, (float)h_);
+    set2(tvCam_, "texel", line * h_ / w_, line);
+    set1(tvCam_, "amount", P.camera);
+    set1(tvCam_, "seed", (float)(tvFrame_++ % 61));
+    BeginShaderMode(tvCam_);
+    DrawTexturePro(Texture2D{tv->tex, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}, {0, 0, (float)w_, (float)-h_},
+                   {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
     EndShaderMode();
 }
 
