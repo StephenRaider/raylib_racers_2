@@ -1787,7 +1787,7 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     for (Texture2D* t : {&at, &ft}) {
         GenTextureMipmaps(t);
         SetTextureFilter(*t, TEXTURE_FILTER_TRILINEAR);
-        SetTextureFilter(*t, TEXTURE_FILTER_ANISOTROPIC_8X);  // boards are mostly seen along the straight
+        SetTextureFilter(*t, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_8X));  // boards are mostly seen along the straight
     }
     SetTextureWrap(at, TEXTURE_WRAP_CLAMP);
     SetTextureWrap(ft, TEXTURE_WRAP_REPEAT);

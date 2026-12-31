@@ -64,14 +64,14 @@ bool CarRender::loadPart(const std::string& file, const Finish& paint, int liver
                     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8);  // paint is opaque
                     liveryTex_ = LoadTextureFromImage(img);
                     GenTextureMipmaps(&liveryTex_);
-                    SetTextureFilter(liveryTex_, TEXTURE_FILTER_ANISOTROPIC_16X);
+                    SetTextureFilter(liveryTex_, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
                 }
                 UnloadImage(img);
             }
             if (liveryTex_.id) tex = liveryTex_;
         } else if (tex.id) {
             GenTextureMipmaps(&tex);
-            SetTextureFilter(tex, TEXTURE_FILTER_ANISOTROPIC_16X);
+            SetTextureFilter(tex, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
         }
         // the wheels split into tyre (outer) and rim (inner) by distance from the axle
         gfx::MeshBuilder mb[2];
@@ -477,7 +477,7 @@ gfx::TextureSet* CarRender::paintSet(uint64_t key, Color c, int scheme, int numb
     Texture2D t = LoadTextureFromImage(img);
     UnloadImage(img);
     GenTextureMipmaps(&t);
-    SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_16X);
+    SetTextureFilter(t, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
     return paint.set = new gfx::TextureSet(gfx::flatTextureSet(t, 1.0f, 1.0f));
 }
 
@@ -814,7 +814,7 @@ void CarRender::setDriver(Color team, int number) {
     driverPic_ = driverOrm_ = {};
     for (Texture2D* t : {&driverSet_.albedo, &driverSet_.orm}) {
         GenTextureMipmaps(t);
-        SetTextureFilter(*t, TEXTURE_FILTER_ANISOTROPIC_8X);
+        SetTextureFilter(*t, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_8X));
     }
     for (auto* list : {&driver_parts_, &head_parts_, &hand_parts_, &arm_parts_[0], &arm_parts_[1]})
         for (Part& p : *list) p.mat.layer[0] = &driverSet_;
@@ -924,7 +924,7 @@ gfx::TextureSet* CarRender::tyreSet(int kind, int role, int look, const gfx::Tex
             t = LoadTextureFromImage(img);
             UnloadImage(img);
             GenTextureMipmaps(&t);
-            SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_16X);
+            SetTextureFilter(t, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
         }
         set->albedo = t;
     } else if (role == 2 && look >= 3) {
@@ -936,7 +936,7 @@ gfx::TextureSet* CarRender::tyreSet(int kind, int role, int look, const gfx::Tex
         UnloadImage(o);
         for (Texture2D* t : {&set->normal, &set->orm}) {
             GenTextureMipmaps(t);
-            SetTextureFilter(*t, TEXTURE_FILTER_ANISOTROPIC_16X);
+            SetTextureFilter(*t, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
             tyreTex_.push_back(*t);
         }
     }

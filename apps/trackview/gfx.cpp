@@ -41,6 +41,10 @@ extern "C" void glDrawBuffersEXT(int n, const unsigned* bufs) {
 #endif
 
 namespace gfx {
+
+#if defined(RR_ES3)
+int gDetail = 2;
+#endif
 std::function<void(const char*)> loadTick;
 
 
@@ -267,6 +271,12 @@ void main() {
 
 // Shared sky lookups: equirectangular, row 0 at the zenith, u = 0.5 + atan(x, -z) / 2pi.
 const char* kSkyCommon = R"(
+// LEAN: the phones' medium and low levels, which leave out what is hardly seen on a small screen
+#ifdef PHONE
+#if PHONE >= 2
+#define LEAN 1
+#endif
+#endif
 const float PI = 3.14159265;
 uniform float skyYaw;
 vec3 skyRotate(vec3 d) {
@@ -461,11 +471,17 @@ float shadow(vec3 n) {
     if (carShadow != 0) {
         float up = clamp(dot(n, normalize(sunDir)), 0.0, 1.0);
         // (the car's own skin needs the whole width of the filter, or it shades itself in fine stripes)
+#ifdef LEAN
+        // (four taps each)
+        if (clearcoat > 0.0) sc = shadowIn(shadowMap2, lightVP[2], n, 0.016 + 0.06 * sqrt(1.0 - up * up), 0.00006, 1, 1.9, rim);
+        else sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.03 * (1.0 - up), 0.00004, 1, 1.9, rim);
+#else
         if (clearcoat > 0.0) sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.05 * sqrt(1.0 - up * up), 0.00004, 2, 1.5, rim);
 #ifdef PHONE
-        else sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.03 * (1.0 - up), 0.00004, PHONE >= 3 ? 1 : 2, 2.0, rim);
+        else sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.03 * (1.0 - up), 0.00004, 2, 2.0, rim);
 #else
         else sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.03 * (1.0 - up), 0.00004, 3, 2.0, rim);
+#endif
 #endif
         sc = mix(sc, 1.0, rim);
     }
@@ -783,6 +799,11 @@ void main() {
 
     // sky: diffuse from the SH, reflections from the prefiltered atlas
     vec3 E = irradianceSH(n);
+#ifdef LEAN
+    vec3 blurred = E;  // (next to nothing is lost by taking the light from the normal's side for a rough reflection)
+#else
+    vec3 blurred = rough > 0.8 ? irradianceSH(reflect(-V, n)) : vec3(0.0);
+#endif
     // a car stands on tarmac, not on the ground of the sky picture (a meadow, which turned its lower parts olive)
     vec3 road = vec3(0.0);
     if (clearcoat > 0.0) {
@@ -799,7 +820,7 @@ void main() {
     float horizon = clamp(1.0 + dot(R, Ng) * 1.5, 0.0, 1.0);
     // rough surfaces reflect a blur of the whole sky: the SH irradiance is close enough
     // and saves the reflection lookup
-    vec3 envSpec = (rough > 0.8 ? irradianceSH(R) / PI * specScale : clearcoat > 0.0 ? carMirror(R, rough, road) : prefiltered(R, rough)) * (f0 * ab.x + ab.y) * horizon * horizon;
+    vec3 envSpec = (rough > 0.8 ? blurred / PI * specScale : clearcoat > 0.0 ? carMirror(R, rough, road) : prefiltered(R, rough)) * (f0 * ab.x + ab.y) * horizon * horizon;
 #ifdef WEATHER
     envSpec += fillE * 0.10 * (f0 * ab.x + ab.y);
     if (film > 0.0) envSpec = wetMirror(envSpec, R, f0 * ab.x + ab.y, rough, film, fillE);
@@ -901,7 +922,12 @@ void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rou
     float up = abs(normalize(fragNormal).y);
     float w = wet.x * smoothstep(0.35, 0.85, up);
     // patches that drain well or badly, and the drier line with a ragged edge
-    float broad = vnoise(fragPos.xz * 0.045), mid = vnoise(fragPos.xz * 0.21);
+#ifdef LEAN
+    vec4 wn = texture(noiseMap, fragPos.xz * 0.0033);
+    float broad = wn.r, mid = wn.b, small = wn.g;
+#else
+    float broad = vnoise(fragPos.xz * 0.045), mid = vnoise(fragPos.xz * 0.21), small = vnoise(fragPos.xz * 0.9);
+#endif
     w *= 1.0 - wet.y * smoothstep(0.2, 0.75, m.g + 0.35 * (mid - 0.5));
     w = clamp(w * (0.8 + 0.4 * broad), 0.0, 1.0);
     if (w <= 0.01) return;
@@ -921,7 +947,7 @@ void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rou
     float grey = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
     albedo = max(mix(vec3(grey), albedo, 1.0 - 0.22 * w * soft), 0.0) * dark;
     // standing water: broad shapes where the road holds it, broken up by finer noise
-    float hold = m.b * 0.6 + broad * 0.25 + mid * 0.17 + thick * 0.20 + vnoise(fragPos.xz * 0.9) * 0.06;
+    float hold = m.b * 0.6 + broad * 0.25 + mid * 0.17 + thick * 0.20 + small * 0.06;
     float level = mix(0.90, 0.52, wet.z);
     float pool = wet.z > 0.0 ? smoothstep(level, level + 0.07, hold) * smoothstep(0.5, 0.9, w) * (1.0 - 0.75 * soft) : 0.0;
     pool *= smoothstep(0.93, 0.99, up);
@@ -929,12 +955,14 @@ void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rou
     rough = mix(rough, 0.05, pool);
     albedo *= 1.0 - 0.35 * pool;
     tn = mix(tn, vec3(0.0, 0.0, 1.0), max(w * mix(0.86, 0.98, smoothstep(5.0, 32.0, camDist)) * (1.0 - soft), pool));
+#ifndef LEAN
     if (wet.w > 0.0 && camDist < 26.0) {
         // drops keep the water moving
         vec2 q = fragPos.xz * 7.0;
         vec2 d = vec2(vnoise(q + vec2(weatherTime * 5.0, 3.0)), vnoise(q + vec2(11.0, -weatherTime * 5.6))) - 0.5;
         tn.xy += d * 0.08 * wet.w * w * (1.0 - smoothstep(8.0, 26.0, camDist)) * (1.0 - soft);
     }
+#endif
     film = max(w * (1.0 - 0.6 * soft), pool);
 }
 
@@ -968,7 +996,12 @@ vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light)
         float up = o.y + r.y * go;
         hit *= exp(-0.17 * go) * (1.0 - smoothstep(0.25, 0.85, up));
         vec2 along = normalize(R.xz);  // (measured from the car: far from the origin the turning of R would tear it into dots)
-        float torn = 0.65 * vnoise(vec2(dot(d, vec2(-along.y, along.x)) * 2.6, dot(d, along) * 0.45)) + 0.35 * vnoise(fragPos.xz * 1.7);
+        float torn = 0.65 * vnoise(vec2(dot(d, vec2(-along.y, along.x)) * 2.6, dot(d, along) * 0.45))
+#ifdef LEAN
+                   + 0.175;
+#else
+                   + 0.35 * vnoise(fragPos.xz * 1.7);
+#endif
         hit *= mix(0.40, 1.0, smoothstep(0.30, 0.66, torn));
         // tyres and floor are what stands lowest, the paint comes above them
         vec3 body = mix(vec3(0.025), blobTint[i], 0.25 + 0.75 * smoothstep(0.05, 0.38, up));
@@ -1558,12 +1591,21 @@ void main() {
     // (small balls hold finer billows)
     float fine = exp2(clamp(floor(log2(3.0 / r)), 0.0, 2.0)), body = 0.0, relief = 0.0, seen = 0.0;
     vec3 from = normalize(sunDir * 0.6 + vec3(0.0, 1.0, 0.0));
-    for (int i = 0; i < 3; ++i) {
-        float z = mix(z0, z1, (float(i) + 0.4) / 3.0), dz = (z - viewZ) / r;
+#ifdef PHONE
+#if PHONE >= 2
+    const int steps = 1;
+#else
+    const int steps = 2;
+#endif
+#else
+    const int steps = 3;
+#endif
+    for (int i = 0; i < steps; ++i) {
+        float z = mix(z0, z1, (float(i) + (steps == 1 ? 0.45 : 0.4)) / float(steps)), dz = (z - viewZ) / r;
         vec3 q = eye + ray * z - drift;
         q -= axis * dot(q, axis) * 0.88 * st;                      // jets: drawn out along the way they fly
         q *= mix(0.40 * fine, 2.6, st);
-        float big = vn(q), n = 0.52 * big + 0.30 * vn(q * 2.7 + 7.0) + 0.18 * vn(q * 7.1 + 19.0);
+        float big = vn(q), n = 0.52 * big + 0.30 * vn(q * 2.7 + 7.0) + (steps == 1 ? 0.09 : 0.18 * vn(q * 7.1 + 19.0));
         float in_ = max(1.0 - d2 - dz * dz, 0.0);
         float d = in_ * smoothstep(0.49, 0.67, n + 0.22 * in_);     // wisps at the rim, billows further in
         // each billow is bright where it faces the light and dark behind (how much thinner the cloud is towards the light)
@@ -1572,7 +1614,7 @@ void main() {
         seen += w;
         body += d;
     }
-    float a = 1.0 - exp(-fragColor.a * 8.5 * body / 3.0 * (z1 - z0) / (2.0 * r));
+    float a = 1.0 - exp(-fragColor.a * 8.5 * body / float(steps) * (z1 - z0) / (2.0 * r));
     if (a < 0.003) discard;
     relief /= max(seen, 1e-4);
     vec2 c = vec2(cs * at.x - sn * at.y, sn * at.x + cs * at.y);
@@ -1610,7 +1652,6 @@ void main() {
 )";
 
 #if defined(RR_ES3)
-int gDetail = 2;  // what the scene shader leaves out (setDetail)
 // The shaders are written for desktop OpenGL 3.3, which is close to OpenGL ES 3: another first line and default precisions.
 std::string forPhone(const char* src, bool fragment) {
     std::string s = src;
@@ -1724,7 +1765,7 @@ Texture2D loadTex(Image im) {
     UnloadImage(im);
     if (t.id) {
         GenTextureMipmaps(&t);
-        SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_16X);
+        SetTextureFilter(t, aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
         SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
     }
     return t;
@@ -3131,7 +3172,7 @@ void Renderer::drawRain(float amount, Vector3 light, Vector3 velocity, float sec
     const float tanV = 1.0f / proj_.m5, tanH = 1.0f / proj_.m0;
     const Matrix savedProj = rlGetMatrixProjection(), savedView = rlGetMatrixModelview();
     beginSoft();
-    const float texel[2] = {1.0f / w_, 1.0f / h_}, zn = 0.5f, zf = 15000.0f;
+    const float texel[2] = {1.0f / softT_.w, 1.0f / softT_.h}, zn = 0.5f, zf = 15000.0f;
     SetShaderValue(rain_, uloc(rain_, "texelSize"), texel, SHADER_UNIFORM_VEC2);
     SetShaderValue(rain_, uloc(rain_, "zNear"), &zn, SHADER_UNIFORM_FLOAT);
     SetShaderValue(rain_, uloc(rain_, "zFar"), &zf, SHADER_UNIFORM_FLOAT);
@@ -3174,7 +3215,7 @@ void Renderer::drawRain(float amount, Vector3 light, Vector3 velocity, float sec
             const float l = Vector3Length(across);
             if (l < 1e-6f) continue;
             // a drop 2 to 4 mm wide, never drawn thinner than a pixel and a bit, but then fainter
-            const float mm = 0.0011f + 0.0010f * big * big, px = z * tanV / h_ * 1.3f, w = std::max(mm, px);
+            const float mm = 0.0011f + 0.0010f * big * big, px = z * tanV / softT_.h * 1.3f, w = std::max(mm, px);
             const float edge = std::min(1.0f, (z - z0) / (0.25f * z0)) * std::min(1.0f, (z1 - z) / (0.2f * z1));
             const float a = (0.36f + 0.44f * big) * std::pow(mm / w, 0.45f) * edge * (0.55f + 0.45f * amount) * thin;
             across = Vector3Scale(across, w / l);
@@ -3260,10 +3301,16 @@ void Renderer::drawPuffs(const std::vector<Puff>& puffs) {
 
 // Spray, glows and rain are drawn into a picture of their own, without the depth buffer attached (they read it).
 void Renderer::beginSoft() {
-    if (!softT_.fbo) makeTarget(softT_, w_, h_);
+    // (on phones at half the size: all of it is soft, and it is by far the most drawn over itself)
+#if defined(RR_ES3)
+    const int part = gDetail <= 1 ? 2 : 1;
+#else
+    const int part = 1;
+#endif
+    if (!softT_.fbo) makeTarget(softT_, std::max(w_ / part, 2), std::max(h_ / part, 2));
     rlDrawRenderBatchActive();
     rlEnableFramebuffer(softT_.fbo);
-    rlViewport(0, 0, w_, h_);
+    rlViewport(0, 0, softT_.w, softT_.h);
     if (!softLive_) {
         rlClearColor(0, 0, 0, 0);
         rlClearScreenBuffers();
@@ -3328,7 +3375,7 @@ void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float scre
     rlDrawRenderBatchActive();
     const Matrix savedProj = rlGetMatrixProjection(), savedView = rlGetMatrixModelview();
     beginSoft();
-    const float texel[2] = {1.0f / w_, 1.0f / h_}, zn = 0.5f, zf = 15000.0f, h = halos ? 1.0f : 0.0f;
+    const float texel[2] = {1.0f / softT_.w, 1.0f / softT_.h}, zn = 0.5f, zf = 15000.0f, h = halos ? 1.0f : 0.0f;
     SetShaderValue(soft_, uloc(soft_, "tint"), &light, SHADER_UNIFORM_VEC3);
     SetShaderValue(soft_, uloc(soft_, "texelSize"), texel, SHADER_UNIFORM_VEC2);
     SetShaderValue(soft_, uloc(soft_, "zNear"), &zn, SHADER_UNIFORM_FLOAT);

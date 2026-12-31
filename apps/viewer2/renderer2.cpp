@@ -74,7 +74,7 @@ struct Renderer::Impl {
     TrackScene scene;
     std::string assets;
     std::vector<std::unique_ptr<CarRender>> cars;
-    int keepCars = 0;  // the budget's
+    int keepCars = 0, maxLights = gfx::Renderer::kLights;  // the budget's
     std::vector<std::pair<int, std::unique_ptr<CarRender>>> parked;  // by model, the latest last: cars driven before, still loaded
     std::vector<int> carModel;
     std::vector<int> carSlot;      // the livery slot (team and number) each car was painted for
@@ -357,7 +357,7 @@ bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& as
     p_->gr.setBudget(budget.detail, budget.nearMap, budget.farMap, budget.carMap);
     const auto side = [this](int px) { return std::max(2, (int)(px * budget.scale + 0.5f)); };
     if (!p_->gr.init(side(GetScreenWidth()), side(GetScreenHeight()), err, budget.msaa)) return false;
-    p_->keepCars = budget.keepCars;
+    p_->keepCars = budget.keepCars, p_->maxLights = std::clamp(budget.lights, 1, (int)gfx::Renderer::kLights);
     p_->scene.setReach(budget.nearReach, budget.farReach);
     gfx::tick("sky");
     if (!p_->gr.loadSky(assetsDir + "/sky", "kloofendal_partly_cloudy", err)) return false;
@@ -1316,7 +1316,10 @@ void Renderer::Impl::prepareWeather(const rr::Race& race, const Camera3D& cam) {
                 l.push_back({d, h, {e, e * 1.03f, e * 1.06f}});
             }
         std::sort(l.begin(), l.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
-        for (size_t i = 0; i < l.size() && c.size() < (size_t)gfx::Renderer::kLights; ++i) c.push_back(l[i]);
+        const size_t room = maxLights > (int)c.size() ? maxLights - c.size() : 0;
+        if (maxLights < gfx::Renderer::kLights && l.size() > room)  // (with few of them each has to fade before the next takes its place)
+            for (size_t i = 0; i < room; ++i) l[i].c = Vector3Scale(l[i].c, std::clamp((l[room].d - l[i].d) / (0.2f * l[room].d + 1.0f), 0.0f, 1.0f));
+        for (size_t i = 0; i < l.size() && i < room; ++i) c.push_back(l[i]);
     }
     for (const Cand& x : c) w.lights.push_back({x.p, x.c});
 }
@@ -1371,6 +1374,11 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
     const Preset& q = *pre();
     std::vector<gfx::Renderer::Soft> list;
     const bool onboard = lastMode == CAM_TCAM || lastMode == CAM_NOSE;
+#if defined(RR_ES3)
+    const float sprayScreens = gfx::gDetail == 0 ? 1.5f : gfx::gDetail == 1 ? 3.0f : 8.0f;
+#else
+    const float sprayScreens = 8.0f;
+#endif
     if (!spray.empty() || !smoke.empty() || !softWarm) {
         const TrackScene::GroundMap& m = scene.groundMap();
         list.reserve(spray.size() + smoke.size());
@@ -1395,7 +1403,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.25f), Vector3Scale(q.floodFill, 0.22f));
         const float grey = (light.x + light.y + light.z) / 3;  // water is white: only a hint of the sky's colour
         const float blown = (float)std::fmod(race.time(), 600.0);
-        gr.drawSoft(list, Vector3Lerp({grey * 0.98f, grey, grey * 1.03f}, light, 0.2f), 8.0f, false, Vector3Scale(sun, 0.20f), {1.6f * blown, 0.5f * blown, 0.7f * blown});
+        gr.drawSoft(list, Vector3Lerp({grey * 0.98f, grey, grey * 1.03f}, light, 0.2f), sprayScreens, false, Vector3Scale(sun, 0.20f), {1.6f * blown, 0.5f * blown, 0.7f * blown});
         list.clear();
     }
     if (q.wetness > 0) {

@@ -17,6 +17,14 @@ namespace gfx {
 extern std::function<void(const char*)> loadTick;
 inline void tick(const char* step) { if (loadTick) loadTick(step); }
 
+#if defined(RR_ES3)
+extern int gDetail;  // what a phone's shaders leave out: 2 nothing much .. 0 most (Renderer::setBudget)
+// (every extra sample of a slanting texture is paid for on a phone; few are seen on its small screen)
+inline TextureFilter aniso(TextureFilter f) { return gDetail <= 1 && f > TEXTURE_FILTER_ANISOTROPIC_4X ? TEXTURE_FILTER_ANISOTROPIC_4X : f; }
+#else
+inline TextureFilter aniso(TextureFilter f) { return f; }
+#endif
+
 
 // Frame profiler for `--bench`: CPU and GPU time, draw calls, material changes, triangles, shaded fragments and
 // bytes uploaded per named section of the frame. mark() ends the running section and starts the next; off (and free) unless enabled.
