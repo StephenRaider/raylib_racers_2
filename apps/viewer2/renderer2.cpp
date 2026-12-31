@@ -1340,7 +1340,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     }), near.end());
     for (int k = 0; k < (int)near.size(); ++k) {
         const Vector3 o = p.cars[near[k].i]->origin();
-        p.gr.blobs.push_back({o.x, o.z, race.cars()[near[k].i].state.yaw, o.y});
+        p.gr.blobs.push_back({o.x, o.z, race.cars()[near[k].i].state.yaw, o.y, p.cars[near[k].i]->roadTilt()});
         const Color c = teamColor(near[k].i);
         p.gr.weather.blobTint[k] = {std::pow(c.r / 255.0f, 2.2f) * 0.5f + 0.02f, std::pow(c.g / 255.0f, 2.2f) * 0.5f + 0.02f, std::pow(c.b / 255.0f, 2.2f) * 0.5f + 0.02f};
     }

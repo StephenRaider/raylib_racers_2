@@ -207,7 +207,6 @@ private:
         int car = -1;
         float x = 0, y = 0, half = 0;      // where the figures stand
         float rpm = 0, store = 0, shift = 0;
-        float flow = 0, flowAge = 0;       // KERS: 1 being spent, -1 being charged; s since it began
         anim::Crossfade<int> pos;
         std::string said;                  // the camera line, and s since it changed
         float saidAge = 99;

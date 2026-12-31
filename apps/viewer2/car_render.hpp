@@ -58,6 +58,7 @@ public:
     // The body's frame (after suspension): origin on the ground under the middle of the
     // wheelbase, x to the car's left, y up, z forward.
     Matrix body() const { return body_; }
+    Vector2 roadTilt() const { return roadTilt_; }  // how the road under it climbs, per metre of x and of z
     Vector3 origin() const { return {body_.m12, body_.m13, body_.m14}; }
     Vector3 forward() const { return Vector3Normalize({body_.m8, body_.m9, body_.m10}); }
     Vector3 up() const { return Vector3Normalize({body_.m4, body_.m5, body_.m6}); }
@@ -134,6 +135,7 @@ private:
     float wheelbase_ = 3.45f, track_ = 1.45f;
 
     Matrix body_ = MatrixIdentity();
+    Vector2 roadTilt_{};
     Matrix wheel_[4]{};
     // suspension: body pitch (+ nose down), roll (+ left side up), heave (m, + up),
     // each a damped spring chasing what the loads ask for

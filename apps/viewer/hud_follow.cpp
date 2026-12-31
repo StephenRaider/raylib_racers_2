@@ -41,9 +41,10 @@ void Hud::fig(const char* s, float x, float y, float size, Color c, int align, b
     const float w = MeasureTextEx(f, s, size, 0).x;
     const float left = std::round(align < 0 ? x : align > 0 ? x - w : x - w / 2);
     y = std::round(y);
-    const float a = c.a / 255.0f, d = std::max(1.0f, size * 0.035f);
-    for (const Vector2 o : {Vector2{-d, 0}, Vector2{d, 0}, Vector2{0, -d}, Vector2{d, d}, Vector2{-d, d}, Vector2{d, -d}, Vector2{-d, -d}, Vector2{d * 0.7f, d * 1.7f}})
-        DrawTextEx(f, s, {left + o.x, y + o.y}, size, 0, Fade(BLACK, (size < 30 * GetScreenHeight() / 1080.0f ? 0.7f : 0.4f) * a));
+    // a hairline of shade round it, so that white reads on a painted line
+    const float k = std::max(1.0f, GetScreenHeight() / 1080.0f) * 0.75f;
+    for (const Vector2 o : {Vector2{-1, 0}, Vector2{1, 0}, Vector2{0, -1}, Vector2{0, 1}})
+        DrawTextEx(f, s, {left + o.x * k, y + o.y * k}, size, 0, Fade(BLACK, 0.4f * c.a / 255.0f));
     DrawTextEx(f, s, {left, y}, size, 0, c);
 }
 
@@ -195,10 +196,7 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
     rail(gl, false);
     bracket(gl, false, 0, hasKers ? fa.store : fuel, kWhite, R - thick, R);
     if (hasKers) {
-        // the bolt: white and filling as the brakes charge the store, red and draining as it is spent, else unlit
-        const float want = c.state.kersPowerNow > 1000 ? 1.0f : c.state.kersPowerNow < -1000 ? -1.0f : 0.0f;
-        fa.flow = settle ? want : anim::approach(fa.flow, want, dt_, 0.08f);
-        fa.flowAge = std::fabs(fa.flow) < 0.1f ? 0 : fa.flowAge + dt_;
+        // the bolt: white as the brakes charge the store, red as it is spent, else unlit
         const Vector2 at = {std::round(xl - outside), std::round(cy)};
         const float h = 22 * S;  // half its height
         auto bolt = [&](float dx, float dy, Color col) {
@@ -206,18 +204,8 @@ void Hud::drawFollow(const rr::Race& race, const HudState& st) {
             const Vector2 a = p(0.18f, -1), b = p(-0.58f, 0.14f), l = p(-0.06f, 0.14f), d = p(-0.18f, 1), e = p(0.58f, -0.14f), r = p(0.06f, -0.14f);
             DrawTriangle(a, b, l, col), DrawTriangle(a, l, r, col), DrawTriangle(l, d, e, col), DrawTriangle(l, e, r, col);
         };
-        for (const Vector2 o : {Vector2{-1.5f, 0}, Vector2{1.5f, 0}, Vector2{0, -1.5f}, Vector2{1, 2}}) bolt(o.x * S, o.y * S, Fade(BLACK, 0.3f));
-        bolt(0, 0, Color{132, 134, 138, 255});
-        const float lit = std::min(1.0f, std::fabs(fa.flow));
-        if (lit > 0.05f) {
-            const float turn = settle ? 0.72f : std::fmod(fa.flowAge / 0.9f, 1.0f);
-            const float level = fa.flow > 0 ? 1 - turn * 0.8f : 0.2f + turn * 0.8f;
-            const Color col = Fade(fa.flow > 0 ? kSignal : kWhite, lit);
-            bolt(0, 0, anim::mix({132, 134, 138, 255}, fa.flow > 0 ? Color{138, 34, 38, 255} : Color{150, 152, 156, 255}, lit));
-            BeginScissorMode((int)(at.x - h), (int)std::lround(at.y + h - 2 * h * level), (int)(2 * h), (int)std::ceil(2 * h * level) + 1);
-            bolt(0, 0, col);
-            EndScissorMode();
-        }
+        bolt(0, 0.8f * S, Fade(BLACK, 0.3f));
+        bolt(0, 0, c.state.kersPowerNow > 1000 ? kSignal : c.state.kersPowerNow < -1000 ? kWhite : Color{132, 134, 138, 255});
     }
     {
         const rr::Compound& comp = rr::compoundInfo(c.state.compound);

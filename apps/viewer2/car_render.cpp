@@ -1009,6 +1009,7 @@ void CarRender::update(const rr::Car& car, const rr::Track& track, const TrackSc
     Vector3 o = W2(st.pos);
     o.y = 0.25f * (h[0] + h[1] + h[2] + h[3]);
     const Matrix road = basis(L, U, F, o);
+    roadTilt_ = {-U.x / U.y, -U.z / U.y};
 
     // Suspension: the body chases what the loads ask for on stiff, lightly damped springs.
     const float g = 9.81f;

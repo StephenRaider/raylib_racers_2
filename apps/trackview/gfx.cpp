@@ -271,7 +271,10 @@ uniform vec4 colorMapRect;
 uniform vec2 colorMapRange;
 uniform int useColorMap;
 uniform vec4 blob[8];   // car footprints: x, z, yaw, ground height
+uniform vec2 blobTilt[8];  // how the road under each climbs, per metre of x and of z
 uniform int blobCount;
+// Height above the road plane a car stands on: level ground would cut its shadow off on a slope.
+float overRoad(int i, vec2 d) { return fragPos.y - blob[i].w - dot(blobTilt[i], d); }
 
 // Ambient occlusion round the cars, from their footprints (an F1 car sits 3 cm off the road):
 // the ground under and around a car loses most of its sky, and the car's own underside and
@@ -281,10 +284,10 @@ vec2 carOcclusion(vec3 N) {
     vec2 occ = vec2(1.0);
     for (int i = 0; i < blobCount; ++i) {
         vec4 b = blob[i];
-        float h = fragPos.y - b.w;
-        if (h > 1.4) continue;
         vec2 d = fragPos.xz - b.xy;
         if (dot(d, d) > 40.0) continue;
+        float h = overRoad(i, d);
+        if (h > 1.4) continue;
         float c = cos(b.z), s = sin(b.z);
         // into the car's frame: x along the car, y across (world x/z -> sim x/-y)
         vec2 l = vec2(c * d.x - s * d.y, -s * d.x - c * d.y);
@@ -864,8 +867,8 @@ vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light)
         vec2 d = fragPos.xz - b.xy;
         if (dot(d, d) > 400.0) continue;
         float cs = cos(b.z), sn = sin(b.z);
-        vec3 o = vec3(cs * d.x - sn * d.y, fragPos.y - b.w, -sn * d.x - cs * d.y);
-        vec3 r = vec3(cs * R.x - sn * R.z, R.y, -sn * R.x - cs * R.z);
+        vec3 o = vec3(cs * d.x - sn * d.y, overRoad(i, d), -sn * d.x - cs * d.y);
+        vec3 r = vec3(cs * R.x - sn * R.z, R.y - dot(blobTilt[i], R.xz), -sn * R.x - cs * R.z);
         r = mix(r, vec3(1e-4), lessThan(abs(r), vec3(1e-4)));
         vec3 t0 = (vec3(-2.45, 0.06, -0.85) - o) / r, t1 = (vec3(2.3, 0.80, 0.85) - o) / r;
         vec3 a = min(t0, t1), e = max(t0, t1);
@@ -898,7 +901,7 @@ float lampShade() {
     for (int i = 0; i < blobCount; ++i) {
         vec4 b = blob[i];
         vec2 d = fragPos.xz - b.xy;
-        if (dot(d, d) > 90.0 || abs(fragPos.y - b.w) > 0.6) continue;
+        if (dot(d, d) > 90.0 || abs(overRoad(i, d)) > 0.6) continue;
         float cs = cos(b.z), sn = sin(b.z);
         vec2 o = vec2(cs * d.x - sn * d.y, -sn * d.x - cs * d.y);
         for (int k = 0; k < lightCount; ++k) {
@@ -1822,6 +1825,7 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     l.spec = U("specAtlas");
     l.skyMap = U("skyMap");
     l.blob = U("blob[0]");
+    l.blobTilt = U("blobTilt[0]");
     l.blobCount = U("blobCount");
     l.trackMap = U("trackMap"); l.trackMapRect = U("trackMapRect"); l.trackMapY = U("trackMapY");
     l.wet = U("wet"); l.weatherTime = U("weatherTime"); l.floodFill = U("floodFill");
@@ -2477,7 +2481,13 @@ void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix
         // (the footprints are set before the scene and cleared once the cars are drawn)
         st.blobs = n;
         rlSetUniform(L.blobCount, &n, RL_SHADER_UNIFORM_INT, 1);
-        if (n) rlSetUniform(L.blob, blobs.data(), RL_SHADER_UNIFORM_VEC4, n);
+        if (n) {
+            Vector4 at[kBlobs];
+            Vector2 tilt[kBlobs];
+            for (int i = 0; i < n; ++i) at[i] = {blobs[i].x, blobs[i].z, blobs[i].yaw, blobs[i].y}, tilt[i] = blobs[i].tilt;
+            rlSetUniform(L.blob, at, RL_SHADER_UNIFORM_VEC4, n);
+            rlSetUniform(L.blobTilt, tilt, RL_SHADER_UNIFORM_VEC2, n);
+        }
     }
     if (!st.haveMat || std::memcmp(&st.mat, &mat, sizeof mat) != 0) {
         prof::bind();

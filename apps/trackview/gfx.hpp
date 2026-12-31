@@ -158,7 +158,7 @@ public:
     // Contact shadows under cars: up to kBlobs footprints (centre x, z, yaw, ground height),
     // darkening the ground under and around each car and the car's own underside. Set each frame.
     static constexpr int kBlobs = 8;
-    struct Blob { float x, z, yaw, y; };
+    struct Blob { float x, z, yaw, y; Vector2 tilt; };  // (tilt: the road's climb per metre of x and z)
     std::vector<Blob> blobs;
     Sun sun() const;            // after skyYaw and sunIntensity
 
@@ -351,7 +351,7 @@ private:
     struct Locs {
         int mvp, model, normalMat, viewPos, lightVP, sunDir, sunColor, sh, skyYaw, fog, exposure, specMax;
         int layerScale, tint, layerTint, depthBias, alphaCut, translucency, vertexTint, roughMul, metalMul, normalStrength, clearcoat, ccRough, ground, layerMean, landParams, layers, decal, shadowDeepen;
-        int tex[9], shadow[kCascades], spec, skyMap, blob, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap;
+        int tex[9], shadow[kCascades], spec, skyMap, blob, blobTilt, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap;
         int carShadow;
         int trackMap, trackMapRect, trackMapY, wet, weatherTime, floodFill, glow, glowRect, glowGain, shadeColour, lightPos, lightCol, lightCount, blobTint;
     } L_[3]{}, Lw_[3]{};  // by Prog, then the same with weather
