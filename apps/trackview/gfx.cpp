@@ -1303,8 +1303,8 @@ void main() {
 )";
 
 // Camera motion blur: every pixel is reprojected into the previous frame's view from its depth, and
-// smeared along the way it came. An ellipse round the followed car and anything nearer than keepDepth
-// (the car's own nose) are left sharp, since they move with the camera.
+// smeared along the way it came. The cars do not stand still like the rest: inside an ellipse round each one the smear is
+// the car's own movement across the picture. Anything nearer than keepDepth (the car's own nose) is left sharp.
 const char* kMotionFS = R"(#version 330
 in vec2 fragTexCoord;
 uniform sampler2D texture0;
@@ -1313,7 +1313,9 @@ uniform mat4 prevVP;
 uniform float shutter;
 uniform float maxBlur;     // uv
 uniform vec2 size;         // px
-uniform vec4 keep;         // centre uv, radii uv
+uniform int movers;
+uniform vec4 mover[12];     // centre uv, radii uv
+uniform vec4 moverBlur[12];
 uniform float keepDepth;
 out vec4 finalColor;
 void main() {
@@ -1321,15 +1323,19 @@ void main() {
     vec3 c0 = texture(texture0, uv).rgb;
     float d = texture(depthTex, uv).r;
     float z = linZ(d);
-    float m = 1.0;
-    if (keep.z > 0.0) m = smoothstep(1.0, 1.5, length((uv - keep.xy) / keep.zw));
-    if (z < keepDepth) m = 0.0;
-    if (m <= 0.0) { finalColor = vec4(c0, 1.0); return; }
+    if (z < keepDepth) { finalColor = vec4(c0, 1.0); return; }
+    float most = 0.0, sum = 0.0;
+    vec2 own = vec2(0.0);
+    for (int i = 0; i < movers; ++i) {
+        float a = 1.0 - smoothstep(1.0, 1.5, length((uv - mover[i].xy) / mover[i].zw));
+        most = max(most, a), sum += a, own += a * moverBlur[i].xy;
+    }
+    if (sum > 0.0) own /= sum;
     vec4 w = invVP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
     w /= w.w;
     vec4 pc = prevVP * w;
     if (pc.w < 0.05) { finalColor = vec4(c0, 1.0); return; }
-    vec2 v = (uv - (pc.xy / pc.w * 0.5 + 0.5)) * shutter * m;
+    vec2 v = (uv - (pc.xy / pc.w * 0.5 + 0.5)) * shutter * (1.0 - most) + own * most;
     float len = length(v);
     if (len * max(size.x, size.y) < 0.75) { finalColor = vec4(c0, 1.0); return; }
     if (len > maxBlur) v *= maxBlur / len;
@@ -2795,7 +2801,11 @@ void Renderer::present(int x, int y, int width, int height) {
         set1(mblur_, "shutter", P.shutter);
         set1(mblur_, "maxBlur", P.maxBlur);
         set2(mblur_, "size", (float)w_, (float)h_);
-        SetShaderValue(mblur_, uloc(mblur_, "keep"), &P.keep, SHADER_UNIFORM_VEC4);
+        seti(mblur_, "movers", P.movers);
+        if (P.movers > 0) {
+            SetShaderValueV(mblur_, uloc(mblur_, "mover"), P.mover, SHADER_UNIFORM_VEC4, P.movers);
+            SetShaderValueV(mblur_, uloc(mblur_, "moverBlur"), P.moverBlur, SHADER_UNIFORM_VEC4, P.movers);
+        }
         set1(mblur_, "keepDepth", P.keepDepth);
         runPass(dst, mblur_, cur, {{"depthTex", depth_}});
         cur = dst.tex;

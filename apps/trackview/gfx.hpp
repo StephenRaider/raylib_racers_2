@@ -257,7 +257,10 @@ public:
         // motion blur of the camera's own movement (reprojected from the depth buffer)
         float shutter = 0;      // fraction of a frame's movement smeared; 0 = off
         float maxBlur = 0.03f;  // longest smear, as a fraction of the picture
-        Vector4 keep = {0.5f, 0.5f, 0, 0};  // an ellipse (centre uv, radii uv) round the followed car, kept sharp
+        // the cars, which move by themselves: an ellipse round each (centre uv, radii uv) and its own smear (uv; z, w unused)
+        static constexpr int kMovers = 12;
+        int movers = 0;
+        Vector4 mover[kMovers] = {}, moverBlur[kMovers] = {};
         float keepDepth = 0;    // m: anything nearer (the car's own nose) is not blurred
         bool cut = false;       // the camera jumped since the last frame: no smear
         // screen-space ambient occlusion: contact darkening where surfaces meet (under cars, kerb and barrier feet)
