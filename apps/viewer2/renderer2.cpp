@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 
 #include "car_render.hpp"
 #include "decals.hpp"
@@ -159,11 +160,9 @@ struct Renderer::Impl {
     void prepareWeather(const rr::Race& race, const Camera3D& cam);
     void drawWeather(const rr::Race& race, const Camera3D& cam);
     static float rainLight(double t) { return std::fmod(t, 0.25) < 0.17 ? 1.0f : 0.25f; }  // the rear light flashes at 4 Hz
-    Vector3 rearLight(int i) const {
-        const CarRender& c = *cars[i];
-        return Vector3Add(c.origin(), Vector3Add(Vector3Scale(c.forward(), -2.40f), Vector3Scale(c.up(), 0.44f)));
-    }
-    Mesh lightBox{};
+    Vector3 rearLight(int i) const { return cars[i]->rainLightAt(); }
+    Mesh lightLens{}, lightLeds{};  // the rain light: the red cover, and the rows of diodes behind it
+    void drawRainLights(const rr::Race& race, const std::function<bool(int)>& seen);
     gfx::TextureSet white{};
     float cineClock = 0;
     Vector3 cineOff{};
@@ -464,7 +463,8 @@ void Renderer::shutdown() {
     if (p_->tvReady.valid()) p_->tvReady.wait();
     p_->unloadCars();
     p_->decals.release();
-    if (p_->lightBox.vertexCount) UnloadMesh(p_->lightBox);
+    for (Mesh* m : {&p_->lightLens, &p_->lightLeds})
+        if (m->vertexCount) UnloadMesh(*m);
     if (p_->white.ok()) gfx::unloadTextureSet(p_->white);
     p_->scene.unload();
     p_->gr.shutdown();
@@ -1222,20 +1222,20 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
                     s.sink = 5.0f;
                     s.age = 0, s.life = (rear ? 0.5f : 0.28f) * (0.5f + 0.9f * rnd());
                     s.size0 = rear ? 0.5f : 0.35f, s.size1 = (rear ? 2.1f : 1.1f) * (0.8f + 0.4f * rnd());
-                    s.alpha0 = (rear ? 0.21f : 0.17f) * std::sqrt(k);
+                    s.alpha0 = (rear ? 0.065f : 0.07f) * std::sqrt(k);
                     s.streak = 1;
                     spray.push_back(s);
                 }
             // the plume
             const float wide = fine ? 1.0f : gap / 2.0f;
             s.p = at(-2.3f - back, (rnd() - 0.5f) * 2.0f, 0.15f + 0.9f * rnd());
-            const float lift = 4.8f * (0.12f + 1.1f * rnd()) * (0.12f + 0.88f * fast);
+            const float lift = 3.9f * (0.12f + 1.1f * rnd()) * (0.12f + 0.88f * fast);
             s.v = Vector3Add(Vector3Scale(vel, 0.30f + 0.14f * rnd()), {(rnd() - 0.5f) * 3.0f, lift, (rnd() - 0.5f) * 3.0f});
             s.axis = dir;
             s.sink = 0.8f;
-            s.life = (1.7f + 1.5f * rnd()) * (0.55f + 0.65f * k);
-            s.size0 = 1.2f + 0.9f * fast + 0.5f * rnd(), s.size1 = (2.4f + 5.4f * fast + 1.6f * rnd()) * std::sqrt(wide);
-            s.alpha0 = std::min(0.75f, (0.40f + 0.14f * q->rain) * std::sqrt(k) * (0.75f + 0.45f * rnd()));
+            s.life = (1.3f + 1.1f * rnd()) * (0.55f + 0.65f * k);
+            s.size0 = 1.2f + 0.9f * fast + 0.5f * rnd(), s.size1 = (2.0f + 4.2f * fast + 1.4f * rnd()) * std::sqrt(wide);
+            s.alpha0 = std::min(0.22f, (0.105f + 0.045f * q->rain) * std::sqrt(k) * (0.75f + 0.45f * rnd()));
             s.streak = 0;
             spray.push_back(s);
             // the mist it leaves
@@ -1243,9 +1243,9 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
                 s.p = at(-4.0f - back, (rnd() - 0.5f) * 3.0f, 1.0f + rnd());
                 s.v = Vector3Add(Vector3Scale(vel, 0.16f), {0, 0.9f, 0});
                 s.sink = 0.05f;
-                s.life = (3.5f + 2.5f * rnd()) * (0.5f + 0.5f * k);
+                s.life = (2.4f + 1.8f * rnd()) * (0.5f + 0.5f * k);
                 s.size0 = 3.0f, s.size1 = 5.0f + 9.0f * fast;
-                s.alpha0 = (0.13f + 0.08f * q->rain) * k;
+                s.alpha0 = (0.035f + 0.025f * q->rain) * k;
                 spray.push_back(s);
             }
         }
@@ -1381,7 +1381,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
             if (facing < 0.05f) continue;
             const float a = std::min(1.0f, facing * 2.0f) * on;
             const Vector3 at = Vector3Add(p, Vector3Scale(Vector3Normalize(d), 0.15f));
-            list.push_back({at, {}, 0.6f + 1.1f * mist, 0, 0.42f * a, {1.0f, 0.10f, 0.05f}});
+            list.push_back({at, {}, 0.35f + 0.75f * mist, 0, 0.26f * a, {1.0f, 0.10f, 0.05f}});
         }
         gr.drawSoft(list, {3.0f, 3.0f, 3.0f}, 1.0f, true);
         list.clear();
@@ -1410,6 +1410,68 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
     if (q.rain > 0 && lastMode != CAM_TOP) {
         const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.15f), Vector3Scale(q.floodFill, 0.30f));
         gr.drawRain(q.rain, light, {1.3f, -8.5f, 0.7f}, (float)std::fmod(now, 600.0), rainEyeV);
+    }
+}
+
+// The light on the tail that the rules want lit in the wet, on the panel each model has for it. Dark when it is dry.
+void Renderer::Impl::drawRainLights(const rr::Race& race, const std::function<bool(int)>& seen) {
+    if (!white.ok()) {
+        Image im = GenImageColor(1, 1, WHITE);
+        white = gfx::flatTextureSet(LoadTextureFromImage(im), 0.4f);
+        UnloadImage(im);
+    }
+    if (!lightLens.vertexCount) {
+        // flat rounded patches that look back, on a panel 1 wide and 1 high (built here for their tangents)
+        auto patch = [](gfx::MeshBuilder& mb, Vector3 at, float rx, float ry, float corner) {
+            constexpr int kArc = 4;
+            auto vert = [&](float x, float y) {
+                gfx::Vertex v{};
+                v.p = {at.x + x, at.y + y, at.z};
+                v.n = {0, 0, -1};
+                v.uv = {v.p.x, v.p.y};
+                v.c[0] = v.c[1] = v.c[2] = v.c[3] = 255;
+                return mb.add(v);
+            };
+            const auto mid = vert(0, 0);
+            auto first = mid, last = mid;
+            for (int k = 0; k < 4 * (kArc + 1); ++k) {
+                const int q = k / (kArc + 1);
+                const float a = 0.5f * PI * (q + (float)(k % (kArc + 1)) / kArc);
+                const float cx = (q == 0 || q == 3 ? 1.0f : -1.0f) * rx * (1 - corner), cy = (q < 2 ? 1.0f : -1.0f) * ry * (1 - corner);
+                const auto now = vert(cx + rx * corner * std::cos(a), cy + ry * corner * std::sin(a));
+                if (k) mb.tri(mid, now, last);
+                else first = now;
+                last = now;
+            }
+            mb.tri(mid, first, last);
+        };
+        gfx::MeshBuilder lens, leds;
+        patch(lens, {0, 0, -0.004f}, 0.47f, 0.47f, 0.18f);
+        for (int row = 0; row < 5; ++row)
+            for (int col = 0; col < 3; ++col) patch(leds, {(col - 1) * 0.29f, (row - 2) * 0.178f, -0.006f}, 0.105f, 0.075f, 1.0f);
+        lightLens = lens.build()[0];
+        lightLeds = leds.build()[0];
+    }
+    const Preset* q = pre();
+    const bool wet = gr.weather.on && q && q->wetness > 0;
+    const float on = wet ? rainLight(race.time()) : 0.0f;
+    gfx::Material lens, leds;
+    lens.layer[0] = leds.layer[0] = &white;
+    lens.normalStrength = leds.normalStrength = 0;
+    lens.doubleSided = leds.doubleSided = true;
+    lens.tint = {0.20f, 0.008f, 0.006f}, leds.tint = {0.85f, 0.045f, 0.03f};
+    lens.glow = 6.0f * on, leds.glow = 11.0f * on;
+    if (!wet) leds.tint = {0.22f, 0.012f, 0.010f}, lens.tint = {0.06f, 0.005f, 0.005f};
+    gfx::Material whole = lens;  // from afar the diodes run together
+    whole.tint = Vector3Lerp(lens.tint, leds.tint, 0.4f), whole.glow = 9.0f * on;
+    for (int i = 0; i < (int)cars.size(); ++i) {
+        if (!cars[i] || !seen(i)) continue;
+        const bool near = gr.pixelSize(rearLight(i)) < 0.012f;
+        if (!near && !wet) continue;
+        gfx::Material a = near ? lens : whole, b = leds;
+        if (race.cars()[i].dnf) a.glow = b.glow = 0;
+        gr.draw(lightLens, a, cars[i]->rainLight());
+        if (near) gr.draw(lightLeds, b, cars[i]->rainLight());
     }
 }
 
@@ -1505,39 +1567,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     for (int i = 0; i < (int)p.cars.size(); ++i)
         if (shown(i) && p.gr.inView(boxOf(i))) p.cars[i]->draw(p.gr);
     p.gr.blobs.clear();
-    if (weather && p.pre()->wetness > 0) {  // the red light on the tail
-        if (!p.white.ok()) {
-            Image im = GenImageColor(1, 1, WHITE);
-            p.white = gfx::flatTextureSet(LoadTextureFromImage(im), 0.4f);
-            UnloadImage(im);
-            gfx::MeshBuilder mb;  // the lens: one face, looking back (built here for its tangents)
-            const float x = 0.08f, y = 0.045f, c[4][2] = {{-x, -y}, {-x, y}, {x, y}, {x, -y}};
-            for (const auto& q : c) {
-                gfx::Vertex v{};
-                v.p = {q[0], q[1], 0};
-                v.n = {0, 0, -1};
-                v.uv = {q[0] * 10, q[1] * 10};
-                v.c[0] = v.c[1] = v.c[2] = v.c[3] = 255;
-                mb.add(v);
-            }
-            mb.tri(0, 1, 2);
-            mb.tri(0, 2, 3);
-            p.lightBox = mb.build()[0];
-        }
-        gfx::Material m;
-        m.layer[0] = &p.white;
-        m.tint = {0.9f, 0.03f, 0.02f};
-        m.normalStrength = 0;
-        m.doubleSided = true;
-        m.glow = 9.0f * Impl::rainLight(race.time());
-        for (int i = 0; i < (int)p.cars.size(); ++i)
-            if (shown(i) && p.gr.inView(boxOf(i))) {
-                Matrix at = p.cars[i]->body();
-                const Vector3 o = p.rearLight(i);
-                at.m12 = o.x, at.m13 = o.y, at.m14 = o.z;
-                p.gr.draw(p.lightBox, m, at);
-            }
-    }
+    p.drawRainLights(race, [&](int i) { return shown(i) && p.gr.inView(boxOf(i)); });
     gfx::prof::mark("decals");
     p.fx.setLevel(opt.quality);
     p.decals.draw(p.gr, p.fx, race, cam.position);

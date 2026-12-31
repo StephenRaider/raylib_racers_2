@@ -12,3 +12,6 @@ In the game a team drives one of them in its own livery, or the Mercedes in any 
 Rebuilding a folder from the pack: `split.py` (in the pack), then `tools/rig_drs.py`, then
 `tools/unwrap_livery.py` (`--mask-threshold -1` for the nine that are not recoloured: it skips the black-parts panel,
 which would shrink their dark liveries). Only the Mercedes is recoloured, so only it has that panel.
+
+`rain_light` in each `car.json` is the model's own rain light panel on the rear crash structure (centre, width and height
+in metres, body frame): `rr_viewer2` puts the lit diodes there when the track is wet.
