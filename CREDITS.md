@@ -97,3 +97,8 @@ DejaVu fonts, see [assets/fonts/DEJAVU_LICENSE.txt](assets/fonts/DEJAVU_LICENSE.
 
 The phone version of the GGX highlight in `apps/trackview/gfx.cpp` (`D_GGX`) follows the half-precision form in
 [Filament](https://github.com/google/filament)'s `surface_brdf.fs`, Copyright The Android Open Source Project, Apache License 2.0.
+
+## mobile/textures
+
+The pictures above (materials, cars, trees) packed into ASTC blocks for the phone game by `mobile/tools/encode_textures.py`; the
+same authors and licences apply. Packed with Arm's [astcenc](https://github.com/ARM-software/astc-encoder) 5.3.0 (Apache 2.0), which is not in the repository.

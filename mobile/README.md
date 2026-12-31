@@ -18,6 +18,15 @@ The "Android APK" GitHub Action (`.github/workflows/android-apk.yml`) builds `ra
 it. Locally: `gradle -p mobile/android assembleRelease` with the Android SDK, NDK 26, CMake 3.22 and Python 3.
 `tools/collect_assets.py` decides which of the repository's files go into the APK.
 
+## Textures
+`mobile/textures` has the game's pictures packed into ASTC blocks (4x4, a few 5x5) with their mip levels: a quarter or less of the memory. `index.json`
+says what each was made from. The boards and spectators, the sky and what the game draws itself are not packed (why: `tools/encode_textures.py`). The package for arm64 has only these; `-PrrTextures=png` builds one with the PNGs and JPGs instead (what the emulator's
+x86_64 build gets), `-PrrTextures=both` one that takes whichever the chip can read. A chip without ASTC says so on the screen at the start of an `astc` build.
+Whoever changes one of the pictures gets a warning from `collect_assets.py`, and that picture goes into the package as it is, until
+`xvfb-run python3 mobile/tools/encode_textures.py ASTCENC build-mobile/rr_mobile` has packed them again (Arm's
+[astcenc](https://github.com/ARM-software/astc-encoder), Apache 2.0; needs numpy and Pillow). The road, land, wall and car pictures are drawn without their mip
+levels, as they always were (raylib only uses them once TRILINEAR is asked for); `--set mips=1` turns them on, to measure or to look at.
+
 ## Layout
 - `src/view.cpp` RR2's renderer set up for a phone: quality levels, automatic resolution, weather and time mixes, the menu's studio
 - `src/drive.cpp` a session: start sequence, controls, physics steps, racing line, HUD
@@ -28,7 +37,7 @@ it. Locally: `gradle -p mobile/android assembleRelease` with the Android SDK, ND
 ## Measuring on a phone
 With a phone on USB, `adb shell setprop debug.rrgo "--bench --drive --autopilot --quality 1 --set msaa=1"` and a fresh start of the game drive laps
 without the 60 FPS cap and write `RRGO bench:` lines to the log every 5 s. `--set` changes one value of the graphics level: scale, msaa, detail,
-near, blur, ao, haze, reach, far. `adb shell setprop debug.rrgo ""` goes back to normal.
+near, blur, ao, haze, reach, far, mips. `adb shell setprop debug.rrgo ""` goes back to normal.
 
 OPTIONS, BENCHMARK in the game takes the test driver through ten kinds of weather and light, 12 s each, with the picture at its full size, and lists frame
 rate, battery temperature and Android's thermal status (also in the log as `RRGO benchmark:` and in the app's `benchmark.txt`). `--benchmark 12` starts it at once.

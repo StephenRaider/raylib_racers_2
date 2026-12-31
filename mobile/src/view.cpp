@@ -107,6 +107,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "nearevery") t.nearEvery = std::max(1, (int)v);  // (1: the near shadows are drawn every frame)
     else if (what == "half") gfx::gHalf = v > 0;
     else if (what == "kinds") gfx::gKinds = v > 0;
+    else if (what == "mips") gfx::gMips = v > 0;  // (whatever the level; before the textures load)
 }
 
 void View::setPicture(int size, bool blur) {

@@ -31,6 +31,27 @@ Matrix basis(Vector3 x, Vector3 y, Vector3 z, Vector3 o) {
     return m;
 }
 
+#if defined(RR_ES3)
+void recolourLetters(Image& img, Color to);
+const Color kLetters[] = {{0, 0, 0, 0}, {222, 28, 36, 255}, {244, 244, 244, 255}, {30, 175, 75, 255}, {30, 110, 235, 255}};
+// The names the packed pictures go by: the material of a model; a sidewall with its letters in a compound's colour.
+std::string packedName(const std::string& model, int material) { return model + "#" + std::to_string(material); }
+std::string packedSidewall(const std::string& model, int look) { return model + "#sidewall" + std::to_string(look); }
+// (for the tool that packs them)
+void dumpModelPicture(const std::string& model, int material, Texture2D tex, bool wheel) {
+    Image img = LoadImageFromTexture(tex);
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    gfx::dumpPicture(packedName(model, material), img);
+    for (int look = 1; wheel && tex.width == 1024 && tex.height == 1024 && look <= 4; ++look) {
+        Image c = ImageCopy(img);
+        recolourLetters(c, kLetters[look]);
+        gfx::dumpPicture(packedSidewall(model, look), c);
+        UnloadImage(c);
+    }
+    UnloadImage(img);
+}
+#endif
+
 // UnloadModel leaves the pictures that came with the model behind; free them too (several materials can share one).
 void unloadModelAndTextures(Model& m) {
     std::set<unsigned> ids = {0, rlGetTextureIdDefault()};
@@ -69,7 +90,19 @@ bool CarRender::loadPart(const std::string& file, const Finish& paint, int liver
                 UnloadImage(img);
             }
             if (liveryTex_.id) tex = liveryTex_;
+#if defined(RR_ES3)
+        } else if (const std::string pack = gfx::packedFile(packedName(file, mi)); !pack.empty()) {
+            Texture2D& t = packed_[pack];  // (the flap wears the body's paint, the wheels share theirs)
+            if (!t.id) {
+                t = gfx::loadPacked(pack);
+                SetTextureFilter(t, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
+            }
+            if (t.id) tex = t;
+#endif
         } else if (tex.id) {
+#if defined(RR_ES3)
+            if (gfx::dumping() && tex.id != rlGetTextureIdDefault()) dumpModelPicture(file, mi, tex, wheel);
+#endif
             GenTextureMipmaps(&tex);
             SetTextureFilter(tex, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
         }
@@ -920,6 +953,12 @@ gfx::TextureSet* CarRender::tyreSet(int kind, int role, int look, const gfx::Tex
     if (role == 1) {
         static const Color letters[] = {{0, 0, 0, 0}, {222, 28, 36, 255}, {244, 244, 244, 255}, {30, 175, 75, 255}, {30, 110, 235, 255}};
         Texture2D& t = sidewalls[{wheelFile_[kind], look}];
+#if defined(RR_ES3)
+        if (!t.id) {
+            t = gfx::packedTexture(packedSidewall(wheelFile_[kind], look));
+            if (t.id) SetTextureFilter(t, gfx::aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
+        }
+#endif
         if (!t.id) {
             Image img = LoadImageFromTexture(base->albedo);
             ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
@@ -1015,6 +1054,10 @@ void CarRender::unload() {
     paintBase_ = paintMask_ = {};
     if (liveryTex_.id) UnloadTexture(liveryTex_);
     liveryTex_ = {};
+#if defined(RR_ES3)
+    for (auto& kv : packed_) UnloadTexture(kv.second);
+    packed_.clear();
+#endif
     for (gfx::TextureSet* s : sets_) {
         UnloadTexture(s->normal);
         UnloadTexture(s->orm);

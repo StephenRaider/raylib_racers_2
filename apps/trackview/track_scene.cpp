@@ -411,6 +411,9 @@ static float edgeProfile(float z, float bank, float hw, float lat) {
 namespace {
 // 1 / the mean colour of a ground texture (squared, the shader's cheap linear): its grain without its colour.
 Vector3 perMean(const gfx::TextureSet& s) {
+#if defined(RR_ES3)
+    if (Vector3 m; gfx::packedMean(s.albedo.id, &m)) return {1 / std::max(m.x, 1e-3f), 1 / std::max(m.y, 1e-3f), 1 / std::max(m.z, 1e-3f)};
+#endif
     Image img = LoadImageFromTexture(s.albedo);
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     double acc[3] = {0, 0, 0};
@@ -1407,6 +1410,9 @@ Mesh treeLevel(const TreeMesh::Part& q, float share, float next) {
 // 64-texel block scaled so that as much of it passes the alpha test as in the full picture. Plain averaging
 // makes distant trees thin, dark and noisy.
 Texture2D loadFoliageAtlas(const std::string& path, float cut) {
+#if defined(RR_ES3)
+    if (const Texture2D t = gfx::packedTexture(path); t.id) return t;  // (with these very levels)
+#endif
     Image im = LoadImage(path.c_str());
     if (!im.data) return Texture2D{};
     ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
@@ -1459,6 +1465,9 @@ Texture2D loadFoliageAtlas(const std::string& path, float cut) {
     Image chain = im;
     chain.data = all.data();
     chain.mipmaps = levels;
+#if defined(RR_ES3)
+    if (gfx::dumping()) gfx::dumpPicture(path, chain);
+#endif
     Texture2D tex = LoadTextureFromImage(chain);  // (copies)
     UnloadImage(im);
     return tex;
