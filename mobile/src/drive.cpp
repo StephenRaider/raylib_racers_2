@@ -63,11 +63,16 @@ void Drive::setMap(const rr::Track& tr) {
     mapAspect_ = (x1 - x0) / (y1 - y0);
 }
 
-void Drive::start(Settings* settings, bool intro) {
+void Drive::start(Settings* settings, bool intro, const std::function<void(float, const char*)>& step) {
+    auto at = [&](float f, const char* what) { if (step) step(f, what); };
     settings_ = settings;
+    at(0.0f, "Preparing the car");
     view_->setCar(settings_->car);
+    at(0.15f, "Setting the weather");
     view_->setConditions(settings_->weather, settings_->tod);
+    at(0.45f, "Finding the racing line");
     applySettings();
+    at(0.7f, "Going to the grid");
     laps_ = 0, offTime_ = 0, wallHits_ = 0, odo_ = 0;
     lapTimer_ = lastLap_ = bestLap_ = 0;
     timing_ = false;
@@ -420,11 +425,12 @@ Drive::Out Drive::frame(UI& ui, float dtReal) {
     if (IsKeyPressed(KEY_C)) settings_->camera = (settings_->camera + 1) % 4, camNote_ = 1.6f;
     static const CamMode mode[4] = {CAM_DYNAMIC, CAM_CHASE, CAM_TCAM, CAM_NOSE};
     r.updateCamera(view_->race, 0, mode[settings_->camera], dt);
-    r.overlay3d = settings_->assists.line ? std::function<void()>([this] { drawLine(); }) : nullptr;
+    r.overlay3d = settings_->assists.line && !clean ? std::function<void()>([this] { drawLine(); }) : nullptr;
     view_->frame();
     view_->audio.update(view_->race, r.camera, 0, true, dt);
 
     Out out = STAY;
+    if (clean) return STAY;
     ui.begin2D();
     const float fadeIn = phase_ == GRID ? clampf(1 - phaseT_ / 0.7f, 0, 1) : 0;
     drawHud(ui, phase_ == GRID ? clampf((phaseT_ - 0.5f) * 2, 0, 1) * clampf((kGrid - phaseT_) * 2, 0, 1) : 0);

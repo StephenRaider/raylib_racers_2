@@ -18,7 +18,6 @@ public:
     void open(Screen s);
     void focus(int item) { chosen(item), pos_ = (float)item; }
     Out frame(UI& ui, float dt);              // draws all of it, the picture above too
-    static void loading(UI& ui, Drive& d, const rr::Track& track);  // the card while the track is made ready
 
 private:
     struct Item {

@@ -41,6 +41,8 @@ extern "C" void glDrawBuffersEXT(int n, const unsigned* bufs) {
 #endif
 
 namespace gfx {
+std::function<void(const char*)> loadTick;
+
 
 namespace {
 
@@ -1632,6 +1634,7 @@ void main() {
 }
 )";
 Shader loadProgram(const char* vs, const char* fs) {
+    gfx::tick("graphics");
 #if !defined(__ANDROID__)
     if (const char* dir = std::getenv("RR_DUMP_SHADERS")) {  // for an offline check with glslangValidator, stricter than most drivers
         static int n = 0;

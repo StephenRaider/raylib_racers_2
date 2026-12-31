@@ -14,6 +14,22 @@ if(NOT T MATCHES "RRGO patch")
 
     // Set rendering API
     eglBindAPI(EGL_OPENGL_ES_API);" T "${T}")
+  # raylib stops as soon as another window has the focus, also when that is only Android's "Viewing full screen" bubble or the
+  # notification shade. Stop when the game is really away instead, and silence the sound then.
+  string(REPLACE "            platform.appEnabled = false;
+            CORE.Window.flags |= FLAG_WINDOW_UNFOCUSED;" "            CORE.Window.flags |= FLAG_WINDOW_UNFOCUSED;  // RRGO focus" T "${T}")
+  string(REPLACE "        case APP_CMD_PAUSE: break;" "        case APP_CMD_PAUSE: platform.appEnabled = false; if (IsAudioDeviceReady()) SetMasterVolume(0.0f); break;" T "${T}")
+  string(REPLACE "        case APP_CMD_GAINED_FOCUS:
+        {" "        case APP_CMD_GAINED_FOCUS:
+        {
+            if (IsAudioDeviceReady()) SetMasterVolume(1.0f);" T "${T}")
+  string(REPLACE "        case APP_CMD_INIT_WINDOW:
+        {" "        case APP_CMD_INIT_WINDOW:
+        {
+            platform.appEnabled = true;" T "${T}")
+  if(NOT T MATCHES "RRGO focus" OR NOT T MATCHES "SetMasterVolume.0" OR NOT T MATCHES "SetMasterVolume.1" OR NOT T MATCHES "INIT_WINDOW:[^}]*appEnabled = true")
+    message(FATAL_ERROR "raylib's Android events changed: look at patch_raylib.cmake again")
+  endif()
   if(NOT T MATCHES "RRGO patch" OR NOT T MATCHES "CLIENT_VERSION, 3")
     message(FATAL_ERROR "raylib's Android start-up changed: look at patch_raylib.cmake again")
   endif()

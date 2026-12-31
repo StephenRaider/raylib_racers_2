@@ -205,6 +205,7 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
         {&gravel_, "gravel_trap"}, {&earth_, "earth"}, {&metal_, "metal"}, {&rubber_, "rubber"}};
     std::vector<std::pair<std::string, gfx::TextureSet*>> files;
     for (auto& s : sets) files.push_back({m + s.name, s.set});
+    gfx::tick("surfaces");
     if (!gfx::loadTextureSets(files, err)) return false;
 
     // spatial hash of the centreline samples
@@ -280,15 +281,22 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
     seed_ = seed;
     loadVenue(assetsDir);
     findGroove();
+    gfx::tick("landscape");
     buildTerrain(seed);
+    gfx::tick("road");
     buildRoad(seed);
+    gfx::tick("trees");
     buildTrees(assetsDir, seed);
+    gfx::tick("barriers");
     buildProps(assetsDir);
+    gfx::tick("buildings");
     buildFeatures(assetsDir);
+    gfx::tick("stands");
     buildVenue(assetsDir);
+    gfx::tick("shade");
     findOccluders();
     if (placed) placed();
-    for (Part& p : parts_) finishPart(p);
+    for (Part& p : parts_) gfx::tick("upload"), finishPart(p);
     return true;
 }
 

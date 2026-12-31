@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 // RR2's PBR renderer core: HDR render target, image-based lighting from an HDRI sky,
 // a shadow-casting sun, metallic-roughness materials and ACES tone mapping.
 // Nothing here knows about tracks or cars.
@@ -11,6 +12,11 @@
 #include "raymath.h"
 
 namespace gfx {
+
+// Called between the steps of a long load with the name of the step (nothing by default), so that a loading screen can move.
+extern std::function<void(const char*)> loadTick;
+inline void tick(const char* step) { if (loadTick) loadTick(step); }
+
 
 // Frame profiler for `--bench`: CPU and GPU time, draw calls, material changes, triangles, shaded fragments and
 // bytes uploaded per named section of the frame. mark() ends the running section and starts the next; off (and free) unless enabled.

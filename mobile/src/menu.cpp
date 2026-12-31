@@ -448,19 +448,3 @@ Menu::Out Menu::frame(UI& ui, float dt) {
     ui.end2D();
     return out;
 }
-
-void Menu::loading(UI& ui, Drive& d, const rr::Track& track) {
-    BeginDrawing();
-    ClearBackground(BLACK);
-    ui.begin2D();
-    const float W = ui.W(), H = ui.H(), mid = W * 0.5f;
-    ui.text("ARDENNES RING", mid, H * 0.20f, 60, WHITE, 1, 14);
-    ui.line({mid - W * 0.2f, H * 0.26f}, {mid + W * 0.2f, H * 0.26f}, 1.5f, Fade(WHITE, 0.55f));
-    d.drawMap(ui, {mid - W * 0.2f, H * 0.32f, W * 0.4f, H * 0.42f}, false, 5, WHITE);
-    ui.line({mid - 90, H * 0.80f}, {mid + 90, H * 0.80f}, 3, kRed);
-    char b[64];
-    std::snprintf(b, sizeof b, "GRAND PRIX   %.2f KM", track.length() / 1000);
-    ui.text(b, mid, H * 0.84f, 30, Fade(WHITE, 0.7f), 1, 4);
-    ui.end2D();
-    EndDrawing();
-}

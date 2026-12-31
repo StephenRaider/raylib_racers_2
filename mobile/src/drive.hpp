@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 // A practice session: the start sequence, the car, the physics step, the controls and the driving screen.
 #include <string>
 #include <vector>
@@ -14,7 +15,7 @@ public:
     const rr::CarParams& params() const { return params_; }
     void setView(View* v) { view_ = v; }
     void setMap(const rr::Track& tr);  // the outline
-    void start(Settings* settings, bool intro = true);  // the car on the grid, in the chosen conditions
+    void start(Settings* settings, bool intro = true, const std::function<void(float, const char*)>& step = {});  // the car on the grid, in the chosen conditions
     void applySettings();                               // after a change in the pause menu
     enum Out { STAY, PAUSE };
     Out frame(UI& ui, float dt);     // moves, draws the track and the driving screen
@@ -22,7 +23,9 @@ public:
     void resetToTrack();
     void setAutopilot(bool on) { autopilot_ = on; }
     void setHeadless(bool h) { headless_ = h; }
+    void drawMap(UI& ui, Rectangle r, bool car, float thick, Color c);
     void skipIntro();
+    bool clean = false;  // for the loading pictures: without the driving display
     void skipTime(float t) { phaseT_ += t; }  // for tests
     enum Phase { SHOTS, GRID, RUN };
     Phase phase() const { return phase_; }
@@ -55,7 +58,6 @@ private:
     void drawHud(UI& ui, float hints);
     void drawFigures(UI& ui, float left, float right);  // beside the car; left, right: how far the controls reach in
     void drawIntro(UI& ui, float t);
-    void drawMap(UI& ui, Rectangle r, bool car, float thick, Color c);
 
     View* view_ = nullptr;
     Settings* settings_ = nullptr;

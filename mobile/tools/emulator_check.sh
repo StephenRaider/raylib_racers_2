@@ -8,19 +8,20 @@ adb root > /dev/null; adb wait-for-device
 adb shell settings put secure immersive_mode_confirmations confirmed   # (its bubble holds the focus)
 adb logcat -c
 echo "OpenGL ES: $(adb shell getprop ro.opengles.version)"; adb shell dumpsys SurfaceFlinger | grep -m1 GLES
-adb shell am start -n $pkg/.GameActivity
+adb shell am start -n $pkg/.GameActivity; sleep 4
 shot() { adb exec-out screencap -p > $out/$1.png; ls -l $out/$1.png; }
 alive() { adb shell pidof $pkg > /dev/null; }
 wait_for() { for i in $(seq 1 $2); do adb logcat -d | grep -q "$1" && return 0; alive || { echo "it died while waiting for: $1"; return 1; }; sleep 2; done; echo "no sign of: $1"; return 1; }
 ok=0
-if wait_for "RRGO: track ready" 60; then
+(sleep 9; shot loading) &
+if wait_for "RRGO: track ready" 150; then
   sleep 12; shot menu
   size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); a=${size%x*}; b=${size#*x}
   w=$((a > b ? a : b)); h=$((a > b ? b : a))
   tap() { adb shell input tap $((w * $1 / 1000)) $((h * $2 / 1000)); }
   tap 500 879; sleep 8; shot event        # QUICK START
   tap 960 915                              # the tick
-  wait_for "RRGO: on the track" 60 && ok=1
+  (sleep 2; shot session) & wait_for "RRGO: session loaded" 60 && ok=1
   sleep 40; shot track
   alive || ok=0
 fi

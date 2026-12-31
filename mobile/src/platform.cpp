@@ -66,7 +66,7 @@ bool prepareData(const std::function<void(float)>& progress, std::string* err) {
     for (size_t i = 0; i < files.size(); ++i) {
         if (!readAsset(files[i], &data) || !writeFile(dir + files[i], data)) { *err = "cannot unpack " + files[i]; return false; }
         if (i % 40 == 0) TraceLog(LOG_INFO, "RRGO: unpacked %i of %i", (int)i, (int)files.size());
-        if (i % 4 == 0) progress((float)i / files.size());
+        progress((float)i / files.size());
     }
     return writeFile(dir + "manifest.done", manifest);
 }

@@ -341,6 +341,7 @@ bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& as
     p_->gr.setBudget(budget.detail, budget.nearMap, budget.farMap, budget.carMap);
     const auto side = [this](int px) { return std::max(2, (int)(px * budget.scale + 0.5f)); };
     if (!p_->gr.init(side(GetScreenWidth()), side(GetScreenHeight()), err, budget.msaa)) return false;
+    gfx::tick("sky");
     if (!p_->gr.loadSky(assetsDir + "/sky", "kloofendal_partly_cloudy", err)) return false;
     if (!p_->scene.build(track, assetsDir, seed ? seed : 1, err, [this] { if (budget.tvCameras) p_->findCameras(); })) return false;
     return true;
