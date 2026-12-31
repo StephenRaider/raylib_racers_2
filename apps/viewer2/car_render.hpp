@@ -64,6 +64,10 @@ public:
     Vector3 up() const { return Vector3Normalize({body_.m4, body_.m5, body_.m6}); }
     Vector3 left() const { return Vector3Normalize({body_.m0, body_.m1, body_.m2}); }
     float wheelbase() const { return wheelbase_; }
+    // The rain light: the model's own panel on the rear crash structure (car.json: rain_light), body frame. The matrix
+    // takes a panel 1 wide and 1 high, facing -z, onto it.
+    Matrix rainLight() const { return MatrixMultiply(rainLight_, body_); }
+    Vector3 rainLightAt() const { return Vector3Transform({0, 0, 0}, rainLight()); }
     Vector3 head() const { return head_; }   // the middle of the driver's helmet, body frame
 
 private:
@@ -138,6 +142,7 @@ private:
     Wheel wheels_[4]{};                 // FL, FR, RL, RR
     float wheelbase_ = 3.45f, track_ = 1.45f;
 
+    Matrix rainLight_ = MatrixMultiply(MatrixScale(0.09f, 0.12f, 1), MatrixTranslate(-0.018f, 0.36f, -2.40f));
     Matrix body_ = MatrixIdentity();
     Vector2 roadTilt_{};
     Matrix wheel_[4]{};

@@ -264,6 +264,9 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
             if (drs["materials"][k].str() == j["source_material"].str()) drsLivery = (int)k + 1;
         if (!loadPart(dir + "/" + drs["file"].str(), paint, drsLivery, &drs_parts_, false, 0, err)) return false;
     }
+    if (const mjson::Value& l = j["rain_light"]; l.type == mjson::Value::Object)
+        rainLight_ = MatrixMultiply(MatrixMultiply(MatrixScale((float)l["width"].num(), (float)l["height"].num(), 1), MatrixRotateX((float)l["tilt_deg"].num() * DEG2RAD)),
+                                    MatrixTranslate((float)l["centre"][0].num(), (float)l["centre"][1].num(), (float)l["centre"][2].num()));
     dir_ = dir;
     Vector3 lo = {1e9f, 1e9f, 1e9f}, hi = {-1e9f, -1e9f, -1e9f};
     for (const Part& p : steer_parts_)
@@ -298,6 +301,7 @@ void CarRender::shareFrom(const CarRender& src) {
     for (int k = 0; k < kSolids; ++k) solid_[k] = src.solid_[k], solidCoarse_[k] = src.solidCoarse_[k];
     for (int i = 0; i < 4; ++i) wheels_[i] = src.wheels_[i];
     wheelbase_ = src.wheelbase_;
+    rainLight_ = src.rainLight_;
     track_ = src.track_;
     head_ = src.head_;
     steerHub_ = src.steerHub_;
