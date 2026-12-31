@@ -2150,7 +2150,7 @@ void Renderer::setBudget(int detail, int nearMap, int farMap, int carMap) {
 }
 
 bool Renderer::init(int width, int height, std::string* err, int msaa) {
-    msaa_ = gl::load() ? std::max(1, msaa) : 1;
+    msaa_ = wantMsaa_ = gl::load() ? std::max(1, msaa) : 1;
 #if defined(RR_ES3)
     if (!gl::drawElements) {
         if (err) *err = "OpenGL ES 3.0 is needed";
@@ -2255,9 +2255,36 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
     return true;
 }
 
+unsigned Renderer::lightTexture(int w, int h) {
+#if defined(RR_ES3)
+    if (compact_) {
+        unsigned id = 0;
+        gl::genTextures(1, &id);
+        gl::bindTexture(gl::TEXTURE_2D, id);
+        gl::texImage2D(gl::TEXTURE_2D, 0, 0x8C3A /* R11F_G11F_B10F */, w, h, 0, 0x1907 /* RGB */, 0x8C3B, nullptr);
+        gl::bindTexture(gl::TEXTURE_2D, 0);
+        return id;
+    }
+#endif
+    return rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+}
+
+void Renderer::setTargets(int msaa, bool compact) {
+    msaa = std::max(1, msaa);
+    if (msaa == wantMsaa_ && compact == compact_) return;
+    msaa_ = wantMsaa_ = msaa, compact_ = compact;
+    if (!fbo_) return;
+    freeTargets();
+    createTargets();
+    if (!compact_ || rlFramebufferComplete(fbo_)) return;
+    compact_ = false;  // (not every chip can draw into it)
+    freeTargets();
+    createTargets();
+}
+
 void Renderer::createTargets() {
     fbo_ = rlLoadFramebuffer();
-    color_ = rlLoadTexture(nullptr, w_, h_, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+    color_ = lightTexture(w_, h_);
     rlTextureParameters(color_, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(color_, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
     // (without it, blur at the picture's edge brings in the opposite edge)
@@ -2299,7 +2326,7 @@ void Renderer::createTargets() {
         gl::genRenderbuffers(1, &msColor_);
         gl::genRenderbuffers(1, &msDepth_);
         gl::bindRenderbuffer(gl::RENDERBUFFER, msColor_);
-        gl::renderbufferStorageMultisample(gl::RENDERBUFFER, msaa_, gl::RGBA16F, w_, h_);
+        gl::renderbufferStorageMultisample(gl::RENDERBUFFER, msaa_, compact_ ? 0x8C3A : gl::RGBA16F, w_, h_);  // (the same as the texture it is resolved into)
         gl::bindRenderbuffer(gl::RENDERBUFFER, msDepth_);
         gl::renderbufferStorageMultisample(gl::RENDERBUFFER, msaa_, gl::DEPTH_COMPONENT24, w_, h_);
         gl::bindRenderbuffer(gl::RENDERBUFFER, 0);
@@ -2322,7 +2349,7 @@ void Renderer::makeTarget(Target& t, int w, int h) {
     t.w = w;
     t.h = h;
     t.fbo = rlLoadFramebuffer();
-    t.tex = rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+    t.tex = &t == &softT_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1) : lightTexture(w, h);  // (the spray needs its alpha)
     rlTextureParameters(t.tex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(t.tex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(t.tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);

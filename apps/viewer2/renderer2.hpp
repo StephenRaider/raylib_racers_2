@@ -69,6 +69,7 @@ public:
         int msaa = 4, detail = 2;                         // detail: see gfx::Renderer::setBudget
         int nearMap = 4096, farMap = 2048, carMap = 2048;
         bool ao = true, motionBlur = true, hazeBlur = true;
+        bool compact = false;                             // see gfx::Renderer::setTargets
         int lights = 24;                                  // floodlights and rear lights that shine in wet or worn road (24 at most)
         int keepCars = 0;                                 // with one car: how many earlier ones stay loaded
         bool tvCameras = true;                            // place the trackside cameras

@@ -9,6 +9,22 @@
 #include "ui.hpp"
 #include "view.hpp"
 
+// For tuning (--compare): laps at the same piece of road with one setting changed at a time, taking turns every few seconds, so
+// that the phone's heat weighs on all of them alike. Uncapped; the log gets each one's mean.
+class Compare {
+public:
+    void start(View* view, Drive* drive, const Settings& s);
+    bool frame(UI& ui, float dt);  // false: done
+    float seconds = 3;             // a turn
+private:
+    View* view_ = nullptr;
+    Drive* drive_ = nullptr;
+    Settings s_;
+    int turn_ = -1;
+    float t_ = 99;
+    std::vector<std::vector<float>> ms_;
+};
+
 class Benchmark {
 public:
     void start(const Settings& s, View* view, Drive* drive);

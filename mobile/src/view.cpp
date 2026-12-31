@@ -61,6 +61,7 @@ bool View::init(const rr::Track& track, const rr::CarParams& car, const std::str
     r.budget.nearMap = t.nearMap, r.budget.farMap = t.farMap, r.budget.carMap = t.carMap;
     r.budget.nearReach = t.nearReach, r.budget.farReach = t.farReach;
     r.budget.tvCameras = false;
+    r.budget.compact = quality <= 1;
     r.budget.lights = quality == 0 ? 3 : quality == 1 ? 6 : 12;
     r.budget.keepCars = quality > 0 ? 3 : 1;  // (some 65 MB each)
     setQuality(quality);
@@ -86,6 +87,7 @@ void View::setQuality(int quality) {
     const Tier& t = kTiers[quality_];
     r.budget.scale = std::min(1.0f, t.scale * kSteps[step_] * 1080.0f / std::max(1, GetScreenHeight()));
     r.budget.ao = t.ao, r.budget.motionBlur = t.blur, r.budget.hazeBlur = t.haze;
+    plain_ = r.budget;
 }
 
 void tuneTier(int quality, const std::string& what, float v) {

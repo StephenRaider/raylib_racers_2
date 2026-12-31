@@ -161,6 +161,8 @@ public:
     void shutdown();
     static int checkShaders();  // compiles every program, those for rain and floodlights too; how many failed (tests/shaders)
     void resize(int width, int height);
+    // Edge smoothing and the pictures' format, also while running. compact: light in 32 bits a pixel, half the memory traffic (phones).
+    void setTargets(int msaa, bool compact);
 
     // assets/sky/<name>.png + _spec.png + .json
     bool loadSky(const std::string& skyDir, const std::string& name, std::string* err);
@@ -345,6 +347,9 @@ private:
     void openShadowMap(int map, Vector3 focus, float radius, bool clear);
     bool carCascadeLive_ = false;  // cascade 2 was drawn for this frame
     int msaa_ = 4;
+    int wantMsaa_ = 4;  // (msaa_: what the chip gave)
+    bool compact_ = false;
+    unsigned lightTexture(int w, int h);  // a picture to draw light into
     bool tileMs_ = false;          // (RR_ES3) msFbo_ resolves by itself, inside the chip's tile memory
     unsigned msFbo_ = 0, msColor_ = 0, msDepth_ = 0;  // multisampled scene target, resolved into fbo_ (colour and depth)
     // post-processing: two full-size ping-pong targets and the bloom chain (down and up, half size and smaller)

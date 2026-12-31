@@ -135,3 +135,51 @@ void Benchmark::results(UI& ui) {
         ui.text(heatName(r.heat), x[4], y, 30, r.heat >= 3 ? Color{235, 60, 50, 255} : Fade(WHITE, 0.8f), 2);
     }
 }
+
+// ---------------------------------------------------------------- one setting at a time
+namespace {
+typedef Renderer::Budget B;
+struct Variant { const char* name; void (*set)(B&); };
+const Variant kVariants[] = {
+    {"as it is", [](B&) {}},
+    {"64-bit light", [](B& b) { b.compact = false; }},
+    {"no edge smoothing", [](B& b) { b.msaa = 1; }},
+    {"2x edge smoothing", [](B& b) { b.msaa = 2; }},
+    {"picture at 3/4", [](B& b) { b.scale *= 0.75f; }},
+    {"no motion blur", [](B& b) { b.motionBlur = false; }},
+    {"trees and ground nearer", [](B& b) { b.nearReach *= 0.35f; }},
+    {"no far trees", [](B& b) { b.farReach = 0.1f; }},
+};
+constexpr int kVariantCount = (int)(sizeof kVariants / sizeof kVariants[0]), kRounds = 4;
+}  // namespace
+
+void Compare::start(View* view, Drive* drive, const Settings& s) {
+    view_ = view, drive_ = drive, s_ = s;
+    ms_.assign(kVariantCount, {});
+    drive_->start(&s_, false);
+    drive_->skipIntro();
+    drive_->setAutopilot(true);
+}
+
+bool Compare::frame(UI& ui, float dt) {
+    if ((t_ += dt) > seconds) {
+        if (++turn_ >= kVariantCount * kRounds) {
+            for (int i = 0; i < kVariantCount; ++i) {
+                float sum = 0;
+                for (float m : ms_[i]) sum += m;
+                TraceLog(LOG_INFO, "RRGO compare: %-24s %.2f ms", kVariants[i].name, sum / std::max<size_t>(ms_[i].size(), 1));
+            }
+            TraceLog(LOG_INFO, "RRGO compare: done, battery %.1f C, heat %d", batteryTemp(), thermalStatus());
+            return false;
+        }
+        t_ = 0;
+        view_->r.budget = view_->plain();
+        // (each round starts one further on, so that none always follows the same one)
+        kVariants[(turn_ + turn_ / kVariantCount) % kVariantCount].set(view_->r.budget);
+        drive_->placeAt(600, 55);
+    }
+    if (t_ > 0.27f * seconds) ms_[(turn_ + turn_ / kVariantCount) % kVariantCount].push_back(1000 * dt);
+    BeginDrawing();
+    drive_->frame(ui, std::min(dt, 0.05f));
+    return true;
+}

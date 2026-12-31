@@ -30,6 +30,7 @@ namespace {
 // For tests on a computer; see mobile/README.md.
 struct Args {
     float benchmark = 0;
+    float compare = 0;
     std::string shot, touch;
     std::vector<std::pair<std::string, float>> set;
     int screen = -1;          // a Menu::Screen, or 100: straight to the track
@@ -62,6 +63,7 @@ Args parse(int argc, char** argv) {
         else if (is("--clean")) a.clean = true;
         else if (is("--prof")) a.prof = true;
         else if (is("--bench")) a.bench = true;
+        else if (is("--compare")) a.compare = (float)std::atof(next());  // (seconds a turn)
         else if (is("--benchmark")) a.benchmark = (float)std::atof(next());  // the menu's benchmark, with so many seconds a scene
         else if (is("--set")) {  // name=value of the graphics level (tuneTier)
             const std::string kv = next();
@@ -139,7 +141,7 @@ int main(int argc, char** argv) {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(args.w, args.h, "Raylib Racers GO");
 #endif
-    const bool test = !args.shot.empty() || args.headless || args.trace || args.seconds > 0 || args.bench;
+    const bool test = !args.shot.empty() || args.headless || args.trace || args.seconds > 0 || args.bench || args.compare > 0;
     SetTargetFPS(test ? 0 : 60);
     SetExitKey(KEY_NULL);
     const auto t0 = std::chrono::steady_clock::now();
@@ -175,7 +177,7 @@ int main(int argc, char** argv) {
     if (args.tyre >= 0) settings.tyre = args.tyre;
     for (const auto& [k, v] : args.set) tuneTier(settings.quality, k, v);
 #if defined(RR_ANDROID)
-    if (args.bench) eglSwapInterval(eglGetCurrentDisplay(), 0);
+    if (args.bench || args.compare > 0) eglSwapInterval(eglGetCurrentDisplay(), 0);
 #endif
 
     rr::Track track;
@@ -199,8 +201,10 @@ int main(int argc, char** argv) {
     if (args.item >= 0) menu.focus(args.item);
 
     Benchmark benchmark;
-    enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK } state = IN_MENU;
+    Compare compare;
+    enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK, IN_COMPARE } state = IN_MENU;
     if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.start(settings, view.get(), drive.get());
+    if (args.compare > 0) state = IN_COMPARE, compare.seconds = args.compare, compare.start(view.get(), drive.get(), settings);
     if (args.screen == 100) {
         state = IN_DRIVE;
         drive->start(&settings, args.intro);
@@ -283,6 +287,12 @@ int main(int argc, char** argv) {
             }
             if (args.laps > 0 && drive->laps() > args.laps) break;
             if (args.headless && args.seconds > 0 && t >= args.seconds) break;
+        } else if (state == IN_COMPARE) {
+            if (!compare.frame(*ui, std::max(GetFrameTime(), 1e-4f))) {
+                BeginDrawing();
+                view->setQuality(settings.quality);
+                state = IN_MENU, menu.open(Menu::MAIN);
+            }
         } else if (state == IN_BENCHMARK) {
             if (!benchmark.frame(*ui, args.benchmark > 0 ? dt : GetFrameTime())) {
                 state = IN_MENU, menu.open(Menu::MAIN);
