@@ -487,37 +487,43 @@ void Drive::introShot(float t) {
     r.camera = c;
 }
 
+// A ribbon that lies on the road from the car on: its points stay where they are on the track, and its colour runs smoothly
+// from green over yellow to red, so nothing in it jumps from one picture to the next.
 void Drive::drawLine() {
     if (!line_.built) return;
     const rr::Track& tr = track();
-    const float v = std::max(cs_.vx, 0.0f);
-    constexpr float kGap = 7.0f, kFar = 260.0f;
-    const float first = std::ceil((loc_.s + (settings_->camera >= 2 ? 6.0f : 3.0f)) / kGap) * kGap;
+    lineV_ += (std::max(cs_.vx, 0.0f) - lineV_) * std::min(1.0f, GetFrameTime() * 6.0f);
+    const float v = lineV_, from = loc_.s + (settings_->camera >= 2 ? 5.0f : 2.5f);
+    constexpr float kFar = 280.0f, kHalf = 0.30f, kSoft = 0.14f;
+    struct Row { Vector3 p[4]; Color c; };
+    auto rowAt = [&](float at) {
+        const float s = std::fmod(at, tr.length()), d = at - loc_.s, vt = line_.speedAt(s);
+        // what it would take to be down to the corner's speed there, as a share of the brakes
+        const float need = v > vt ? (v * v - vt * vt) / (2 * 28.0f * grip_ * std::max(d, 12.0f)) : 0.0f;
+        const float yellow = clampf((need - 0.22f) / 0.20f, 0, 1), red = clampf((need - 0.52f) / 0.22f, 0, 1);
+        auto mix = [&](float g, float y, float r) { const float a = g + (y - g) * yellow; return (unsigned char)(a + (r - a) * red); };
+        Row w;
+        w.c = {mix(60, 245, 235), mix(215, 190, 45), mix(85, 30, 35), (unsigned char)(185 * clampf((at - from) / 6.0f, 0, 1) * clampf((kFar - d) / 110.0f, 0, 1))};
+        const float lat = line_.latAt(s), up = 0.03f + 0.0006f * d;
+        const float side[4] = {kHalf + kSoft, kHalf, -kHalf, -kHalf - kSoft};
+        for (int k = 0; k < 4; ++k) {
+            const rr::Vec2 q = tr.pointAt(s, lat + side[k]);
+            w.p[k] = {q.x, tr.heightAt(s, lat + side[k]) + up, -q.y};
+        }
+        return w;
+    };
     rlSetTexture(0);
     rlBegin(RL_TRIANGLES);
-    for (float s0 = first; s0 < loc_.s + kFar; s0 += kGap) {
-        const float s = std::fmod(s0, tr.length()), d = s0 - loc_.s;
-        const float vt = line_.speedAt(s);
-        // what it would take to be down to the corner's speed there, as a share of the brakes: red past two thirds of it
-        const float need = v > vt ? (v * v - vt * vt) / (2 * 28.0f * grip_ * std::max(d, 1.0f)) : 0.0f;
-        const float over = need > 0.66f ? 1.0f : need > 0.33f ? 0.5f : 0.0f;
-        Color c = over >= 1 ? Color{235, 45, 35, 255} : over > 0 ? Color{245, 190, 30, 255} : Color{60, 215, 85, 255};
-        c.a = (unsigned char)(190 * clampf((kFar - d) / 90.0f, 0, 1));
-        const float lat = line_.latAt(s), l2 = line_.latAt(std::fmod(s + 1.6f, tr.length()));
-        const float up = 0.035f + 0.0006f * d;
-        auto P = [&](float ds, float dl, float base) {
-            const float ss = std::fmod(s + ds, tr.length());
-            const rr::Vec2 p = tr.pointAt(ss, base + dl);
-            return Vector3{p.x, tr.heightAt(ss, base + dl) + up, -p.y};
-        };
-        // a chevron: two slanted bars that meet at the tip
-        const float w = 0.75f, thick = 0.75f;
-        const Vector3 tip0 = P(1.6f - thick, 0, l2), tip1 = P(1.6f, 0, l2);
-        for (float side : {1.0f, -1.0f}) {
-            const Vector3 a0 = P(-thick, side * w, lat), a1 = P(0, side * w, lat);
-            rlColor4ub(c.r, c.g, c.b, c.a);
-            for (const Vector3& q : {a0, tip0, tip1, a0, tip1, a1}) rlVertex3f(q.x, q.y, q.z);
+    Row a = rowAt(from);
+    for (float at = from; at < loc_.s + kFar;) {
+        const float step = at - loc_.s < 60 ? 2.0f : at - loc_.s < 140 ? 4.0f : 8.0f;
+        at = (std::floor(at / step + 0.001f) + 1) * step;
+        const Row b = rowAt(at);
+        for (int k = 0; k < 3; ++k) {
+            auto put = [&](const Row& r, int i) { rlColor4ub(r.c.r, r.c.g, r.c.b, i == 1 || i == 2 ? r.c.a : 0), rlVertex3f(r.p[i].x, r.p[i].y, r.p[i].z); };
+            put(a, k), put(b, k), put(b, k + 1), put(a, k), put(b, k + 1), put(a, k + 1);
         }
+        a = b;
     }
     rlEnd();
 }

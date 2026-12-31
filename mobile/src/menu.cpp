@@ -230,7 +230,7 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             level("STABILITY CONTROL", a.stability, "Counter-steers a slide. Tap to change.");
             level("CORNER BRAKING", a.autoBrake, "Brakes when you arrive too fast. Tap to change.");
             onoff("AUTO THROTTLE", a.autoThrottle, "The car accelerates by itself; you steer and brake. Tap to change.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); DrawLineEx(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); DrawCircleV(c, 7, w); });
-            onoff("RACING LINE", a.line, "Arrows on the road: green, yellow to lift, red to brake. Tap to change.", [](Vector2 c, float k, Color w) {
+            onoff("RACING LINE", a.line, "A line on the road: green, yellow to lift, red to brake. Tap to change.", [](Vector2 c, float k, Color w) {
                 for (int i = 0; i < 3; ++i) { const float y = c.y + k * (0.75f - 0.55f * i), x = k * (0.62f - 0.12f * i); DrawLineEx({c.x - x, y}, {c.x, y - k * 0.42f}, 8, w); DrawLineEx({c.x + x, y}, {c.x, y - k * 0.42f}, 8, w); }
             });
             onoff("TYRE WEAR", s.tyreWear, "Worn tyres lose grip. Tap to change.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.6f, k * 0.9f, 0, 360, 60, w); });

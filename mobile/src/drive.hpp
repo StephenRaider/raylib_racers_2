@@ -68,6 +68,7 @@ private:
     AssistReport report_;
     RacingLine line_;
     int lineKey_ = -1;
+    float lineV_ = 0;            // the speed that colours the line, smoothed
     float grip_ = 1, wet_ = 0;
 
     // session

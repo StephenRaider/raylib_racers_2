@@ -19,6 +19,18 @@ void RacingLine::build(const rr::Track& track, const rr::CarParams& p, float gri
         pt[k] = s.p; nrm[k] = s.n;
         lim[k] = std::max(0.0f, s.halfWidth - 2.2f);
     }
+    auto blur = [&](std::vector<float>& x, int times) {
+        for (int rep = 0; rep < times; ++rep) {
+            const std::vector<float> t = x;
+            for (int k = 0; k < m; ++k) x[k] = 0.25f * t[(k + m - 1) % m] + 0.5f * t[k] + 0.25f * t[(k + 1) % m];
+        }
+    };
+    {   // where the road's width changes suddenly the line should not: the narrowest nearby counts, then smoothed
+        const std::vector<float> t = lim;
+        for (int k = 0; k < m; ++k)
+            for (int j = -5; j <= 5; ++j) lim[k] = std::min(lim[k], t[(k + j + m) % m]);
+        blur(lim, 12);
+    }
     for (int it = 0; it < 500; ++it) {
         for (int k = 0; k < m; ++k) {
             const int a = (k + m - 1) % m, b = (k + 1) % m;
@@ -28,12 +40,7 @@ void RacingLine::build(const rr::Track& track, const rr::CarParams& p, float gri
             l[k] = clampf(l[k] + d * 0.5f, -lim[k], lim[k]);
         }
     }
-    // smooth the offsets a little
-    for (int rep = 0; rep < 6; ++rep) {
-        std::vector<float> t = l;
-        for (int k = 0; k < m; ++k) t[k] = 0.25f * l[(k + m - 1) % m] + 0.5f * l[k] + 0.25f * l[(k + 1) % m];
-        l = t;
-    }
+    blur(l, 24);  // (a line without kinks)
     lat.assign(n, 0.0f);
     for (int i = 0; i < n; ++i) {
         const float f = (float)i / stride;
