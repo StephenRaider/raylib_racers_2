@@ -12,7 +12,7 @@
 
 namespace {
 // What each quality level pays for. Scale is of a 1080-line picture.
-struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; };
+struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; int nearEvery = 2; };
 Tier kTiers[3] = {
     {0.60f, 2, 0, 1024, 1024, 512, false, false, false, 0.30f, 0.55f},
     {0.65f, 4, 1, 2048, 1024, 1024, false, true, false, 0.85f, 1.0f},
@@ -88,6 +88,7 @@ void View::setQuality(int quality) {
     static const float kSizes[4] = {0, 0.80f, 0.65f, 0.50f};
     r.budget.scale = std::min(1.0f, (size_ ? kSizes[size_] : t.scale * kSteps[step_]) * 1080.0f / std::max(1, GetScreenHeight()));
     r.budget.ao = t.ao, r.budget.motionBlur = t.blur && blur_, r.budget.upscale = 1.6f, r.budget.hazeBlur = t.haze;
+    r.budget.nearEvery = t.nearEvery;
     plain_ = r.budget;
 }
 
@@ -102,6 +103,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "haze") t.haze = v > 0;
     else if (what == "reach") t.nearReach = v;
     else if (what == "far") t.farReach = v;
+    else if (what == "nearevery") t.nearEvery = std::max(1, (int)v);  // (1: the near shadows are drawn every frame)
 }
 
 void View::setPicture(int size, bool blur) {

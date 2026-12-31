@@ -73,6 +73,7 @@ public:
         unsigned leaveOut = 0;                            // to find out what costs what: 1 trees, 2 scenery, 4 cars, 8 shadows, 16 sky and fences, 32 what lies over the picture
         bool compact = false;                             // see gfx::Renderer::setTargets
         int lights = 24;                                  // floodlights and rear lights that shine in wet or worn road (24 at most)
+        int nearEvery = 2;                                // phones: the near shadow map is drawn every so many frames (gfx::Renderer::beginNearShadows)
         int keepCars = 0;                                 // with one car: how many earlier ones stay loaded
         bool tvCameras = true;                            // place the trackside cameras
     } budget;

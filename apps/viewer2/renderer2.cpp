@@ -1663,11 +1663,21 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     // under floodlights only the cars throw shadows: the light comes from masts all round, over the fences and trees
     const bool night = (p.pre() && p.pre()->floodKey > 0.5f) || (budget.leaveOut & 8);
     p.scene.leaveOutTrees(budget.leaveOut & 1);
-    p.gr.beginShadows(Vector3Add(cam.position, Vector3Scale(fwd, 60.0f)), 110.0f, 0);
-    if (!night) p.scene.drawShadows(p.gr);
-    for (int i = 0; i < (int)p.cars.size(); ++i)
-        if (shown(i) && !fine[i] && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
-    p.gr.endShadows();
+    const Vector3 middle = Vector3Add(cam.position, Vector3Scale(fwd, 60.0f));
+    bool drawNear = true;
+#if defined(RR_ES3)
+    bool moving = false;  // something else than scenery is in it: drawn every frame
+    for (int i = 0; i < (int)p.cars.size(); ++i) moving = moving || (shown(i) && !fine[i]);
+    if (!moving) drawNear = p.gr.beginNearShadows(middle, 110.0f, (night ? 1 : 0) | (p.pre() && p.pre()->lamps ? 2 : 0) | (int)(budget.leaveOut & 1) << 2, night, budget.nearEvery);
+    else
+#endif
+    p.gr.beginShadows(middle, 110.0f, 0);
+    if (drawNear) {
+        if (!night) p.scene.drawShadows(p.gr);
+        for (int i = 0; i < (int)p.cars.size(); ++i)
+            if (shown(i) && !fine[i] && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
+        p.gr.endShadows();
+    }
     gfx::prof::mark("shadows far");
     int slice = 0, slices = 1;
     if (p.gr.beginFarShadows(Vector3Add(cam.position, Vector3Scale(fwd, 550.0f)), 750.0f, night ? 1 : 0, &slice, &slices)) {

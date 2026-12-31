@@ -2459,6 +2459,7 @@ void Renderer::shutdown() {
     locCache.clear();
     far_ = farNext_ = FarMap{};
     farSlice_ = -1;
+    near_ = NearMap{};
     freeTargets();
     for (int c = 0; c < kMaps; ++c) {
         if (shadowFbo_[c]) rlUnloadFramebuffer(shadowFbo_[c]);
@@ -2566,6 +2567,7 @@ void Renderer::beginShadows(Vector3 focus, float radius, int cascade) {
     cascade_ = cascade;
     if (cascade == kCarCascade) carCascadeLive_ = true;
     if (cascade == 1) far_.valid = false;
+    if (cascade == 0) near_.valid = false;
     // Snap the focus to whole shadow-map texels across the sun's view, so the shadows
     // do not crawl and shimmer as the camera moves.
     const SunAxes ax(sun().dir);
@@ -2576,6 +2578,39 @@ void Renderer::beginShadows(Vector3 focus, float radius, int cascade) {
     openShadowMap(cascade, focus, radius, true);
     lightVP_[cascade] = passVP_;
     if (sweep_ && cascade != 1) keepToView(cascade);
+}
+
+bool Renderer::beginNearShadows(Vector3 focus, float radius, int content, bool empty, int every) {
+    const Vector3 dir = sun().dir;
+    bool keep = near_.valid && near_.content == content && Vector3Equals(near_.sun, dir);
+    if (keep && !empty) {
+        keep = near_.age + 1 < every && Vector3Distance(focus, near_.focus) < 8.0f;  // (the map fades out over its last 13 m)
+        // the whole of the camera's view lies within the one it was drawn for: its corners do, far off, and the eye
+        const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam_.target, cam_.position));
+        const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, cam_.up)), up = Vector3CrossProduct(right, fwd);
+        const float v = 1000.0f * std::tan(cam_.fovy * DEG2RAD * 0.5f), h = v * w_ / h_;
+        for (int i = 0; i < 5 && keep; ++i) {
+            Vector3 p = cam_.position;
+            if (i < 4) p = Vector3Add(Vector3Add(p, Vector3Scale(fwd, 1000.0f)), Vector3Add(Vector3Scale(right, i & 1 ? h : -h), Vector3Scale(up, i & 2 ? v : -v)));
+            keep = near_.view.touches(p, {0, 0, 0});
+        }
+    }
+    nearDrawn_ = !keep;
+    if (keep) {
+        ++near_.age;
+        return false;
+    }
+    ownVP_ = camVP_, wide_ = true;
+    if (every > 1) {
+        // 3 m back and an eighth wider: some 3 degrees to every side
+        const Vector3 back = Vector3Scale(Vector3Normalize(Vector3Subtract(cam_.target, cam_.position)), -3.0f);
+        const double fov = 2 * std::atan(1.125 * std::tan(0.5 * cam_.fovy * DEG2RAD));
+        camVP_ = MatrixMultiply(MatrixLookAt(Vector3Add(cam_.position, back), Vector3Add(cam_.target, back), cam_.up), MatrixPerspective(fov, (double)w_ / h_, 0.5, 15000.0));
+        camPlanes_.from(camVP_);
+    }
+    beginShadows(focus, radius, 0);
+    near_ = NearMap{true, content, 0, dir, focus, camPlanes_};
+    return true;
 }
 
 // Only the part of the map that the picture can look up is drawn: the camera's frustum, down to the lowest ground, as
@@ -2650,6 +2685,8 @@ bool Renderer::beginFarShadows(Vector3 focus, float radius, int content, int* sl
     const bool jump = !fits(far_) || off(far_) > 5 * grid;  // a cut to another camera: all of it, now
     if (!jump && farSlice_ >= 0 && (!fits(farNext_) || off(farNext_) > 3 * grid)) farSlice_ = -1;
     if (!jump && farSlice_ < 0 && off(far_) < 0.75f * grid) return false;
+    farWaited_ = !jump && nearDrawn_ && !farWaited_;  // (not in the frame that has the near map to draw, if the next one has not)
+    if (farWaited_) return false;
     const int map = jump ? 1 : kCascades;
     FarMap& m = jump ? far_ : farNext_;
     if (jump || farSlice_ < 0) {
@@ -2763,6 +2800,7 @@ void Renderer::endShadows() {
     rlDisableScissorTest();
     rlDisableShader();
     rlDisableFramebuffer();
+    if (wide_) camVP_ = ownVP_, camPlanes_.from(camVP_), wide_ = false;
     if (cascade_ == 1 && farSlice_ == kFarSlices) {
         std::swap(shadowFbo_[1], shadowFbo_[kCascades]);
         std::swap(shadowTex_[1], shadowTex_[kCascades]);

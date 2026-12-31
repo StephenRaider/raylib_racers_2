@@ -239,6 +239,10 @@ public:
     static constexpr int kCascades = 3;
     static constexpr int kCarCascade = 2;
     void beginShadows(Vector3 focus, float radius, int cascade = 0);
+    // Phones: cascade 0 when only scenery is drawn into it. The map is drawn for a somewhat wider view than the camera's, and
+    // kept for up to `every` - 1 more frames while the view stays inside that one, the sun is the same and so is `content`
+    // (what is drawn); an empty one for as long as it stays empty. False: the map is still good, draw nothing.
+    bool beginNearShadows(Vector3 focus, float radius, int content, bool empty, int every);
     // The frame's camera, before its shadow passes: casters whose shadow cannot fall into the view are then left out of
     // cascades 0 and 2. lowest: the lowest ground that cascade 0 reaches (how far down shadows fall).
     void lookFrom(const Camera3D& cam, float lowest);
@@ -350,6 +354,9 @@ private:
     unsigned shadowFbo_[kMaps] = {}, shadowTex_[kMaps] = {};
     int shadowRes_[kMaps] = {4096, 2048, 2048, 2048};
     struct FarMap { bool valid = false; float x = 0, y = 0; Vector3 sun{}; int content = 0; Matrix vp{}; } far_, farNext_;
+    struct NearMap { bool valid = false; int content = 0, age = 0; Vector3 sun{}, focus{}; Planes view{}; } near_;
+    bool nearDrawn_ = false, farWaited_ = false, wide_ = false;  // wide_: camVP_ and camPlanes_ stand for the wider view
+    Matrix ownVP_{};
     int farSlice_ = -1;            // the next slice of farNext_ to draw; -1: not at it
     static constexpr int kFarSlices = 6;
     Matrix camVP_{};               // what lookFrom() was given
