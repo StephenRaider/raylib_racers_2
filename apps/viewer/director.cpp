@@ -14,8 +14,8 @@ constexpr float kMaxHold = 32.0f;  // s before looking for something else
 constexpr float kMinShot = 7.0f;   // s: never cut sooner than this
 constexpr float kNewsShot = 4.0f;  // s: but for an incident elsewhere
 constexpr float kOver = 4.0f;      // s a story is still watched when there is nothing more to it
-constexpr float kTvLen = 26.0f;    // s on the trackside cameras before the next cut may change angle
-constexpr float kAuxLen = 10.0f;   // s on the helicopter or onboard before going back to them
+constexpr float kTvLen = 40.0f;    // s on the trackside cameras before the next cut may change angle
+constexpr float kAuxLen = 10.0f;   // s onboard before going back to them
 constexpr float kTogether = 80.0f; // m: cars this near each other are in one picture
 
 #ifdef RR2_RENDERER
@@ -31,10 +31,8 @@ void Director::reset() {
     held_ = shotHeld_ = scan_ = over_ = 0;
     current_ = Story{};
     shot_ = CAM_TV;
-    aux_ = 0;
     tvRun_ = 0;
     ledAt_ = 0;
-    opened_ = false;
     aired_.clear();
     collisions_.clear();
     lastTime_ = -1;
@@ -155,7 +153,7 @@ void Director::turnTo(const Story& s) {
     over_ = 0;
 }
 
-void Director::cut(const Story& s, bool fromAbove) {
+void Director::cut(const Story& s) {
     over_ = 0;
     const bool sameStory = s.kind == current_.kind && s.car == current_.car;
     if (!sameStory) held_ = 0;
@@ -163,21 +161,14 @@ void Director::cut(const Story& s, bool fromAbove) {
     focus_ = s.car;
     caption_ = s.caption;
     shotHeld_ = 0;
-    if (fromAbove) {
-        shot_ = CAM_HELI, tvRun_ = 0;
-        return;
-    }
     // The trackside cameras carry the programme. After a while on them (on one story or several) the next cut
-    // goes to the helicopter or an onboard, and the one after comes back. An incident is shown from trackside.
+    // goes onboard, and the one after comes back. Never to the helicopter: from above the cars are specks on a map. An incident is shown from trackside.
     if (shot_ != CAM_TV || tvRun_ < kTvLen || (s.kind == INCIDENT && !sameStory) || s.kind == FINISH) {
         if (shot_ != CAM_TV) tvRun_ = 0;
         shot_ = CAM_TV;
         return;
     }
-    ++aux_;
-    // two helicopter shots to one onboard, the other way round when a pass is on
-    shot_ = (aux_ % 3 != 0) != (s.kind == OVERTAKE) ? CAM_HELI : kOnboard;
-    if (s.kind == LEADER && aux_ % 3 != 1) shot_ = kOnboard;  // from the air a lone car is a speck
+    shot_ = kOnboard;
     tvRun_ = 0;
 }
 
@@ -208,7 +199,7 @@ void Director::update(const rr::Race& race, float dt) {
     if (focus_ == race.order()[0]) ledAt_ = now;
     auto stay = [&]() { if (same) current_ = *same, caption_ = same->caption; };
     // A big story in the picture we have needs no cut, only a turn of the head; not from inside a car, though.
-    const bool outside = shot_ == CAM_TV || shot_ == CAM_HELI;
+    const bool outside = shot_ == CAM_TV;
     if (outside && best->car != focus_ && inPicture(race, *best) && shotHeld_ > 3.0f && (!same || best->score > same->score + 20.0f)) {
         turnTo(*best);
         return;
@@ -217,11 +208,6 @@ void Director::update(const rr::Race& race, float dt) {
     const bool news = best->kind == INCIDENT && current_.kind != INCIDENT && !inPicture(race, *best);
     if (onAir < (news ? kNewsShot : kMinShot)) return stay();
     if (news) return cut(*best);
-    // the run to the first corners: off the line from the trackside, then the whole field from above
-    if (!opened_ && now > 9.0f) {
-        opened_ = true;
-        if (now < 20.0f && shot_ == CAM_TV && current_.kind != INCIDENT) return cut(same ? *same : *best, true);
-    }
     if (best->kind == FINISH && current_.kind != FINISH) return outside && inPicture(race, *best) ? turnTo(*best) : cut(*best);
     // The story we are on is over (the cars split up, the stop is done): watch a little longer, then move on.
     if (!same) {

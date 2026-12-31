@@ -28,7 +28,7 @@ private:
         std::string caption;
     };
     std::vector<Story> stories(const rr::Race& race);
-    void cut(const Story& s, bool fromAbove = false);
+    void cut(const Story& s);
     void turnTo(const Story& s);
     bool inPicture(const rr::Race& race, const Story& s) const;
 
@@ -43,9 +43,7 @@ private:
     float tvRun_ = 0;       // s on the trackside cameras since the last other angle
     float angle_ = 99.0f;   // s, see angleHeld()
     float ledAt_ = 0;       // race time the leader was last on air
-    bool opened_ = false;   // the opening lap has had its helicopter shot
     std::vector<float> aired_;         // race time each car was last the one filmed
-    int aux_ = 0;           // helicopter and onboard shots taken, to vary them
     // what the cars were doing at the last look
     std::vector<int> collisions_, pit_;
     std::vector<bool> dnf_;

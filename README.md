@@ -77,7 +77,7 @@ of times real time for experiments, or in a raylib 3D viewer to watch them.
   (steering, rolling wheels), sun shadows, fog, procedural textures, kerbs,
   barriers, pit lane and boxes, scenery, eight cameras including an automatic
   director (F9, cut like a race broadcast: few and long shots, groups and fights before single cars, trackside operators
-  who let the cars run away before the next camera takes over, a helicopter over the opening lap), three graphics quality levels (`Q` or F10; some laptops need Fn for the F-keys), a timing tower (with
+  who let the cars run away before the next camera takes over, onboards in between), three graphics quality levels (`Q` or F10; some laptops need Fn for the F-keys), a timing tower (with
   tyres and pit status), minimap, a per-car panel with fuel, tyre wear and
   tyre and brake temperatures, a menu for quick races, weekends, championships
   and testing, and race-end windows (results, positions, lap chart, lap times,
