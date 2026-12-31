@@ -12,6 +12,7 @@
 std::string lapTime(double t);         // "1:05.432", "-:--.---" for 0
 Color compoundColor(int compound);     // red soft, yellow medium, white hard
 const char* compoundName(int compound);
+std::string sentence(const std::string& s);  // "TV CAM" -> "Tv cam"; words with digits keep their capitals
 
 // One line of the qualifying classification.
 struct QualiLine {
@@ -47,6 +48,7 @@ struct HudState {
     bool showResults = true;
     // Where the followed car stands on the screen, in a follow view: its HUD is built round it. Empty: in the corners.
     Rectangle carBox{};
+    float footer = 0;   // height kept free at the bottom of the screen (the testing timeline)
     // Labels over the cars in the picture (V): the point over the roof, the car's length on the screen, whether it is in sight and seen from above.
     struct Label { int car; Vector2 at; float size; bool seen, above; };
     bool showLabels = false;
@@ -110,15 +112,9 @@ private:
     float width(const char* s, float size, bool bold = false, bool mono = false);
     void textRight(const char* s, float right, float y, float size, Color c, bool bold = false, bool mono = false);
     void panel(Rectangle r, float alpha = 0.62f);
-    // text with a soft drop shadow, for text drawn straight over the 3D view
-    void textS(const char* s, float x, float y, float size, Color c, bool bold = false, bool mono = false);
-    // the race HUD's building blocks: a slanted band, a tyre compound badge
-    void band(Rectangle r, Color c, float slant = 8);
-    void compoundBadge(Vector2 c, float r, int compound, float alpha = 1);
     // readies 2D drawing and advances the HUD's animations; resets them when a new race starts
     void animate(const rr::Race& race);
 
-    void drawCarPanel(const rr::Race& race, const HudState& st, float px = -1, float py = -1);
     // testing screen parts (hud_test.cpp)
     struct Plot {
         Rectangle r;
@@ -144,6 +140,10 @@ private:
     void drawHelp();
     // the setup menu (hud_menu.cpp): widgets, then the pages
     void card(Rectangle r, const char* title, const char* sub = nullptr);
+    void menuShade(float middle);   // darkens the picture behind a page, the middle less
+    void drawRulesCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r);
+    void drawStatsCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r);
+    void drawRunCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r);
     void button(Rectangle r, const char* label, int style, bool focus, int row, std::vector<MenuHit>& hits,
                 int value = -1);  // style 0 primary, 1 secondary, 2 quiet
     void stepper(Rectangle r, const char* value, bool focus, int row, std::vector<MenuHit>& hits);
@@ -153,9 +153,8 @@ private:
     void field(float x, float y, float w, const char* label, const char* note, bool focus);
     void trackShape(const std::vector<rr::Vec2>& pts, Rectangle box, Color c, float thick);
     void drawTopBar(const MenuState& m, std::vector<MenuHit>& hits, float& top);
-    void drawRaceSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle area);
+    void drawSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle area);
     void drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle area);
-    void drawTestSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle area);
     void drawTrackCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r);
     void drawGridCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r, bool teamList);
     void drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits);
@@ -200,14 +199,6 @@ private:
     };
     anim::Keyed<int, RowAnim> towerRows_;
     anim::Keyed<std::string, RowAnim> qualiRows_;
-    struct PanelAnim {
-        float drs = 0, zone = 0, shift = 0;          // DRS and zone lettering, the rev limit glow
-        anim::Light blue, yellow, penalty, pit;      // banners above the panel
-        std::string blueMsg, yellowMsg, penaltyMsg, pitMsg;  // kept while a banner fades out
-        anim::Crossfade<int> pos, gear, car;
-        float rpm = 0;
-        bool started = false;
-    } panelAnim_;
     struct FollowAnim {
         bool started = false;
         int camera = -1;
@@ -226,7 +217,7 @@ private:
     const rr::Race* animRace_ = nullptr;
     double animTime_ = 0;
 
-    Font regular_{}, bold_{}, mono_{}, figures_{}, small_{}, label_{};  // (small_: the figures cut for small sizes)
+    Font figures_{}, small_{}, label_{};  // (small_: the figures cut for small sizes)
     bool ownFonts_ = false;
     std::vector<rr::Vec2> outline_;  // centreline samples for the minimap
     // The map's track never changes in a race: drawn once, large, into a texture. The scale it was drawn at.

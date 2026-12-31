@@ -1267,7 +1267,11 @@ int main(int argc, char** argv) {
                     if (!beginWeekend(menu.practiceLaps())) quit = true;
                 }
             }
+#ifdef RR2_RENDERER
+            renderer->updateCamera(*race, race->order()[0], CAM_ORBIT, frameDt);
+#else
             renderer->updateCamera(*race, race->order()[0], CAM_CINEMATIC, frameDt);
+#endif
         } else if (phase == Phase::Test) {
             // ---- testing: one car, the timeline and the graphs
             const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
@@ -1619,8 +1623,9 @@ int main(int argc, char** argv) {
         renderer->draw(*race, inMenu ? race->order()[0] : st.focus, st.view);
         RR_PROF(mark("hud"));
         st.carBox = {};
+        st.footer = testing ? 84.0f : 0.0f;
 #ifdef RR2_RENDERER
-        if (!inMenu && !testing && (st.camera == CAM_CHASE || st.camera == CAM_DYNAMIC)) st.carBox = renderer->carBox(st.focus);
+        if (!inMenu && (st.camera == CAM_CHASE || st.camera == CAM_DYNAMIC)) st.carBox = renderer->carBox(st.focus);
         st.labels.clear();
         if (!inMenu && !testing && st.showLabels)
             for (const auto& m : renderer->carMarks()) st.labels.push_back({m.car, m.at, m.size, m.seen, m.above});

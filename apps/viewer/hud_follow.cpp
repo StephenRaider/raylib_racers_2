@@ -28,22 +28,6 @@ const char* ordinal(int n) {
     return n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th";
 }
 
-// "BATTLE FOR P3" -> "Battle for P3": the captions come in capitals. Codes and names with digits keep theirs.
-std::string sentence(const std::string& s) {
-    std::string o;
-    bool first = true;
-    for (size_t i = 0; i < s.size();) {
-        size_t j = i;
-        bool digit = false;
-        while (j < s.size() && s[j] != ' ') digit |= std::isdigit((unsigned char)s[j]) != 0, ++j;
-        for (size_t k = i; k < j; ++k) o += digit || (first && k == i) ? s[k] : (char)std::tolower((unsigned char)s[k]);
-        first = first && j == i;
-        while (j < s.size() && s[j] == ' ') o += s[j++];
-        i = j;
-    }
-    return o;
-}
-
 // The driver's name without the car's number, which would read as another place.
 std::string driver(const rr::Car& c) {
     const char* who = c.name.c_str();
@@ -60,6 +44,22 @@ Color tyreTint(float t, float lo, float hi) {
 }
 
 }  // namespace
+
+// "BATTLE FOR P3" -> "Battle for P3": the captions come in capitals. Codes and names with digits keep theirs.
+std::string sentence(const std::string& s) {
+    std::string o;
+    bool first = true;
+    for (size_t i = 0; i < s.size();) {
+        size_t j = i;
+        bool digit = false;
+        while (j < s.size() && s[j] != ' ') digit |= std::isdigit((unsigned char)s[j]) != 0, ++j;
+        for (size_t k = i; k < j; ++k) o += digit || (first && k == i) ? s[k] : (char)std::tolower((unsigned char)s[k]);
+        first = first && j == i;
+        while (j < s.size() && s[j] == ' ') o += s[j++];
+        i = j;
+    }
+    return o;
+}
 
 void Hud::fig(const char* s, float x, float y, float size, Color c, int align, bool label) {
     const Font& f = label ? label_ : size < 30 ? small_ : figures_;
@@ -113,7 +113,7 @@ void Hud::drawFigures(const rr::Race& race, const HudState& st) {
     const float wantX = W / 2 + (beside ? std::clamp((st.carBox.x + st.carBox.width / 2 - W / 2) * 0.9f, -0.14f * W, 0.14f * W) : 0);
     const float R = 74 * S, thick = 6.5f * S;  // small: the car is the larger thing in the picture
     // the arcs stand on the line the car stands on (its box has a margin below the wheels), with room below them for four rows of text
-    const float wantY = (beside ? std::clamp(st.carBox.y + st.carBox.height * 0.91f, 0.62f * H, H - 158 * S) : 0.625f * H) - R;
+    const float wantY = (beside ? std::clamp(st.carBox.y + st.carBox.height * 0.91f, 0.62f * H - st.footer, H - st.footer - 158 * S) : 0.625f * H) - R;
     const float wantHalf = beside ? std::clamp(st.carBox.width / 2 + 50 * S, 0.09f * W, 0.25f * W) : 0.12f * W;
     const float rpm = std::clamp(c.state.rpm / c.phys.maxRpm, 0.0f, 1.0f);
     const float store = std::clamp(c.state.kersCharge / std::max(1.0f, c.phys.kersStore), 0.0f, 1.0f);
@@ -293,7 +293,7 @@ void Hud::drawFigures(const rr::Race& race, const HudState& st) {
         if (race.twoCompoundRule() && !c.finished && !c.dnf && (c.compoundsUsed & (c.compoundsUsed - 1)) == 0)
             plan += (plan.empty() ? "" : "   ") + std::string("second compound due");
         if (c.state.damage > 0.5f) std::snprintf(buf, sizeof buf, "%sdamage %.0f", plan.empty() ? "" : "   ", c.state.damage), plan += buf;
-        if (!plan.empty()) fig(plan.c_str(), W / 2, H - 36 * S, 21 * S, kSoft, 0, true);
+        if (!plan.empty()) fig(plan.c_str(), W / 2, H - st.footer - 36 * S, 21 * S, kSoft, 0, true);
     }
 
 }
