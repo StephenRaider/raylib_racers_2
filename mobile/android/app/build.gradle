@@ -1,0 +1,38 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.raylibracers.go'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.raylibracers.go'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared', '-DCMAKE_BUILD_TYPE=Release' } }
+    }
+    externalNativeBuild { cmake { path file('../../CMakeLists.txt') } }
+    sourceSets { main { assets.srcDirs = ["$buildDir/rr_assets"] } }
+    androidResources { noCompress 'glb', 'png', 'json', 'trk', 'ttf' }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug   // debug-signed so it installs straight away; not for the Play Store
+            minifyEnabled false
+        }
+    }
+}
+
+// The game's data comes from the repo: the 11 cars (models only), the font, the track and the car spec.
+tasks.register('copyRrAssets', Copy) {
+    def root = file('../../..')
+    into "$buildDir/rr_assets"
+    from("$root/assets/cars") {
+        into 'assets/cars'
+        include 'f1_2013_*/body.glb', 'f1_2013_*/drs_flap.glb', 'f1_2013_*/car.json', 'f1_2013_02/wheel_*.glb'
+    }
+    from("$root/assets/fonts/DejaVuSans-Bold.ttf") { into 'assets/fonts' }
+    from("$root/tracks/spa.trk") { into 'tracks' }
+    from("$root/specs/f1_2013.json") { into 'specs' }
+}
+preBuild.dependsOn 'copyRrAssets'
