@@ -12,9 +12,13 @@ void UI::init(const std::string& assets) {
     if (fontOk_) {
         GenTextureMipmaps(&font_.texture);
         SetTextureFilter(font_.texture, TEXTURE_FILTER_TRILINEAR);
+        label_ = LoadFontEx((assets + "/fonts/BarlowSemiCondensed-MediumItalic.ttf").c_str(), 64, nullptr, 0);
+        if (label_.texture.id == GetFontDefault().texture.id || !label_.texture.id) label_ = font_;
+        else GenTextureMipmaps(&label_.texture), SetTextureFilter(label_.texture, TEXTURE_FILTER_TRILINEAR);
     }
 }
 void UI::shutdown() {
+    if (label_.texture.id && label_.texture.id != font_.texture.id) UnloadFont(label_);
     if (fontOk_) UnloadFont(font_);
     fontOk_ = false;
 }
@@ -78,6 +82,15 @@ void UI::text(const std::string& s, float x, float y, float size, Color c, int a
     else if (align == 2) x -= w;
     if (fontOk_) DrawTextEx(font_, s.c_str(), {x, y - size * 0.5f}, size, spacing, c);
     else DrawText(s.c_str(), (int)x, (int)(y - size * 0.5f), (int)size, c);
+}
+
+float UI::figWidth(const std::string& s, float size, bool label) { return MeasureTextEx(label && fontOk_ ? label_ : fontOk_ ? font_ : GetFontDefault(), s.c_str(), size, 0).x; }
+void UI::fig(const std::string& s, float x, float y, float size, Color c, int align, bool label) {
+    const Font& f = label && fontOk_ ? label_ : fontOk_ ? font_ : GetFontDefault();
+    const float w = figWidth(s, size, label), left = align == 0 ? x : align == 2 ? x - w : x - w / 2;
+    for (const Vector2 o : {Vector2{-1.2f, 0}, Vector2{1.2f, 0}, Vector2{0, -1.2f}, Vector2{0, 1.2f}})
+        DrawTextEx(f, s.c_str(), {left + o.x, y + o.y}, size, 0, Fade(BLACK, 0.4f * c.a / 255.0f));
+    DrawTextEx(f, s.c_str(), {left, y}, size, 0, c);
 }
 
 bool UI::isDownIn(Rectangle r) const {

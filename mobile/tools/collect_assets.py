@@ -7,7 +7,7 @@ root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 out = sys.argv[1]
 KEEP = [  # (folder in the repository, folder in the APK, patterns)
     ("assets/cars", "assets/cars", ["f1_2013_??/body.glb", "f1_2013_??/drs_flap.glb", "f1_2013_??/wheel_*.glb", "f1_2013_??/car.json", "f1_2013_??/livery.png", "f1_2013_??/livery_default.png", "driver/driver.glb", "driver/driver_mask.png", "driver/README.md"]),
-    ("assets/fonts", "assets/fonts", ["BarlowSemiCondensed-SemiBold.ttf", "BARLOW_OFL.txt"]),
+    ("assets/fonts", "assets/fonts", ["BarlowSemiCondensed-SemiBold.ttf", "BarlowSemiCondensed-MediumItalic.ttf", "BARLOW_OFL.txt"]),
     ("assets/materials", "assets/materials", ["*"]),
     ("assets/branding", "assets/branding", ["*.png"]),
     ("assets/presets", "assets/presets", ["*.json"]),

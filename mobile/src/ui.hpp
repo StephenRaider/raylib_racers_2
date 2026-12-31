@@ -35,6 +35,9 @@ public:
     void end2D();
     void text(const std::string& s, float x, float y, float size, Color c, int align = 0, float spacing = 1);
     float textWidth(const std::string& s, float size, float spacing = 1);
+    // RR2's figures: y is the top; label = the italic; a hairline of shade round it so that white reads on white.
+    void fig(const std::string& s, float x, float y, float size, Color c, int align, bool label);
+    float figWidth(const std::string& s, float size, bool label);
     void line(Vector2 a, Vector2 b, float thick, Color c);
     void ring(Vector2 c, float radius, float thick, Color col, float from = 0, float to = 360);  // degrees, clockwise from the right
 
@@ -45,7 +48,7 @@ public:
     bool round(Vector2 c, float radius, int sign, float alpha = 1);       // a round one with a sign in it
 
 private:
-    Font font_{};
+    Font font_{}, label_{};
     bool fontOk_ = false;
     float scale_ = 1, W_ = 1920, H_ = 1080;
     std::vector<Pointer> ptrs_;

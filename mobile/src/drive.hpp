@@ -53,6 +53,7 @@ private:
     void drawLine();
     void introShot(float t);
     void drawHud(UI& ui, float hints);
+    void drawFigures(UI& ui, float left, float right);  // beside the car; left, right: how far the controls reach in
     void drawIntro(UI& ui, float t);
     void drawMap(UI& ui, Rectangle r, bool car, float thick, Color c);
 
@@ -95,6 +96,7 @@ private:
     std::vector<Vector2> map_;  // the track's outline, 0..1
     float mapAspect_ = 1;
     std::vector<float> fps_;
+    struct Figures { float x = 0, y = 0, half = 0, rpm = 0, g = 0; int camera = -1; } figures_;
 
     friend class Menu;
 };

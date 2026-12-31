@@ -2216,6 +2216,9 @@ void Renderer::createTargets() {
     color_ = rlLoadTexture(nullptr, w_, h_, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
     rlTextureParameters(color_, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(color_, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
+    // (without it, blur at the picture's edge brings in the opposite edge)
+    rlTextureParameters(color_, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
+    rlTextureParameters(color_, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
     // the depth is a texture of its own (24 bits, the multisampled target's format) so that the post
     // passes can read it
     depth_ = depthTexture24(w_, h_);

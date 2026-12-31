@@ -429,8 +429,8 @@ Drive::Out Drive::frame(UI& ui, float dtReal) {
     const float fadeIn = phase_ == GRID ? clampf(1 - phaseT_ / 0.7f, 0, 1) : 0;
     drawHud(ui, phase_ == GRID ? clampf((phaseT_ - 0.5f) * 2, 0, 1) * clampf((kGrid - phaseT_) * 2, 0, 1) : 0);
     const float W = ui.W(), H = ui.H();
-    if (ui.round({W * 0.5f - 300, H - 74}, 40, S_PAUSE, 0.75f) || IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK)) out = PAUSE;
-    if (ui.round({W * 0.5f + 300, H - 74}, 40, S_RESET, 0.75f) && phase_ == RUN) resetToTrack();
+    if (ui.round({W - 294, 74}, 40, S_PAUSE, 0.75f) || IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK)) out = PAUSE;
+    if (ui.round({W - 184, 74}, 40, S_RESET, 0.75f) && phase_ == RUN) resetToTrack();
     if (ui.round({W - 74, 74}, 40, S_CAMERA, 0.75f)) settings_->camera = (settings_->camera + 1) % 4, camNote_ = 1.6f;
     if (fadeIn > 0) DrawRectangle(0, 0, (int)W + 2, (int)H + 2, Fade(BLACK, fadeIn));
     ui.end2D();
@@ -567,60 +567,16 @@ void Drive::drawHud(UI& ui, float hints) {
     const float W = ui.W(), H = ui.H();
     const Settings& s = *settings_;
     const Color w = Fade(WHITE, 0.95f), g = Fade(WHITE, 0.62f);
-    const Color red = {230, 40, 40, 255};
     char b[64];
     // thin shades at the top so that white reads on a white sky
     DrawRectangleGradientV(0, 0, (int)W, 210, Fade(BLACK, 0.42f), Fade(BLACK, 0));
 
-    // top left: the session, the lap, the map
-    ui.text("PRACTICE", 56, 52, 36, w, 0, 3);
-    std::snprintf(b, sizeof b, "LAP %d", std::max(1, laps_));
-    ui.text(b, 56, 92, 27, g, 0, 2);
-    drawMap(ui, {56, 128, 300, 170}, true, 3.0f, Fade(WHITE, 0.9f));
-
-    // top right: the times
-    const float tx = W - 160;
-    auto row = [&](const char* k, const std::string& v, float y, Color c) {
-        ui.text(k, tx - 205, y, 24, g, 0, 2);
-        ui.text(v, tx, y, 31, c, 2, 1);
-    };
-    row("TIME", timing_ ? fmtTime(std::max(lapTimer_, 0.001f)) : "-:--.---", 50, w);
-    row("LAST", fmtTime(lastLap_), 90, w);
-    row("BEST", fmtTime(bestLap_), 130, bestLap_ > 0 && lastLap_ == bestLap_ ? Color{190, 90, 235, 255} : w);
-
-    // top middle: where the steering is
-    {
-        const Vector2 c = {W * 0.5f, 260};
-        ui.ring(c, 200, 3, Fade(WHITE, 0.45f), -120, -60);
-        const float a = -90 - 30 * steerCmd_;
-        ui.ring(c, 200, 7, w, std::min(a, -90.0f), std::max(a, -90.0f));
-        const Vector2 p = {c.x + std::cos(a * DEG2RAD) * 200, c.y + std::sin(a * DEG2RAD) * 200};
-        DrawCircleV(p, 9, w);
-    }
-
+    drawMap(ui, {56, 48, 300, 170}, true, 3.0f, Fade(WHITE, 0.9f));
     const Touch t = layout(ui);
-    // the rev arc with the speed in it, beside the pedals
-    {
-        const Vector2 c = {s.mirrored ? 500.0f : W - 500, H * 0.5f + 5};
-        const float R = 124, from = 135, to = 360 + 25;
-        const float frac = clampf((cs_.rpm - params_.idleRpm * 0.6f) / (params_.maxRpm - params_.idleRpm * 0.6f), 0, 1), end = from + (to - from) * frac;
-        const float hot = from + (to - from) * 0.88f;
-        DrawCircleV(c, R + 14, Fade(BLACK, 0.20f));
-        ui.ring(c, R, 3, Fade(WHITE, 0.5f), from, hot);
-        ui.ring(c, R, 3, red, hot, to);
-        ui.ring(c, R - 9, 13, frac > 0.93f ? red : w, from, end);
-        std::snprintf(b, sizeof b, "%.0f", speedKmh());
-        ui.text(b, c.x, c.y - 14, 92, w, 1, 0);
-        ui.text("KM/H", c.x, c.y + 40, 22, g, 1, 3);
-        ui.text(reverse_ ? "R" : cs_.vx < 0.3f && phase_ != RUN ? "N" : std::to_string(cs_.gear), c.x + 60, c.y + 92, 66, frac > 0.93f ? red : w, 1, 0);
-        ui.text("GEAR", c.x - 8, c.y + 98, 20, g, 1, 2);
-        // the aids that are at work
-        const struct { const char* n; bool on; int have; } aid[3] = {{"ABS", report_.abs, s.assists.abs}, {"TC", report_.tc, s.assists.tc}, {"ESC", report_.stability, s.assists.stability}};
-        float x = c.x - 78;
-        for (const auto& k : aid) {
-            if (k.have) ui.text(k.n, x, c.y + 158, 24, k.on ? Color{250, 200, 50, 255} : Fade(WHITE, 0.35f), 1, 1);
-            x += 78;
-        }
+    {   // the figures beside the car, between the controls
+        const float l0 = s.control == 0 ? t.wheel.x - t.wheelR : t.left.x - t.arrowR, l1 = s.control == 0 ? t.wheel.x + t.wheelR : t.right.x + t.arrowR;
+        const float p0 = std::min(t.gas.x - t.gasR, t.brake.x - t.brakeR), p1 = std::max(t.gas.x + t.gasR, t.brake.x + t.brakeR);
+        drawFigures(ui, s.mirrored ? p1 : l1, s.mirrored ? l0 : p0);
     }
 
     // the controls
