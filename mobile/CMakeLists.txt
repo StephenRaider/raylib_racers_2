@@ -37,11 +37,8 @@ if(NOT raylib_FOUND)
 endif()
 
 if(ANDROID)
-  # raylib asks for an OpenGL ES 2 context even in its ES 3 build; most phones answer with 3.x, but it is not promised.
-  file(GLOB RL_ANDROID "${raylib_SOURCE_DIR}/src/platforms/rcore_android.c")
-  file(READ ${RL_ANDROID} RL_TEXT)
-  string(REPLACE "EGL_CONTEXT_CLIENT_VERSION, 2" "EGL_CONTEXT_CLIENT_VERSION, 3" RL_TEXT "${RL_TEXT}")
-  file(WRITE ${RL_ANDROID} "${RL_TEXT}")
+  set(RL_ANDROID "${raylib_SOURCE_DIR}/src/platforms/rcore_android.c")
+  include(patch_raylib.cmake)
 endif()
 
 set(RR_MOBILE_SRC

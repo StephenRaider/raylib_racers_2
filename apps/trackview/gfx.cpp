@@ -430,6 +430,17 @@ float shadowIn(sampler2DShadow map, mat4 vp, vec3 n, float offset, float bias, i
     rim = p.z < 1.0 ? smoothstep(0.42, 0.48, max(m.x, m.y)) : 1.0;
     if (rim >= 1.0) return 1.0;
     vec2 texel = 1.0 / vec2(textureSize(map, 0));
+#ifdef PHONE
+#if PHONE >= 2
+    // (four taps on the corners of the 3x3 tent: under half the reads, nearly the same edge)
+    if (r == 1) {
+        vec2 o = texel * spread * 0.62;
+        float z = p.z - bias;
+        return 0.25 * (texture(map, vec3(p.xy + o, z)) + texture(map, vec3(p.xy - o, z))
+                     + texture(map, vec3(p.xy + vec2(o.x, -o.y), z)) + texture(map, vec3(p.xy + vec2(-o.x, o.y), z)));
+    }
+#endif
+#endif
     float lit = 0.0, count = 0.0;
     for (int x = -r; x <= r; ++x)
         for (int y = -r; y <= r; ++y) {
@@ -449,7 +460,11 @@ float shadow(vec3 n) {
         float up = clamp(dot(n, normalize(sunDir)), 0.0, 1.0);
         // (the car's own skin needs the whole width of the filter, or it shades itself in fine stripes)
         if (clearcoat > 0.0) sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.05 * sqrt(1.0 - up * up), 0.00004, 2, 1.5, rim);
+#ifdef PHONE
+        else sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.03 * (1.0 - up), 0.00004, PHONE >= 3 ? 1 : 2, 2.0, rim);
+#else
         else sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.03 * (1.0 - up), 0.00004, 3, 2.0, rim);
+#endif
         sc = mix(sc, 1.0, rim);
     }
     float s = shadowIn(shadowMap0, lightVP[0], n, 0.08, 0.00008, 1, 1.9, rim);

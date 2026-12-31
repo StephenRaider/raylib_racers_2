@@ -56,6 +56,9 @@ void UI::beginFrame() {
 }
 
 void UI::begin2D() {
+    // (the scene leaves the depth test on; with it, shapes drawn after a batch flush can end up behind earlier ones)
+    rlDrawRenderBatchActive();
+    rlDisableDepthTest();
     rlDrawRenderBatchActive();
     rlPushMatrix();
     rlScalef(scale_, scale_, 1.0f);

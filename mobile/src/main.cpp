@@ -171,7 +171,7 @@ int main(int argc, char** argv) {
                 std::printf("t %.2f s %.0f v %.0f km/h lat %.1f steer %+.2f thr %.2f brk %.2f slip %.3f %.3f yaw %+.2f lap %d\n", t, drive->sOnTrack(), drive->speedKmh(), drive->lateral(),
                             drive->input().steer, drive->input().throttle, drive->input().brake, drive->car().slipAngle[0], drive->car().slipAngle[1], drive->car().yawRate, drive->laps());
             if (!test && drive->phase() == Drive::RUN) view->adapt(GetFrameTime());
-            if (out == Drive::PAUSE || (args.pause && frame == args.frames - 2)) {
+            if (out == Drive::PAUSE || (args.pause && frame == args.frames / 2)) {
                 state = IN_PAUSE;
                 menu.open(Menu::PAUSED);
             }
