@@ -273,6 +273,10 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             static const char* qa[3] = {"For older phones. Shadows and edges change at the next start of the game. Tap to change.", "For phones such as the Pixel 8a. Shadows and edges change at the next start of the game. Tap to change.", "Everything on. Shadows and edges change at the next start of the game. Tap to change."};
             static const char* vol[5] = {"OFF", "QUIET", "MEDIUM", "LOUD", "FULL"};
             v.push_back({std::string("GRAPHICS - ") + q[s.quality], qa[s.quality], [l = s.quality](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l + 1, 3); }});
+            static const char* sz[4] = {"AUTO", "SHARP", "BALANCED", "FAST"};
+            static const char* sza[4] = {"The picture gets smaller by itself when the phone can't keep up. Tap to change.", "Always 80% of full size: clearest, and the most work for the phone. Tap to change.", "Always 65% of full size, sharpened. Tap to change.", "Always 50% of full size, sharpened: smoothest and coolest. Tap to change."};
+            v.push_back({std::string("RESOLUTION - ") + sz[s.size], sza[s.size], [l = s.size](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l ? 4 - l : 0, 3); }});
+            onoff("MOTION BLUR", s.motionBlur, "The road streaks past at speed. LOW graphics never has it. Tap to change.", [](Vector2 c, float k, Color w) { for (int i = -1; i <= 1; ++i) DrawLineEx({c.x - k * (i ? 0.5f : 0.8f), c.y + i * k * 0.4f}, {c.x + k * 0.7f, c.y + i * k * 0.4f}, 7, w); });
             v.push_back({std::string("SOUND - ") + vol[s.volume], "Tap to change.", [l = s.volume](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l, 4); }});
             onoff("SHOW FRAME RATE", s.showFps, "Small figures at the bottom left while driving. Tap to change.", [&ui](Vector2 c, float k, Color w) { ui.text("60", c.x, c.y, k * 1.2f, w, 1, 0); });
             if (!inRace_) v.push_back({"BENCHMARK", "Ten kinds of weather and light in about two minutes: frame rate and temperature.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); DrawLineEx(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); DrawCircleV(c, 7, w); }});
@@ -342,8 +346,10 @@ Menu::Out Menu::enter(int i) {
         }
         case OPTIONS:
             if (i == 0) up(s.quality, 3), view_->setQuality(s.quality);
-            else if (i == 1) up(s.volume, 5);
-            else if (i == 2) s.showFps = !s.showFps;
+            else if (i == 1) up(s.size, 4), view_->setPicture(s.size, s.motionBlur);
+            else if (i == 2) s.motionBlur = !s.motionBlur, view_->setPicture(s.size, s.motionBlur);
+            else if (i == 3) up(s.volume, 5);
+            else if (i == 4) s.showFps = !s.showFps;
             else return BENCHMARK;
             break;
         case PAUSED:

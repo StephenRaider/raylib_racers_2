@@ -264,6 +264,7 @@ public:
     // Post effects for the next present(): depth of field and a far haze blur, camera motion blur
     // and bloom. All off by default (a plain tone-mapped picture); the viewer sets them per frame.
     struct PostParams {
+    float upscale = 0;  // over 0: a picture smaller than the screen is enlarged along its edges and sharpened this much (0: plainly stretched)
         // thin-lens depth of field, sizes in pixels at 1080 lines (scaled to the real height)
         float focusDist = 0;    // m to the plane in focus; 0 = no lens blur
         float focusTol = 0;     // 1/m: how far off focus (in dioptres) before blur starts: the subject's depth
@@ -359,6 +360,7 @@ private:
     int bloomLevels_ = 0;
     Shader dof_{}, mblur_{}, bloomDownS_{}, bloomUpS_{}, puff_{}, ssao_{}, aoApply_{}, soft_{}, softMix_{}, rain_{};
     Target softT_;               // spray and halos, on their own: laid over the picture once the lens has blurred it
+    Target ldr_;  // the finished picture before upscaling
     bool softLive_ = false;
     void beginSoft();
     void endSoft(const Matrix& proj, const Matrix& view);
@@ -371,7 +373,7 @@ private:
     void runPass(Target& dst, Shader& s, unsigned tex, const std::vector<std::pair<const char*, unsigned>>& samplers = {});
     int cascade_ = 0;
     Matrix lightVP_[kCascades] = {}, viewProj_{};
-    Shader pbr_{}, pbrCut_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{}, tvCam_{};
+    Shader pbr_{}, pbrCut_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{}, upscale_{}, tvCam_{};
     int tvFrame_ = 0;
     Texture2D skyTex_{}, specTex_{};
     Vector3 sh_[9]{};

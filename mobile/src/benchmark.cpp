@@ -147,8 +147,8 @@ const Variant kVariants[] = {
     {"2x edge smoothing", [](B& b) { b.msaa = 2; }},
     {"picture at 3/4", [](B& b) { b.scale *= 0.75f; }},
     {"no motion blur", [](B& b) { b.motionBlur = false; }},
-    {"trees and ground nearer", [](B& b) { b.nearReach *= 0.35f; }},
-    {"no far trees", [](B& b) { b.farReach = 0.1f; }},
+    {"trees and ground nearer", [](B& b) { b.nearReach *= 0.35f, b.farReach = 0.1f; }},
+    {"plain stretching", [](B& b) { b.upscale = 0; }},
 };
 constexpr int kVariantCount = (int)(sizeof kVariants / sizeof kVariants[0]), kRounds = 4;
 }  // namespace
@@ -156,6 +156,7 @@ constexpr int kVariantCount = (int)(sizeof kVariants / sizeof kVariants[0]), kRo
 void Compare::start(View* view, Drive* drive, const Settings& s) {
     view_ = view, drive_ = drive, s_ = s;
     ms_.assign(kVariantCount, {});
+    view_->fullPicture();
     drive_->start(&s_, false);
     drive_->skipIntro();
     drive_->setAutopilot(true);

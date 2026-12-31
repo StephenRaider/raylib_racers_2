@@ -15,7 +15,7 @@ namespace {
 struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; };
 Tier kTiers[3] = {
     {0.60f, 2, 0, 1024, 1024, 512, false, false, false, 0.30f, 0.55f},
-    {0.75f, 4, 1, 2048, 1024, 1024, false, true, false, 0.85f, 1.0f},
+    {0.65f, 4, 1, 2048, 1024, 1024, false, true, false, 0.85f, 1.0f},
     {0.90f, 4, 2, 2048, 2048, 1024, true, true, true, 1.0f, 1.0f},
 };
 constexpr float kSteps[] = {1.0f, 0.88f, 0.77f, 0.67f};  // how far adapt() may shrink the picture
@@ -85,8 +85,9 @@ void View::shutdown() {
 void View::setQuality(int quality) {
     quality_ = std::clamp(quality, 0, 2);
     const Tier& t = kTiers[quality_];
-    r.budget.scale = std::min(1.0f, t.scale * kSteps[step_] * 1080.0f / std::max(1, GetScreenHeight()));
-    r.budget.ao = t.ao, r.budget.motionBlur = t.blur, r.budget.hazeBlur = t.haze;
+    static const float kSizes[4] = {0, 0.80f, 0.65f, 0.50f};
+    r.budget.scale = std::min(1.0f, (size_ ? kSizes[size_] : t.scale * kSteps[step_]) * 1080.0f / std::max(1, GetScreenHeight()));
+    r.budget.ao = t.ao, r.budget.motionBlur = t.blur && blur_, r.budget.upscale = 1.6f, r.budget.hazeBlur = t.haze;
     plain_ = r.budget;
 }
 
@@ -103,7 +104,13 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "far") t.farReach = v;
 }
 
+void View::setPicture(int size, bool blur) {
+    size_ = std::clamp(size, 0, 3), blur_ = blur;
+    setQuality(quality_);
+}
+
 void View::adapt(float dt) {
+    if (size_) return;
     if (dt <= 0 || dt > 0.25f) return;
     avg_ += (dt - avg_) * std::min(1.0f, dt * 2.0f);
     const bool slow = avg_ > 1 / 54.0f;

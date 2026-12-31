@@ -204,6 +204,7 @@ int main(int argc, char** argv) {
     Compare compare;
     enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK, IN_COMPARE } state = IN_MENU;
     if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.start(settings, view.get(), drive.get());
+    view->setPicture(settings.size, settings.motionBlur);
     if (args.compare > 0) state = IN_COMPARE, compare.seconds = args.compare, compare.start(view.get(), drive.get(), settings);
     if (args.screen == 100) {
         state = IN_DRIVE;

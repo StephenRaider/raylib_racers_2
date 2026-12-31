@@ -1209,6 +1209,31 @@ void main() {
 }
 )";
 
+// From a small picture to a larger screen, in one go of seven looks: along an edge the steps are smoothed, across it the
+// picture is sharpened, never past what is there already (no halos). Works on the finished colours, as the eye sees them.
+const char* kUpscaleFS = R"(#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform vec2 texel;    // of the small picture
+uniform float sharp;
+out vec4 finalColor;
+float lum(vec3 c) { return dot(c, vec3(0.30, 0.59, 0.11)); }
+void main() {
+    vec2 p = fragTexCoord;
+    vec3 m = texture(texture0, p).rgb;
+    vec3 a = texture(texture0, p + texel * vec2(-0.9, -0.9)).rgb, b = texture(texture0, p + texel * vec2(0.9, -0.9)).rgb;
+    vec3 c = texture(texture0, p + texel * vec2(-0.9, 0.9)).rgb, d = texture(texture0, p + texel * vec2(0.9, 0.9)).rgb;
+    float la = lum(a), lb = lum(b), lc = lum(c), ld = lum(d);
+    vec2 g = vec2(lb + ld - la - lc, lc + ld - la - lb);
+    float len = length(g);
+    vec2 t = len > 0.001 ? vec2(-g.y, g.x) / len : vec2(0.0);
+    vec3 along = 0.5 * (texture(texture0, p + t * texel * 0.8).rgb + texture(texture0, p - t * texel * 0.8).rgb);
+    vec3 base = mix(m, along, 0.5 * smoothstep(0.15, 0.6, len));
+    vec3 lo = min(m, min(min(a, b), min(c, d))), hi = max(m, max(max(a, b), max(c, d)));
+    finalColor = vec4(clamp(base + (base - 0.25 * (a + b + c + d)) * sharp, lo, hi), 1.0);
+}
+)";
+
 // The way from the camera to the living room: a picture a little softer than the screen, colour at half its sharpness,
 // faint texture wiped away by the encoder where nothing has an edge, edges drawn again with a thin halo, a shorter range
 // from black to white, a glow round what is bright, and a trace of sensor noise.
@@ -2117,6 +2142,7 @@ int Renderer::checkShaders() {
         {"depth, instanced", kDepthInstVS, kDepthCutFS, "alphaCut"},
         {"sky", kSkyVS, withSkyCommon(kSkyFS), "skyTex"},
         {"tone map", nullptr, kTonemapFS, "exposure"},
+        {"upscaling", nullptr, kUpscaleFS, "sharp"},
         {"depth of field", nullptr, withPost(kDofFS), "focus"},
         {"motion blur", nullptr, withPost(kMotionFS), "shutter"},
         {"bloom down", nullptr, kBloomDownFS, "threshold"},
@@ -2166,6 +2192,7 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
     depthCut_ = loadProgram(kDepthCutVS, kDepthCutFS);
     sky_ = loadProgram(kSkyVS, withSkyCommon(kSkyFS).c_str());
     tonemap_ = loadProgram(nullptr, kTonemapFS);
+    upscale_ = loadProgram(nullptr, kUpscaleFS);
     tvCam_ = loadProgram(nullptr, kTvFS);
     const std::string common = std::string("#version 330\n") + kPostCommon;
     auto withPost = [&](const char* fs) { return std::string(fs).replace(0, 13, common); };  // (swaps the "#version 330\n" line)
@@ -2349,7 +2376,7 @@ void Renderer::makeTarget(Target& t, int w, int h) {
     t.w = w;
     t.h = h;
     t.fbo = rlLoadFramebuffer();
-    t.tex = &t == &softT_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1) : lightTexture(w, h);  // (the spray needs its alpha)
+    t.tex = &t == &ldr_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1) : &t == &softT_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1) : lightTexture(w, h);  // (the spray needs its alpha)
     rlTextureParameters(t.tex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(t.tex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(t.tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
@@ -2372,6 +2399,7 @@ void Renderer::freeTargets() {
     if (color_) rlUnloadTexture(color_);
     fbo_ = color_ = depth_ = 0;
     freeTarget(softT_);
+    freeTarget(ldr_);
     softLive_ = false;
 #if defined(RR_ES3)
     if (msFbo_ && tileMs_) {  // (its attachments were fbo_'s)
@@ -2406,7 +2434,7 @@ void Renderer::shutdown() {
     }
     for (Texture2D* t : {&skyTex_, &specTex_})
         if (t->id) UnloadTexture(*t), t->id = 0;
-    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &pbrW_, &pbrCutW_, &pbrInstW_, &soft_, &softMix_, &rain_})
+    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &upscale_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &pbrW_, &pbrCutW_, &pbrInstW_, &soft_, &softMix_, &rain_})
         if (s->id) UnloadShader(*s), s->id = 0;
     if (noiseTex_.id) UnloadTexture(noiseTex_), noiseTex_ = Texture2D{};
     if (puffTex_.id) UnloadTexture(puffTex_), puffTex_ = Texture2D{};
@@ -3166,6 +3194,12 @@ void Renderer::present(int x, int y, int width, int height) {
     }
     // (television looks at the finished picture: that goes to a target of its own first)
     Target* tv = P.camera > 0 ? &nextTarget() : nullptr;
+    // (and so does the upscaling; the tone mapping is then paid for by the small picture's pixels)
+    const bool up = !tv && P.upscale > 0 && w_ < width;
+    if (up) {
+        if (!ldr_.fbo) makeTarget(ldr_, w_, h_);
+        tv = &ldr_;
+    }
     if (tv) BeginTextureMode(RenderTexture2D{tv->fbo, Texture2D{tv->tex, tv->w, tv->h, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}, {}});
     BeginShaderMode(tm);
     if (P.glare > 0) SetShaderValueTexture(tm, uloc(tm, "depthTex"), Texture2D{depth_, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
@@ -3179,6 +3213,14 @@ void Renderer::present(int x, int y, int width, int height) {
     DrawTexturePro(t, {0, 0, (float)w_, (float)-h_}, {0, 0, (float)w_, (float)h_}, {0, 0}, 0, WHITE);
     EndShaderMode();
     EndTextureMode();
+    if (up) {
+        set2(upscale_, "texel", 1.0f / w_, 1.0f / h_);
+        set1(upscale_, "sharp", P.upscale);
+        BeginShaderMode(upscale_);
+        DrawTexturePro(Texture2D{ldr_.tex, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8}, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
+        EndShaderMode();
+        return;
+    }
     const float line = 1.0f / std::min(640.0f, (float)h_);
     set2(tvCam_, "texel", line * h_ / w_, line);
     set1(tvCam_, "amount", P.camera);

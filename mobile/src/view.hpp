@@ -30,6 +30,7 @@ public:
     void setConditions(int weather, int tod);  // leaves the studio
     void studio(float dt);                     // the menus' picture: the car turning in a dark room
     void frame();                              // the track, from r.camera
+    void setPicture(int size, bool blur);      // size: 0 by the frame rate, 1..3 always sharp, balanced, fast
     void adapt(float dt);                      // steps the picture's size to hold the frame rate
     const Renderer::Budget& plain() const { return plain_; }  // what the quality level asks for
     void fullPicture() { step_ = floorStep_ = 0, slow_ = good_ = 0, avg_ = 1 / 60.0f, setQuality(quality_); }  // undoes adapt()
@@ -42,6 +43,8 @@ public:
 private:
     std::string assets_, own_;
     Renderer::Budget plain_;
+    int size_ = 0;
+    bool blur_ = true;
     std::vector<CarInfo> cars_;
     int quality_ = 1, car_ = -1, weather_ = -1, tod_ = -1;
     bool inStudio_ = false;

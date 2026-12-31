@@ -10,6 +10,8 @@ struct Settings {
     bool tyreWear = false;
     int power = 2;               // 0 60%, 1 80%, 2 100% engine power
     int quality = 1;             // 0 low, 1 medium, 2 high
+    int size = 0;                // the picture: 0 by the frame rate, 1 sharp, 2 balanced, 3 fast
+    bool motionBlur = true;
     bool showFps = false;
     int volume = 3;              // 0..4
     int control = 0;             // 0 wheel touch, 1 arrow touch
