@@ -36,6 +36,9 @@ if(NOT raylib_FOUND)
   FetchContent_MakeAvailable(raylib)
 endif()
 
+if(CUSTOMIZE_BUILD)
+  target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1)  # the road's textures; off in this kind of build
+endif()
 if(ANDROID)
   set(RL_ANDROID "${raylib_SOURCE_DIR}/src/platforms/rcore_android.c")
   include(patch_raylib.cmake)
