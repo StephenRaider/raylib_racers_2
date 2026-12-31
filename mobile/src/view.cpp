@@ -12,11 +12,11 @@
 
 namespace {
 // What each quality level pays for. Scale is of a 1080-line picture.
-struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; };
-const Tier kTiers[3] = {
-    {0.60f, 2, 0, 1024, 1024, 512, false, false, false},
-    {0.75f, 4, 1, 2048, 1024, 1024, false, true, false},
-    {0.90f, 4, 2, 2048, 2048, 1024, true, true, true},
+struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; };
+Tier kTiers[3] = {
+    {0.60f, 2, 0, 1024, 1024, 512, false, false, false, 0.30f, 0.55f},
+    {0.75f, 4, 1, 2048, 1024, 1024, false, true, false, 0.85f, 1.0f},
+    {0.90f, 4, 2, 2048, 2048, 1024, true, true, true, 1.0f, 1.0f},
 };
 constexpr float kSteps[] = {1.0f, 0.88f, 0.77f, 0.67f};  // how far adapt() may shrink the picture
 }  // namespace
@@ -59,6 +59,7 @@ bool View::init(const rr::Track& track, const rr::CarParams& car, const std::str
     const Tier& t = kTiers[std::clamp(quality, 0, 2)];
     r.budget.msaa = t.msaa, r.budget.detail = t.detail;
     r.budget.nearMap = t.nearMap, r.budget.farMap = t.farMap, r.budget.carMap = t.carMap;
+    r.budget.nearReach = t.nearReach, r.budget.farReach = t.farReach;
     r.budget.tvCameras = false;
     setQuality(quality);
     if (!r.init(track, 1, assets, err)) return false;
@@ -83,6 +84,19 @@ void View::setQuality(int quality) {
     const Tier& t = kTiers[quality_];
     r.budget.scale = std::min(1.0f, t.scale * kSteps[step_] * 1080.0f / std::max(1, GetScreenHeight()));
     r.budget.ao = t.ao, r.budget.motionBlur = t.blur, r.budget.hazeBlur = t.haze;
+}
+
+void tuneTier(int quality, const std::string& what, float v) {
+    Tier& t = kTiers[std::clamp(quality, 0, 2)];
+    if (what == "scale") t.scale = v;
+    else if (what == "msaa") t.msaa = (int)v;
+    else if (what == "detail") t.detail = (int)v;
+    else if (what == "near") t.nearMap = (int)v;
+    else if (what == "blur") t.blur = v > 0;
+    else if (what == "ao") t.ao = v > 0;
+    else if (what == "haze") t.haze = v > 0;
+    else if (what == "reach") t.nearReach = v;
+    else if (what == "far") t.farReach = v;
 }
 
 void View::adapt(float dt) {

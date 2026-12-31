@@ -1,4 +1,5 @@
 // Raylib Racers GO: practice on one track with all the 2013 cars, for phones.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -6,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "drive.hpp"
 #include "gfx.hpp"
@@ -17,16 +19,21 @@
 #include "ui.hpp"
 #include "view.hpp"
 #include "rlgl.h"
+#if defined(RR_ANDROID)
+#include <EGL/egl.h>
+#include <sys/system_properties.h>
+#endif
 
 namespace {
 
 // For tests on a computer; see mobile/README.md.
 struct Args {
     std::string shot, touch;
+    std::vector<std::pair<std::string, float>> set;
     int screen = -1;          // a Menu::Screen, or 100: straight to the track
     int frames = 3, w = 1200, h = 540;
     int cam = -1, weather = -1, tod = -1, car = -1, quality = -1, control = -1, preset = -1, tyre = -1, item = -1, phaseMs = 0, loading = -1;
-    bool autopilot = false, headless = false, intro = false, trace = false, pause = false, clean = false;
+    bool autopilot = false, headless = false, intro = false, trace = false, pause = false, clean = false, prof = false, bench = false;
     float seconds = 0, startS = -1, speed = 0;
     int laps = 0;
 };
@@ -51,6 +58,13 @@ Args parse(int argc, char** argv) {
         else if (is("--intro")) a.intro = true;
         else if (is("--trace")) a.trace = true;
         else if (is("--clean")) a.clean = true;
+        else if (is("--prof")) a.prof = true;
+        else if (is("--bench")) a.bench = true;
+        else if (is("--set")) {  // name=value of the graphics level (tuneTier)
+            const std::string kv = next();
+            const size_t eq = kv.find('=');
+            if (eq != std::string::npos) a.set.push_back({kv.substr(0, eq), (float)std::atof(kv.c_str() + eq + 1)});
+        }
         else if (is("--pause")) a.pause = true;
         else if (is("--seconds")) a.seconds = (float)std::atof(next());
         else if (is("--start-s")) a.startS = (float)std::atof(next());
@@ -105,6 +119,16 @@ int main(int argc, char** argv) {
     Args args;
 #if defined(RR_ANDROID)
     (void)argc, (void)argv;
+    {   // flags over USB, for measuring: adb shell setprop debug.rrgo "--bench --drive --autopilot"
+        char prop[PROP_VALUE_MAX] = "";
+        __system_property_get("debug.rrgo", prop);
+        std::vector<std::string> words = {"rrgo"};
+        for (char* w = std::strtok(prop, " "); w; w = std::strtok(nullptr, " ")) words.push_back(w);
+        std::vector<char*> ptr;
+        for (std::string& w : words) ptr.push_back(w.data());
+        args = parse((int)ptr.size(), ptr.data());
+        args.shot.clear();
+    }
     SetConfigFlags(FLAG_MSAA_4X_HINT);
     InitWindow(0, 0, "Raylib Racers GO");
 #else
@@ -112,7 +136,7 @@ int main(int argc, char** argv) {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(args.w, args.h, "Raylib Racers GO");
 #endif
-    const bool test = !args.shot.empty() || args.headless || args.trace || args.seconds > 0;
+    const bool test = !args.shot.empty() || args.headless || args.trace || args.seconds > 0 || args.bench;
     SetTargetFPS(test ? 0 : 60);
     SetExitKey(KEY_NULL);
     const auto t0 = std::chrono::steady_clock::now();
@@ -146,6 +170,10 @@ int main(int argc, char** argv) {
     if (args.control >= 0) settings.control = args.control;
     if (args.preset >= 0) applyPreset(settings, args.preset);
     if (args.tyre >= 0) settings.tyre = args.tyre;
+    for (const auto& [k, v] : args.set) tuneTier(settings.quality, k, v);
+#if defined(RR_ANDROID)
+    if (args.bench) eglSwapInterval(eglGetCurrentDisplay(), 0);
+#endif
 
     rr::Track track;
     if (!track.load("tracks/spa.trk", &err)) return fail("track: " + err);
@@ -215,11 +243,16 @@ int main(int argc, char** argv) {
         ExportImage(img, args.shot.c_str());
         return 0;
     }
+    if (args.prof) gfx::prof::enable();
+    std::vector<float> benchMs;
+    double benchCpu = 0, benchAt = GetTime(), frameAt = benchAt;
     int frame = 0;
     float t = 0;
     while (!WindowShouldClose()) {
-        const float dt = test ? 1.0f / 60.0f : GetFrameTime();
+        const float dt = args.bench ? std::min(GetFrameTime(), 0.05f) : test ? 1.0f / 60.0f : GetFrameTime();
+        frameAt = GetTime();
         if (!args.touch.empty()) ui->setFake(fingers(args.touch, t));
+        if (args.prof) gfx::prof::frame();
         ui->beginFrame();
         if (state == IN_DRIVE) {
             if (!args.headless) BeginDrawing();
@@ -261,11 +294,25 @@ int main(int argc, char** argv) {
             if (!args.headless) EndDrawing();
             break;
         }
+        benchCpu += GetTime() - frameAt;
         if (!(args.headless && state == IN_DRIVE)) EndDrawing();
+        if (args.bench) {  // every 5 s: the mean and the slow frames, the processor's share, and where on the lap
+            benchMs.push_back((float)(1000 * (GetTime() - frameAt)));
+            if (GetTime() - benchAt >= 5) {
+                std::sort(benchMs.begin(), benchMs.end());
+                float sum = 0;
+                for (float ms : benchMs) sum += ms;
+                const float n = (float)benchMs.size();
+                TraceLog(LOG_INFO, "RRGO bench: s %.0f, %.1f fps, mean %.2f ms, p95 %.2f, worst %.1f, cpu %.2f ms, picture %.0f%%", drive->sOnTrack(), 1000 * n / sum, sum / n,
+                         benchMs[(size_t)(0.95f * (n - 1))], benchMs.back(), 1000 * benchCpu / n, 100 * view->scale());
+                benchMs.clear(), benchCpu = 0, benchAt = GetTime();
+            }
+        }
     }
     if (args.autopilot || args.trace)
         std::printf("sim %.1f s, laps %d, best %.3f, off %.1f s, wall hits %d, resets %d, %.0f km/h, s %.0f, lat %.1f\n", t, drive->laps(), drive->bestLap(),
                     drive->offTrackTime(), drive->wallHits(), drive->resets(), drive->speedKmh(), drive->sOnTrack(), drive->lateral());
+    if (args.prof) gfx::prof::report();
     view->shutdown();
     ui->shutdown();
     CloseWindow();

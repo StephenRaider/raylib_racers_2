@@ -24,3 +24,8 @@ it. Locally: `gradle -p mobile/android assembleRelease` with the Android SDK, ND
 - `src/assist.cpp` driver aids; `src/menu.cpp` the menus; `src/ui.cpp` drawing helpers; `src/settings.cpp` saved settings
 - `docs/GRID_MOBILE_UI_REFERENCE.md` what was seen of GRID Autosport mobile in public videos, used as the layout reference
 - `RR_ES3` in the shared renderer marks what differs on phones; the desktop game does not define it.
+
+## Measuring on a phone
+With a phone on USB, `adb shell setprop debug.rrgo "--bench --drive --autopilot --quality 1 --set msaa=1"` and a fresh start of the game drive laps
+without the 60 FPS cap and write `RRGO bench:` lines to the log every 5 s. `--set` changes one value of the graphics level: scale, msaa, detail,
+near, blur, ao, haze, reach, far. `adb shell setprop debug.rrgo ""` goes back to normal.

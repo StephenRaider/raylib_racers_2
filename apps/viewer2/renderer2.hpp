@@ -64,6 +64,7 @@ public:
     // For phones (mobile/): what the picture may cost. init() reads msaa, detail and the shadow maps, the rest can change
     // at any time. As it stands, this is the desktop's.
     struct Budget {
+        float nearReach = 1, farReach = 1;  // how far the full trees and fine ground reach, and the far trees
         float scale = 1;                                  // the 3D picture's size, a fraction of the screen's
         int msaa = 4, detail = 2;                         // detail: see gfx::Renderer::setBudget
         int nearMap = 4096, farMap = 2048, carMap = 2048;

@@ -47,3 +47,5 @@ private:
     float slow_ = 0, good_ = 0, avg_ = 1 / 60.0f;
     int step_ = 0, floorStep_ = 0;
 };
+// For the benchmark: changes one value of a quality level before the view is made ("scale", "msaa", "reach" ...).
+void tuneTier(int quality, const std::string& what, float v);

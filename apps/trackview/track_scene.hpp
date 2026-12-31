@@ -14,6 +14,7 @@ class TrackScene {
 public:
     // placed: called when the ground and occluders() are final, before the meshes have gone to the graphics card.
     bool build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err, const std::function<void()>& placed = {});
+    void setReach(float near, float far) { nearReach_ = near, farReach_ = far; }
     void unload();
 
     // slice of slices: the far cascade is drawn a part at a time (gfx::Renderer::beginFarShadows)
@@ -56,6 +57,8 @@ private:
     const rr::Track* tr_ = nullptr;
     Occluders occluders_;
     void findOccluders();
+    // For weaker graphics chips: how far the full trees and the fine ground reach, and the far trees (1: as built).
+    float nearReach_ = 1, farReach_ = 1;
     struct Part {
         std::vector<Mesh> meshes;        // as built; finishPart() moves them into geo (except the cutouts')
         std::vector<BoundingBox> boxes;  // one per mesh, for culling

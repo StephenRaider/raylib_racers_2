@@ -1763,7 +1763,7 @@ void TrackScene::gather(const Part& p, float maxDist, Vector3 cam, bool coarse, 
     for (size_t g = 0; g < p.boxes.size(); ++g) {
         const float d = boxDistance(p.boxes[g], cam);
         if (maxDist > 0 && d >= maxDist) continue;
-        const bool low = !p.geoLod.groups.empty() && (coarse || d > p.lodDist);
+        const bool low = !p.geoLod.groups.empty() && (coarse || d > p.lodDist * nearReach_);
         const gfx::StaticMesh& m = low ? p.geoLod : p.geo;
         const auto& grp = m.groups[g];
         if (!in(grp.c, grp.h)) continue;
@@ -1816,14 +1816,14 @@ void TrackScene::draw(gfx::Renderer& r) const {
             r.draw(p.geo, ranges_[0], p.mat);
             r.draw(p.geoLod, ranges_[1], p.mat);
         }
-        if (!late) drawTrees(r, 0);
+        if (!late) gfx::prof::mark("trees"), drawTrees(r, 0), gfx::prof::mark("scene");
     }
 }
 
 // pass 0: the camera's view; 1: the near shadow cascade; 2: the far one.
 void TrackScene::drawTrees(gfx::Renderer& r, int pass, int slice, int slices) const {
     const Vector3 cam = r.cameraPosition();
-    const float kFull = 105.0f, kFar = 3200.0f, kBush = pass ? 160.0f : 500.0f;
+    const float kFull = 105.0f * nearReach_, kFar = 3200.0f * farReach_, kBush = (pass ? 160.0f : 500.0f) * std::sqrt(nearReach_);
     // the tiles that matter
     seen_.clear();
     for (size_t i = 0; i < treeTiles_.size(); ++i) {
