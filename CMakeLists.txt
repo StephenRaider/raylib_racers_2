@@ -29,6 +29,7 @@ endif()
 add_library(rr_core STATIC
   src/core/track.cpp
   src/core/car.cpp
+  src/core/weather.cpp
   src/core/race.cpp
   src/core/neutral.cpp
   src/core/robot_loader.cpp
@@ -186,6 +187,10 @@ add_executable(test_rubber tests/rubber/main.cpp)
 target_link_libraries(test_rubber PRIVATE rr_core)
 target_compile_options(test_rubber PRIVATE ${RR_WARNINGS})
 add_test(NAME rubber COMMAND test_rubber WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+add_executable(test_weather tests/weather/main.cpp)
+target_link_libraries(test_weather PRIVATE rr_core)
+target_compile_options(test_weather PRIVATE ${RR_WARNINGS})
+add_test(NAME weather COMMAND test_weather WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 add_executable(test_tyres tests/tyres/main.cpp)
 target_link_libraries(test_tyres PRIVATE rr_core)
 target_compile_options(test_tyres PRIVATE ${RR_WARNINGS})
@@ -308,6 +313,17 @@ if(RR_BUILD_BOTS)
            --car $<TARGET_FILE:ersdrs> --spec f1_2013 --params wet=1)
   set_tests_properties(ers_drs_practice ers_drs_race ers_drs_wet PROPERTIES
                        PASS_REGULAR_EXPRESSION "ERSDRS OK" FAIL_REGULAR_EXPRESSION "ERSDRS FAIL")
+  # Rain: a wet start is made on wet weather tyres; when rain comes the racingline robots stop for them, when the road
+  # dries they go back to slicks, and everybody finishes. A dry race never mentions the weather.
+  add_test(NAME rain_later COMMAND rr_race --track zandvoort --laps 6 --quiet --weather rain_later --seed 2
+           --car racingline --car spongebob --json ${CMAKE_BINARY_DIR}/ctest_rain.json)
+  set_tests_properties(rain_later PROPERTIES PASS_REGULAR_EXPRESSION "Dry, then rain.*[1-9] \\(L[0-9]" FAIL_REGULAR_EXPRESSION "DNF")
+  add_test(NAME rain_drying COMMAND rr_race --track zandvoort --laps 8 --quiet --weather drying --car racingline --car dave)
+  set_tests_properties(rain_drying PROPERTIES PASS_REGULAR_EXPRESSION "Wet, then dry.*[1-9] \\(L[0-9]" FAIL_REGULAR_EXPRESSION "DNF")
+  add_test(NAME rain_storm COMMAND rr_race --track zandvoort --laps 2 --quiet --weather storm --sandbox --car racingline --car simple)
+  set_tests_properties(rain_storm PROPERTIES PASS_REGULAR_EXPRESSION "Heavy rain" FAIL_REGULAR_EXPRESSION "DNF")
+  add_test(NAME rain_none COMMAND rr_race --track oval --laps 1 --quiet --weather dry --car racingline)
+  set_tests_properties(rain_none PROPERTIES FAIL_REGULAR_EXPRESSION "Weather:")
   # The sandbox: a robot can't write files, and one that crashes, hangs or hogs
   # the CPU only loses its own car.
   rr_add_robot(evil tests/evil/evil.c)

@@ -1,5 +1,7 @@
 #include "menu.hpp"
 
+#include "weather.hpp"
+
 #include <cstdlib>
 #include <sstream>
 
@@ -51,9 +53,9 @@ std::vector<MenuState::Row> MenuState::allRows() const {
         return r;
     }
     if (weekend())
-        return {Row::Session, Row::Track, Row::Laps, Row::TyreLife, Row::TyreRule, Row::Practice, Row::Teams, Row::Drivers,
+        return {Row::Session, Row::Track, Row::Laps, Row::Weather, Row::TyreLife, Row::TyreRule, Row::Practice, Row::Teams, Row::Drivers,
                 Row::Grid, Row::Stats, Row::SaveLineup, Row::LoadLineup, Row::Start};
-    return {Row::Session, Row::Track, Row::Laps, Row::TyreLife, Row::TyreRule, Row::Teams, Row::Drivers, Row::Grid,
+    return {Row::Session, Row::Track, Row::Laps, Row::Weather, Row::TyreLife, Row::TyreRule, Row::Teams, Row::Drivers, Row::Grid,
             Row::Stats, Row::SaveLineup, Row::LoadLineup, Row::Start};
 }
 
@@ -100,7 +102,7 @@ std::vector<std::string> MenuState::popupOptions() const {
         const int col = (popup - 100) % kGridCols;
         if (col == 0) liveries();
         else if (col == 1) for (const Algorithm& a : algos) o.push_back(a.label);
-        else o = {"Auto (the algorithm picks)", "Soft", "Medium", "Hard"};
+        else o = {"Auto (the algorithm picks)", "Soft", "Medium", "Hard", "Intermediate", "Wet"};
         return o;
     }
     const std::vector<Row> rs = rows();
@@ -240,7 +242,7 @@ void changeGrid(MenuState& m, int car, int col, int dir) {
         m.carAlgo[car] = ((m.carAlgo[car] + dir) % n + n) % n;
         m.algoChanged(car);
     } else if (car < (int)m.carTires.size()) {
-        m.carTires[car] = ((m.carTires[car] + dir) % 4 + 4) % 4;  // auto, soft, medium, hard
+        m.carTires[car] = ((m.carTires[car] + dir) % RR_NUM_TIRES + RR_NUM_TIRES) % RR_NUM_TIRES;  // auto, soft, medium, hard, intermediate, wet
     }
 }
 
@@ -440,6 +442,11 @@ void change(MenuState& m, MenuState::Row row, int dir, bool big, MenuAction& act
         case Row::ChampWear: m.champWear = std::clamp(m.champWear + dir, 0, MenuState::kNumWears - 1); break;
         case Row::ChampQuali: m.champQuali = !m.champQuali; break;
         case Row::Practice: m.practice = std::clamp(m.practice + dir, 0, MenuState::kNumPractice - 1); break;
+        case Row::Weather: {
+            const int n = (int)rr::weatherList().size();
+            m.weather = (m.weather + dir + n) % n;
+            break;
+        }
         case Row::TyreRule: m.tyreRule = (m.tyreRule + dir + 3) % 3; break;
         case Row::Grid: m.gridPage = true; break;
         case Row::TestCar: {
@@ -511,7 +518,7 @@ void MenuState::choose(int target, int option) {
         else if (col == 1 && option < (int)algos.size()) {
             carAlgo[car] = option;
             algoChanged(car);
-        } else if (col == 2 && car < (int)carTires.size()) carTires[car] = option & 3;
+        } else if (col == 2 && car < (int)carTires.size()) carTires[car] = std::clamp(option, 0, RR_NUM_TIRES - 1);
         return;
     }
     const std::vector<Row> rs = rows();

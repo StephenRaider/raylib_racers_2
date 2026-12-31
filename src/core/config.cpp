@@ -1,4 +1,6 @@
 #include "config.hpp"
+
+#include "weather.hpp"
 #include "rr/robot_api.h"
 
 #include <algorithm>
@@ -26,7 +28,7 @@ std::string usage(const char* prog, bool viewer) {
         "  --name STR             display name for the last --car\n"
         "  --spec NAME|FILE       car spec for the last --car (specs/*.json; default: the built-in F1 car)\n"
         "  --dev STR              team stats (0-10, 40 points) for the last --car, e.g. \"top_speed=8,handling=2\"\n"
-        "  --tires soft|medium|hard  starting tyres for the last --car (default: the robot decides)\n"
+        "  --tires soft|medium|hard|inter|wet  starting tyres for the last --car (default: the robot decides)\n"
         "  --fuel LITRES          starting fuel for the last --car (default: the robot decides)\n"
         "  --dev-rules NAME|FILE  team stat rules (default specs/development.json)\n"
         "  --seed N               random seed (sensor noise)\n"
@@ -41,7 +43,9 @@ std::string usage(const char* prog, bool viewer) {
         "  --no-pits              pit requests are ignored (robots are told, ABI 6)\n"
         "  --vsc off|auto         incident holds, yellow flags and the virtual safety car in races (default auto)\n"
         "  --rubber on|off        tyres lay rubber on the track: the racing line gains up to 3% grip (default on)\n"
-        "  --wet                  a wet track: no DRS (there is no rain model yet)\n"
+        "  --weather NAME         rain on the race: dry (default), damp, wet, storm, rain_later, drying, changeable.\n"
+        "                         Water takes grip away, wet weather tyres give it back; the seed sets when it rains\n"
+        "  --wet                  the same as --weather wet\n"
         "Competition\n"
         "  --sandbox              run each robot in its own locked-down process (rr_bothost): no file\n"
         "                         access, and a robot that crashes or hangs only loses its car\n"
@@ -81,8 +85,8 @@ std::string usage(const char* prog, bool viewer) {
              "  --quality N           graphics 0 low, 1 medium, 2 high (default)\n"
              "  --look N              lighting: 0 partly cloudy, 1 mud road, 2 overcast, 3 sunny haze, 4 broadcast, the default (RR2 viewer; K cycles)\n"
              "  --preset NAME         weather and time of day: clear, partly_cloudy, overcast, damp, rain, heavy_rain, dusk, night\n"
-             "                        (RR2 viewer; K cycles these after the looks). PICTURE ONLY: the simulation has no weather,\n"
-             "                        so grip, tyres and lap times are the same in all of them\n"
+             "                        (RR2 viewer; K cycles these after the looks). PICTURE ONLY: grip and lap times\n"
+             "                        are the same in all of them. With --weather the picture follows the race's own rain\n"
              "  --sun-turn DEG        turn the sky and its sun about the vertical (RR2 viewer; ; and ' turn it live)\n"
              "  --stock N             the followed car (--focus) drives stock car N, 1..11 (2 is the Mercedes in its own livery), the others a mix of the rest\n"
              "  --labels              position, name and speed over every car in the picture (V toggles them)\n"
@@ -123,8 +127,8 @@ bool parseArgs(int argc, char** argv, RaceConfig& cfg, bool viewer, bool& wantHe
                 std::string v = need(i, a);
                 if (cfg.entries.empty()) throw std::runtime_error(a + " must follow a --car");
                 int t = v == "soft" || v == "1" ? RR_TIRE_SOFT : v == "medium" || v == "2" ? RR_TIRE_MEDIUM
-                        : v == "hard" || v == "3" ? RR_TIRE_HARD : 0;
-                if (!t) throw std::runtime_error("--tires takes soft, medium or hard");
+                        : v == "hard" || v == "3" ? RR_TIRE_HARD : v == "inter" || v == "4" ? RR_TIRE_INTER : v == "wet" || v == "5" ? RR_TIRE_WET : 0;
+                if (!t) throw std::runtime_error("--tires takes soft, medium, hard, inter or wet");
                 cfg.entries.back().tires = t;
             }
             else if (a == "--fuel") {
@@ -134,7 +138,15 @@ bool parseArgs(int argc, char** argv, RaceConfig& cfg, bool viewer, bool& wantHe
                 cfg.entries.back().fuel = v;
             }
             else if (a == "--no-pits") cfg.pitsClosed = true;
-            else if (a == "--wet") cfg.wet = true;
+            else if (a == "--wet") cfg.weather = "wet";
+            else if (a == "--weather") {
+                cfg.weather = need(i, a);
+                if (weatherIndex(cfg.weather) < 0) {
+                    std::string all;
+                    for (const WeatherInfo& w : weatherList()) all += std::string(" ") + w.name;
+                    throw std::runtime_error("--weather takes one of:" + all);
+                }
+            }
             else if (a == "--rubber") {
                 const std::string v = need(i, a);
                 if (v == "off") cfg.rubber = false;

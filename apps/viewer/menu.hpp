@@ -97,6 +97,7 @@ struct MenuState {
     bool weekend() const { return session == 1; }
     bool testing() const { return session == 2; }
     bool champ() const { return session == 3; }
+    int weather = 0;       // index in rr::weatherList(), 0 dry
     int tyreRule = 0;      // two-compound rule: 0 automatic (races over 20 laps), 1 on, 2 off
     // Practice before qualifying (weekends and championship rounds): laps per car, alone.
     static constexpr int kPractice[] = {0, 3, 5, 10, 15, 20, 30};
@@ -108,7 +109,7 @@ struct MenuState {
     enum class Row { Track, Laps, TyreLife, Teams, Drivers, Session, TyreRule, Grid, Stats, Start,
                      TestCar, TestLivery, TestTyres, TestFuel, TestStats, TestRuns,
                      SaveLineup, LoadLineup,
-                     ChampName, Round, AddRound, ChampDistance, ChampWear, ChampQuali, Season, Practice };
+                     ChampName, Round, AddRound, ChampDistance, ChampWear, ChampQuali, Season, Practice, Weather };
     std::vector<Row> rows() const;     // the rows shown (RR2 leaves out what it does not support yet)
     std::vector<Row> allRows() const;
     // Raylib Racers 2: one car model and stock 2013 cars, so no liveries or stats to pick, tyres

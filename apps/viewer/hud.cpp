@@ -145,12 +145,14 @@ void Hud::draw(const rr::Race& race, const HudState& st) {
 
 Color compoundColor(int compound) {
     return compound == RR_TIRE_SOFT ? Color{230, 50, 50, 255}
+         : compound == RR_TIRE_INTER ? Color{60, 180, 75, 255}
+         : compound == RR_TIRE_WET ? Color{50, 120, 230, 255}
          : compound == RR_TIRE_HARD ? Color{235, 235, 240, 255}
                                     : Color{245, 200, 30, 255};
 }
 
 const char* compoundName(int compound) {
-    return compound == RR_TIRE_SOFT ? "soft" : compound == RR_TIRE_HARD ? "hard" : "medium";
+    return rr::compoundName(compound);
 }
 
 // Timing tower layout, shared by drawing and clicking: a header, then one row per position.

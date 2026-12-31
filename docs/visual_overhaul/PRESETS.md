@@ -1,7 +1,7 @@
 # Weather and time-of-day presets
 
 `rr_viewer2 --preset NAME`, or K in the viewer: it goes through the five looks (0 to 4), then the presets.
-**Picture only.** The simulation has no weather: grip, tyres, lap times and what robots sense are the same in every preset.
+**Picture only.** A race with weather of its own (`--weather`) drives the picture itself, from the overcast preset through rain to heavy rain (at dusk and at night only the road, rain and spray change). Otherwise a preset changes nothing but the look: grip, tyres, lap times and what robots sense are the same in every preset.
 The looks (`--look 0..4`) use the same shader programs as before and give the same picture (but for the fence order below, and the rectangular tarmac repairs, which are gone:
 under a car one read as a broken shadow).
 

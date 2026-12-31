@@ -47,7 +47,9 @@ std::string nowString() {
 }
 
 int compoundFromKey(const std::string& k) {
-    return k == "soft" ? RR_TIRE_SOFT : k == "hard" ? RR_TIRE_HARD : k == "medium" ? RR_TIRE_MEDIUM : 0;
+    for (int c = 1; c < RR_NUM_TIRES; ++c)
+        if (k == compoundName(c)) return c;
+    return 0;
 }
 
 const char* kCsvHeader =
@@ -98,7 +100,7 @@ Telemetry columns:
 | fuel | litres left |
 | wear_f, wear_r | tyre wear 0 new .. 1; grip falls off a cliff past 0.7 |
 | temp_f, temp_r | tyre temperature, C |
-| compound | 1 soft, 2 medium, 3 hard |
+| compound | 1 soft, 2 medium, 3 hard, 4 intermediate, 5 wet |
 | lateral | metres from the centreline, + = left |
 | angle | heading minus track direction, rad |
 | on_track | 1 on the tarmac |
@@ -115,7 +117,7 @@ same stretch up in `telemetry.csv` (filter on `lap` and `lap_dist`).
 }  // namespace
 
 const char* compoundKey(int compound) {
-    return compound == RR_TIRE_SOFT ? "soft" : compound == RR_TIRE_HARD ? "hard" : "medium";
+    return compoundName(compound);
 }
 
 // ---------------------------------------------------------------- recorder

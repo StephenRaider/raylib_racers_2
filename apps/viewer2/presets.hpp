@@ -1,6 +1,7 @@
 #pragma once
 // Weather and time-of-day presets for the picture (assets/presets/*.json, docs/visual_overhaul/PRESETS.md).
-// They change how a race looks and nothing else: the simulation has no weather.
+// They change how a race looks and nothing else. A race with weather of its own (--weather) drives the picture itself:
+// see Renderer::Impl::followWeather.
 #include <string>
 #include <vector>
 

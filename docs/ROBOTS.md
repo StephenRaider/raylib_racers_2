@@ -47,7 +47,7 @@ re-scans `bots/` by itself).
 
 | Call | When | Notes |
 |---|---|---|
-| `rr_robot_entry()` | library load | return a static `RRRobotApi`; set `abi_version` to `RR_ABI_VERSION` (ABI 14; the host also loads robots built for ABI 2 and later) |
+| `rr_robot_entry()` | library load | return a static `RRRobotApi`; set `abi_version` to `RR_ABI_VERSION` (ABI 15; the host also loads robots built for ABI 2 and later) |
 | `create(track, car, index, params, config)` | once per car | return your state, or `NULL` to refuse. Plan here: you get the full track geometry and car spec. |
 | `drive(self, sensors, control)` | every 1/robot-hz s | `control` arrives zeroed except `gear`. Fill it in. |
 | `destroy(self)` | end of race | free your state |
@@ -145,7 +145,7 @@ Consumables and pit:
 | `fuel` | litres left. Fuel weighs `fuel_density` kg/l; at 0 the engine stops (5 s stopped with an empty tank is a DNF) |
 | `tire_wear[2]` | front, rear: 0 new .. 1 worn out |
 | `tire_grip` | grip multiplier from compound and wear (both axles averaged), 1 = new medium. Leaves out temperature: see `axle_grip` |
-| `tire_compound`, `laps_on_tires` | `RR_TIRE_SOFT` / `MEDIUM` / `HARD`, laps since they were fitted |
+| `tire_compound`, `laps_on_tires` | `RR_TIRE_SOFT` / `MEDIUM` / `HARD`, or `INTER` / `WET` (ABI 15), laps since they were fitted |
 | `pit_state` | `RR_PIT_NONE`, `RR_PIT_LANE` (speed limited), `RR_PIT_SERVICE` (in the box, controls ignored), `RR_PIT_DONE` (serviced, still in the lane) |
 | `pit_stops`, `pit_box_s`, `service_time_left` | completed stops, where this car's box is (track `s`), time left while serviced |
 
@@ -178,6 +178,33 @@ airflow takes it away, more at speed. Driving harder or following closely
 (dirty air makes the front slide) heats the tyres; lifting or a cleaner line
 cools them.
 
+Rain (ABI 15). The whole track has one water level that rises with the rain and dries after it:
+
+| Field | Meaning |
+|---|---|
+| `rain` | falling now: 0 none .. 1 heavy |
+| `track_water` | mm of water on the road, the same all round the track: about 0.25 damp, 1 wet, 3 the heaviest rain |
+| `track_grip` | grip multiplier of that water for the tyres you are on, 1 = dry. `tire_grip` and `axle_grip` leave it out: multiply |
+| `compound_grip[RR_NUM_TIRES]` | by `RR_TIRE_*`: the grip of a new, warm set of each compound on the road as it is now |
+| `wet_race` | 1 once the race has been wet: the two-compound rule is off |
+
+`RRRobotConfig.track_water` and `.rain` give the conditions at the start, for the choice of tyres. New-tyre grip
+(`RR_WATER_GRIP`, straight lines between the columns):
+
+| Tyre | Dry | 0.25 mm | 1 mm | 3 mm |
+|---|---|---|---|---|
+| Soft | 1.05 | 0.75 | 0.45 | 0.25 |
+| Medium | 1.00 | 0.72 | 0.42 | 0.22 |
+| Hard | 0.965 | 0.70 | 0.40 | 0.20 |
+| `RR_TIRE_INTER` (window 60-90 C) | 0.92 | 0.95 | 0.85 | 0.55 |
+| `RR_TIRE_WET` (window 45-75 C) | 0.85 | 0.90 | 0.95 | 0.80 |
+
+Water also cools the tyres, so slicks fall below their window, while wet weather tyres overheat and wear out on a dry
+road. Nobody tells you what the sky does next. `bots/common/rr_weather.h` has helpers: the grip of any tyre in any
+water, and the water some seconds ahead if the rain stays as it is. A robot built for ABI 14 or older knows nothing of
+this: if the track is wet when it starts or stops for tyres its crew fits wet weather tyres, but it does not slow down
+or stop by itself when rain catches it on slicks, and will most likely crash.
+
 KERS and DRS (ABI 10), on the 2013 car only (`specs/f1_2013.json`; all zero or
 `RR_DRS_NONE` on cars without them). Both are off until you ask: set
 `RRControl.kers` and `RRControl.drs`.
@@ -207,8 +234,8 @@ more (at most three) get one, starting 40 m after the corner and ending 130 m be
 - **DRS** opens the rear-wing flap: drag x0.78 and downforce x0.90 (all lost at the rear axle,
   so the balance moves forward), over about 0.25 s (closing takes 0.15 s). In a race, a car
   earns it for a zone when it is within `RR_DRS_GAP` (1 s) of the car ahead when it crosses
-  the zone's detection point, and only from lap `RR_DRS_FIRST_LAP` (3); `--wet` switches it
-  off. In practice, qualifying and testing it is free in every zone. Once `drs_state` is
+  the zone's detection point, and only from lap `RR_DRS_FIRST_LAP` (3); a wet track (0.1 mm of water)
+  switches it off. In practice, qualifying and testing it is free in every zone. Once `drs_state` is
   `RR_DRS_AVAILABLE`, hold `RRControl.drs` = 1: the flap stays open until you let go, touch
   the brake (`brake` >= 0.02), leave the zone or enter the pit lane. It must be requested
   again for the next zone.

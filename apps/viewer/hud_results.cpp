@@ -64,7 +64,10 @@ std::vector<Stint> stintsOf(const rr::Car& c, int laps) {
     return out;
 }
 
-const char* letter(int compound) { return compound == RR_TIRE_SOFT ? "S" : compound == RR_TIRE_HARD ? "H" : "M"; }
+const char* letter(int compound) {
+    static const char* const l[RR_NUM_TIRES] = {"M", "S", "M", "H", "I", "W"};
+    return l[compound > 0 && compound < RR_NUM_TIRES ? compound : 0];
+}
 
 }  // namespace
 

@@ -178,7 +178,7 @@ static inline void rr_grip_guard(const RRSensors* in, RRControl* out, float* tc,
  * cold discs bite less and overheated ones fade (brake_temp, ABI 7), and
  * tyres out of their window or cooking grip less (axle_grip against
  * tire_grip), and the grade underfoot (ABI 9). Multiply a planned deceleration
- * by it. 1 on older hosts. */
+ * by it. Water on the road (ABI 15) counts in full. 1 on older hosts. */
 static inline float rr_stopping_factor(const RRSensors* in) {
     float f = 1.0f;
     if (in->brake_temp_window[1] > 0) {
@@ -211,6 +211,7 @@ static inline float rr_stopping_factor(const RRSensors* in) {
         float h = 1.0f + 9.81f * in->grade / 8.0f;
         f *= h < 0.6f ? 0.6f : h > 1.3f ? 1.3f : h;
     }
+    if (in->track_grip > 0.0f) f *= in->track_grip;
     return f;
 }
 
