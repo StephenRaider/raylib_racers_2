@@ -113,14 +113,21 @@ struct Planes {
 // Scenery that never moves, of one material: any number of meshes in one set of buffers, cut into clusters of a few
 // hundred triangles that lie close together. A frame draws the clusters that matter with a single multi-draw call.
 struct StaticMesh {
-    struct Cluster { Vector3 c, h; int first, count, base; };                  // indices from `first`; base: vertex offset
+    // Phones: the same surface with everything smaller than kCell[k] metres gone, for clusters further off than kFrom[k].
+    static constexpr int kCoarser = 3;
+    static constexpr float kCell[kCoarser] = {0.2f, 0.6f, 1.5f}, kFrom[kCoarser] = {150, 420, 1000};
+    struct Cluster {
+        Vector3 c, h;
+        int first, count, base;  // indices from `first`; base: vertex offset
+        int first2[kCoarser] = {}, count2[kCoarser] = {-1, -1, -1};  // (-1: there is none)
+    };
     struct Group { Vector3 c, h; int first, count; };                          // one of the meshes it was made of: its clusters
     std::vector<Cluster> clusters;
     std::vector<Group> groups;
     unsigned vao = 0, vbo[2] = {0, 0}, ebo = 0;
     // Takes the meshes (with their CPU copies) over and unloads them, leaving empty ones in the list. keepOrder: the triangles stay in the order they
     // were built in (blended materials, which overlap). few: triangles a cluster may have whatever its size.
-    void build(std::vector<Mesh>& meshes, bool keepOrder, int few = 96);
+    void build(std::vector<Mesh>& meshes, bool keepOrder, int few = 96, bool coarser = false);
     void unload();
 };
 struct Ranges {  // what to draw of a StaticMesh; neighbours merge
@@ -135,6 +142,13 @@ struct Ranges {  // what to draw of a StaticMesh; neighbours merge
         else count.push_back(c.count), base.push_back(c.base), offset.push_back((const void*)((size_t)c.first * 2));
         end = c.first + c.count;
         indices += c.count;
+    }
+    void addCoarser(const StaticMesh::Cluster& c, int k) {  // k: 0.. of kCoarser
+        if (c.count2[k] < 0) { add(c); return; }
+        if (!c.count2[k]) return;  // (too small to see)
+        StaticMesh::Cluster d = c;
+        d.first = c.first2[k], d.count = c.count2[k];
+        add(d);
     }
     void append(const Ranges& o) {
         count.insert(count.end(), o.count.begin(), o.count.end());

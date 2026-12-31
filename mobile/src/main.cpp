@@ -254,6 +254,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (args.prof) gfx::prof::enable();
+    double profAt = GetTime();
     std::vector<float> benchMs;
     double benchCpu = 0, benchAt = GetTime(), frameAt = benchAt;
     int frame = 0;
@@ -325,6 +326,11 @@ int main(int argc, char** argv) {
         }
         benchCpu += GetTime() - frameAt;
         if (!(args.headless && state == IN_DRIVE)) EndDrawing();
+        if (args.prof && GetTime() - profAt >= 8) {
+            profAt = GetTime();
+            gfx::prof::report();
+            gfx::prof::reset();
+        }
         if (args.bench) {  // every 5 s: the mean and the slow frames, the processor's share, and where on the lap
             benchMs.push_back((float)(1000 * (GetTime() - frameAt)));
             if (GetTime() - benchAt >= 5) {

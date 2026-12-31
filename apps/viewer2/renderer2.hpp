@@ -70,6 +70,7 @@ public:
         int nearMap = 4096, farMap = 2048, carMap = 2048;
         bool ao = true, motionBlur = true, hazeBlur = true;
         float upscale = 0;                                // see gfx::PostParams
+        unsigned leaveOut = 0;                            // to find out what costs what: 1 trees, 2 scenery, 4 cars, 8 shadows, 16 sky and fences
         bool compact = false;                             // see gfx::Renderer::setTargets
         int lights = 24;                                  // floodlights and rear lights that shine in wet or worn road (24 at most)
         int keepCars = 0;                                 // with one car: how many earlier ones stay loaded

@@ -35,4 +35,5 @@ rate, battery temperature and Android's thermal status (also in the log as `RRGO
 
 `--compare 3` is the fair way to find what a setting costs: one start, the same piece of road again and again, and every three
 seconds another setting (list in `benchmark.cpp`), four rounds, so that heat weighs on all alike. The log then has one
-`RRGO compare:` line for each, in ms a frame. Use it rather than one start for each setting.
+`RRGO compare:` line for each, in ms a frame. With `--prof` the log also gets, every 8 s, the processor time, draws and
+triangles of each part of a frame. Use it rather than one start for each setting.

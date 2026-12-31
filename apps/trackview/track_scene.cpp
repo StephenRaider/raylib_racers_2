@@ -346,7 +346,7 @@ void TrackScene::finishPart(Part& p) {
     if (!p.cutout) {
         const bool blended = p.mat.decal || p.late || p.mat.alphaCut > 0;  // (cut-outs blend at their edges)
         const int few = p.mat.ground == 1 ? 600 : 96;  // (the land is an even grid)
-        p.geo.build(p.meshes, blended, few);
+        p.geo.build(p.meshes, blended, few, !p.mat.ground && !p.mat.decal && !p.late && p.mat.depthBias == 0);  // (what lies on the road keeps to it)
         if (!p.lod.empty()) p.geoLod.build(p.lod, blended, few);
         return;
     }
@@ -1163,7 +1163,12 @@ void TrackScene::buildTerrain(unsigned seed) {
     auto slopeOff = [](const std::vector<Vector2>& n, int k, int a, int b) {
         return std::hypot(n[k].x - 0.5f * (n[a].x + n[b].x), n[k].y - 0.5f * (n[a].y + n[b].y));
     };
-    std::vector<float> nearErr, farErr;
+    std::vector<float> nearErr, farErr, lowErr;  // lowErr: for the coarse copy, seen from kLowLand on
+#if defined(RR_ES3)
+    const float kLowLand = 200.0f, kFarLand = 2.5f;
+#else
+    const float kFarLand = 1.0f;
+#endif
     std::vector<char> farUnder(F.h.size());
     // (near the track the land keeps every vertex: its borders and wear are in them)
     std::vector<char> nearWhole((size_t)(G.nx / kBlock + 1) * (G.nz / kBlock + 1), 0);
@@ -1172,17 +1177,21 @@ void TrackScene::buildTerrain(unsigned seed) {
             if (where[(size_t)iz * G.nx + ix].y < 20.0f) nearWhole[(size_t)(iz / kBlock) * (G.nx / kBlock + 1) + ix / kBlock] = 1;
     {
         const std::vector<Vector2> nn = normals(G);
-        nearErr = errorsOf(G, 128, &nearWhole, [&](int k, int a, int b) {
+        auto off = [&](float least, int k, int a, int b) {
             const auto mid = [&](const std::vector<unsigned char>& w) { return std::fabs(w[k] - 0.5f * (w[a] + w[b])); };
             const Vector2 w = where[k];
-            const float away = std::max(std::min({w.y, where[a].y, where[b].y}), 0.0f);  // m from anywhere a camera stands or a car runs
+            const float away = std::max(std::min({w.y, where[a].y, where[b].y}), least);  // m from anywhere a camera stands or a car runs
             float e = std::max(std::fabs(G.h[k] - 0.5f * (G.h[a] + G.h[b])) / (0.015f + 2.5e-4f * away), slopeOff(nn, k, a, b) / (0.02f + 3e-4f * away));
             e = std::max({e, mid(wDirt) / (8.0f + 0.1f * away), mid(aoNear) / (6.0f + 0.05f * away), mid(wWide) / 6.0f, mid(wGravel) / 3.0f});
             // (the mown bands and the wear are drawn by these; far from the track they only say "far")
             if (std::min({w.x, where[a].x, where[b].x}) < 40.0f) e = std::max(e, std::fabs(w.x - 0.5f * (where[a].x + where[b].x)) / 0.12f);
             if (away < 90.0f) e = std::max(e, std::fabs(w.y - 0.5f * (where[a].y + where[b].y)) / (0.12f + 0.02f * away));
             return e;
-        });
+        };
+        nearErr = errorsOf(G, 128, &nearWhole, [&](int k, int a, int b) { return off(0.0f, k, a, b); });
+#if defined(RR_ES3)
+        lowErr = errorsOf(G, 0, nullptr, [&](int k, int a, int b) { return 0.1f * off(kLowLand, k, a, b); });
+#endif
         // the far land: looser with the distance from the near grid, where the cameras are, and with the haze over it
         const std::vector<Vector2> fn = normals(F);
         const float x1 = G.x0 + (G.nx - 1) * G.step, z1 = G.z0 + (G.nz - 1) * G.step;
@@ -1192,7 +1201,7 @@ void TrackScene::buildTerrain(unsigned seed) {
                 const float x = F.x0 + ix * F.step, z = F.z0 + iz * F.step;
                 const float d = std::hypot(std::max({G.x0 - x, 0.0f, x - x1}), std::max({G.z0 - z, 0.0f, z - z1}));
                 const size_t k = (size_t)iz * F.nx + ix;
-                tol[k] = {std::max(0.05f, 5e-4f * d), 0.08f * std::exp(3e-4f * d)};
+                tol[k] = {kFarLand * std::max(0.05f, 5e-4f * d), kFarLand * 0.08f * std::exp(3e-4f * d)};
                 farUnder[k] = x >= G.x0 + F.step && z >= G.z0 + F.step && x <= x1 - F.step && z <= z1 - F.step;  // (lowered, see above)
             }
         farErr = errorsOf(F, 0, nullptr, [&](int k, int a, int b) {
@@ -1262,8 +1271,13 @@ void TrackScene::buildTerrain(unsigned seed) {
     }
     Part nearP;
     nearP.meshes = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, 1, true, &nearErr, &nearWhole);
+#if defined(RR_ES3)
+    nearP.lod = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, 4, true, &lowErr);
+    nearP.lodDist = 1.2f * kLowLand;
+#else
     nearP.lod = emitGrid(G, 128, &wDirt, &wGravel, &aoNear, 4, true);
     nearP.lodDist = 300.0f;
+#endif
     nearP.mat = nearMat;
     nearP.shadows = true;
     parts_.push_back(std::move(nearP));
@@ -1319,6 +1333,43 @@ bool loadTreeMesh(const std::string& path, TreeMesh* out) {
     UnloadFileText(text);
     return !out->part[0].f.empty() && !out->part[1].f.empty() && !out->part[2].f.empty();
 }
+
+#if defined(RR_ES3)
+// The near tree with a third of its leaf cards, each as much larger, for the middle distance.
+// (every 0: none of the cards, only the upright picture; a bush has none: two of its cards, then)
+Mesh fewerLeaves(const TreeMesh::Part& q, int every) {
+    std::vector<int> set(q.v.size());
+    for (size_t i = 0; i < set.size(); ++i) set[i] = (int)i;
+    auto root = [&](int i) { while (set[i] != i) i = set[i] = set[set[i]]; return i; };
+    for (size_t f = 0; f + 2 < q.f.size(); f += 3) set[root(q.f[f + 1])] = root(q.f[f]), set[root(q.f[f + 2])] = root(q.f[f]);
+    std::vector<char> keep(q.v.size(), 0);
+    int card = 0;
+    bool upright = false;
+    for (const Vertex& v : q.v) upright |= v.t.w > 2.5f && v.t.w < 3.5f;
+    if (!every && !upright) every = 3;
+    for (size_t i = 0; i < q.v.size(); ++i)
+        if (root((int)i) == (int)i) keep[i] = q.v[i].t.w < 1.5f || (q.v[i].t.w > 2.5f && q.v[i].t.w < 3.5f) || (every && card++ % every == 0);
+    gfx::MeshBuilder mb;
+    std::vector<int> to(q.v.size(), -1);
+    for (size_t f = 0; f + 2 < q.f.size(); f += 3) {
+        if (!keep[root(q.f[f])]) continue;
+        int c[3];
+        for (int j = 0; j < 3; ++j) {
+            const int i = q.f[f + j];
+            if (to[i] < 0) {
+                Vertex v = q.v[i];
+                const float grow = v.t.w > 3.5f ? 1.9f : v.t.w > 1.5f && v.t.w < 2.5f ? 1.55f : 1.0f;  // (a branch only gets wider)
+                v.t.x *= grow, v.t.y *= grow, v.t.z *= grow;
+                to[i] = mb.add(v);
+            }
+            c[j] = to[i];
+        }
+        mb.tri(c[0], c[1], c[2]);
+    }
+    std::vector<Mesh> built = mb.build();
+    return built.empty() ? Mesh{} : built[0];
+}
+#endif
 
 // The leaf atlas with mip levels made for cut-out foliage: colours averaged by their alpha, and the alpha of every
 // 64-texel block scaled so that as much of it passes the alpha test as in the full picture. Plain averaging
@@ -1628,6 +1679,10 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             std::vector<Mesh> built = mb.build();
             treeTypes_[k].lod[part] = built.empty() ? Mesh{} : built[0];
         }
+#if defined(RR_ES3)
+        treeTypes_[k].lod[3] = fewerLeaves(kinds[k].mesh.part[0], 3);
+        treeTypes_[k].lod[4] = fewerLeaves(kinds[k].mesh.part[1], 0);
+#endif
     }
     // tiles: instance matrices (yaw, uniform scale, position; the tint in the bottom row)
     for (auto& [key, insts] : tiles) {
@@ -1771,9 +1826,15 @@ void TrackScene::gather(const Part& p, float maxDist, Vector3 cam, bool coarse, 
             const auto& c = m.clusters[k];
             if (slices > 1 && (int)((long long)k * slices / (long long)m.clusters.size()) != slice) continue;
             if (!in(c.c, c.h)) continue;
-            if (!byDistance || low) { ranges_[low].add(c); continue; }
             const float dx = std::max(std::fabs(c.c.x - cam.x) - c.h.x, 0.0f), dz = std::max(std::fabs(c.c.z - cam.z) - c.h.z, 0.0f), d2 = dx * dx + dz * dz;
-            band_[d2 < 40.0f * 40 ? 0 : d2 < 120.0f * 120 ? 1 : d2 < 350.0f * 350 ? 2 : 3].add(c);
+            gfx::Ranges& to = !byDistance || low ? ranges_[low] : band_[d2 < 40.0f * 40 ? 0 : d2 < 120.0f * 120 ? 1 : d2 < 350.0f * 350 ? 2 : 3];
+            if (c.count2[0] >= 0) {  // (only made for phones)
+                const float d = std::sqrt(d2) / std::max(nearReach_, 0.5f);
+                int k = coarse ? 1 : -1;
+                while (k + 1 < gfx::StaticMesh::kCoarser && d > gfx::StaticMesh::kFrom[k + 1]) ++k;
+                if (k >= 0) { to.addCoarser(c, k); continue; }
+            }
+            to.add(c);
         }
     }
     if (byDistance)
@@ -1822,18 +1883,26 @@ void TrackScene::draw(gfx::Renderer& r) const {
 
 // pass 0: the camera's view; 1: the near shadow cascade; 2: the far one.
 void TrackScene::drawTrees(gfx::Renderer& r, int pass, int slice, int slices) const {
+    if (noTrees_) return;
     const Vector3 cam = r.cameraPosition();
-    const float kFull = 105.0f * nearReach_, kFar = 3200.0f * farReach_, kBush = (pass ? 160.0f : 500.0f) * std::sqrt(nearReach_);
+#if defined(RR_ES3)
+    // (four levels, and each quarter tile by its own distance)
+    const float kFull = 28.0f * std::sqrt(nearReach_), kMid = 100.0f * nearReach_, kFlat = 260.0f * nearReach_;
+#else
+    const float kFull = 105.0f * nearReach_, kMid = 0, kFlat = 1e9f;
+#endif
+    const float kFar = 3200.0f * farReach_, kBush = (pass ? 160.0f : 500.0f) * std::sqrt(nearReach_);
     // the tiles that matter
     seen_.clear();
     for (size_t i = 0; i < treeTiles_.size(); ++i) {
         const TreeTile& t = treeTiles_[i];
         if (pass == 0 ? !r.inView(t.box) : !r.inShadowView(t.box)) continue;
-        const float d = boxDistance(t.lodBox, cam);  // (0 inside it)
+        const float d = boxDistance(kMid > 0 ? t.box : t.lodBox, cam);  // (0 inside it)
         if (d > kFar && pass != 2) continue;
-        int flags = pass == 2 ? 3 : (d > kFull ? 1 : 0) | (d > kBush ? 2 : 0);  // 1: coarse, 2: no bushes
+        int flags = pass == 2 ? 3 : (d > kFlat ? 8 : d > std::max(kFull, kMid) ? 1 : d > kFull ? 4 : 0) | (d > kBush ? 2 : 0);  // 1: coarse, 4: between, 8: flat, 2: no bushes
         seen_.push_back({flags, (int)i});
     }
+    bool sorted = false;
     const Vector3 sun = r.sun().dir;
     unsigned long long key = 1469598103934665603ull;
     auto mix = [&](unsigned long long v) { key = (key ^ v) * 1099511628211ull; };
@@ -1847,11 +1916,17 @@ void TrackScene::drawTrees(gfx::Renderer& r, int pass, int slice, int slices) co
             tt.key[pass] = key;
             gather_[0].clear();
             gather_[1].clear();
+            gather_[2].clear();
+            gather_[3].clear();
+            if (pass == 0 && !sorted) {  // the nearer ones hide the others
+                sorted = true;
+                std::sort(seen_.begin(), seen_.end(), [&](const auto& a, const auto& b) { return boxDistance(treeTiles_[a.second].box, cam) < boxDistance(treeTiles_[b.second].box, cam); });
+            }
             for (const auto& [flags, i] : seen_) {
                 const auto& list = treeTiles_[i].inst[k];
                 if (list.empty() || (tt.bush && (flags & 2))) continue;
                 // (the shadows have one simple mesh of their own)
-                auto& out = gather_[pass || (flags & 1) ? 1 : 0];
+                auto& out = gather_[pass || (flags & 1) ? 1 : flags & 4 ? 2 : flags & 8 ? 3 : 0];
                 out.insert(out.end(), list.begin(), list.end());
             }
             if (pass) {
@@ -1864,15 +1939,15 @@ void TrackScene::drawTrees(gfx::Renderer& r, int pass, int slice, int slices) co
                     m.m11 += away.z * m.m5;
                 }
             }
-            for (int lod = 0; lod < 2; ++lod) {
+            for (int lod = 0; lod < 4; ++lod) {
                 const int n = tt.held[pass][lod] = (int)gather_[lod].size();
                 if (n) gfx::streamBuffer(tt.vbo[pass][lod], gather_[lod].data(), n * (int)sizeof(Matrix), tt.total * (int)sizeof(Matrix));
             }
         }
-        for (int lod = 0; lod < 2; ++lod) {
+        for (int lod : {0, 2, 1, 3}) {
             const int n = tt.held[pass][lod];
             if (!n) continue;
-            if (pass == 0) r.drawInstanced(tt.lod[lod], treeMat_, tt.vbo[pass][lod], n);
+            if (pass == 0) r.drawInstanced(tt.lod[lod > 1 ? lod + 1 : lod], treeMat_, tt.vbo[pass][lod], n);
             else r.drawShadowInstanced(tt.lod[2], tt.vbo[pass][lod], n, treeAtlas_.id, treeMat_.alphaCut);
         }
     }

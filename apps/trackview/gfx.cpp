@@ -1,5 +1,8 @@
 #include "gfx.hpp"
 
+#include <cstdarg>
+#include <unordered_map>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -1939,7 +1942,9 @@ void upload(long long bytes) { if (cur >= 0) secs[cur].bytes += bytes; }
 void enable() {
     on = true;
     gl::genQueries = (gl::GenFn)glfwGetProcAddress("glGenQueries");
+#if !defined(__ANDROID__)  // (a tile renderer has no such order of events: processor times only)
     gl::queryCounter = (gl::QueryCounterFn)glfwGetProcAddress("glQueryCounter");
+#endif
     gl::getQueryObjectui64v = (gl::GetQueryFn)glfwGetProcAddress("glGetQueryObjectui64v");
     if (!gl::genQueries || !gl::getQueryObjectui64v) gl::queryCounter = nullptr;
     if (gl::queryCounter)
@@ -2002,16 +2007,32 @@ void reset() {
     slowest.clear();
 }
 
+namespace {
+#if defined(RR_ES3)
+void say(const char* f, ...) {  // (a phone has no standard output)
+    char b[400];
+    va_list a;
+    va_start(a, f);
+    std::vsnprintf(b, sizeof b, f, a);
+    va_end(a);
+    b[std::strcspn(b, "\n")] = 0;
+    TraceLog(LOG_INFO, "RRGO %s", b);
+}
+#else
+const auto say = std::printf;
+#endif
+}  // namespace
+
 void report() {
     if (!on || !frames) return;
     stamp(-1);
     for (int i = 1; i < kLag; ++i) collect(ring[(slot + i) % kLag]);  // (waits for the last frames)
-    std::printf("bench: a frame's mean, over %ld frames; CPU ms is submission time, fragments are shader runs\n", frames);
-    std::printf("bench: %-14s %8s %8s %8s %7s %7s %9s %9s %9s %9s\n", "section", "cpu", "cpu max", "gpu", "draws", "mats", "ktris", "ktris max", "kfrags", "upload kB");
+    say("bench: a frame's mean, over %ld frames; CPU ms is submission time, fragments are shader runs\n", frames);
+    say("bench: %-14s %8s %8s %8s %7s %7s %9s %9s %9s %9s\n", "section", "cpu", "cpu max", "gpu", "draws", "mats", "ktris", "ktris max", "kfrags", "upload kB");
     Section t{"total"};
     auto line = [](const Section& s, double gpu, double fr) {
         const double f = (double)frames;
-        std::printf("bench: %-14s %8.2f %8.2f %8.2f %7.0f %7.0f %9.1f %9.1f %9.0f %9.1f\n", s.name, 1000 * s.cpu / f, 1000 * s.cpuMax, gpu, s.draws / f, s.binds / f,
+        say("bench: %-14s %8.2f %8.2f %8.2f %7.0f %7.0f %9.1f %9.1f %9.0f %9.1f\n", s.name, 1000 * s.cpu / f, 1000 * s.cpuMax, gpu, s.draws / f, s.binds / f,
                     1e-3 * s.tris / f, 1e-3 * s.trisMax, fr, 1e-3 * s.bytes / f);
     };
     const double gf = (double)std::max(1L, gpuFrames);
@@ -2021,7 +2042,7 @@ void report() {
         t.cpuMax += s.cpuMax, t.trisMax += s.trisMax;
     }
     line(t, 1000 * t.gpu / gf, 1e-3 * t.frags / gf);
-    for (const Slow& w : slowest) std::printf("bench: slow frame %5ld %7.1f ms:%s\n", w.frame, w.ms, w.what.c_str());
+    for (const Slow& w : slowest) say("bench: slow frame %5ld %7.1f ms:%s\n", w.frame, w.ms, w.what.c_str());
 }
 }  // namespace prof
 
@@ -3034,6 +3055,14 @@ void Renderer::endScene() {
     rlDisableFramebuffer();
 }
 
+// All of the target that is open will be drawn over: a tile renderer need not fetch what was in it.
+static void forget() {
+#if defined(RR_ES3)
+    const unsigned old = gl::COLOR_ATTACHMENT0;
+    gl::invalidateFramebuffer(gl::FRAMEBUFFER, 1, &old);
+#endif
+}
+
 // One full-screen pass: `src` through `shader` into `dst`. (Render targets are stored bottom-up, hence
 // the flipped source rectangle; every target here has the orientation of the scene's.)
 void Renderer::runPass(Target& dst, Shader& shader, unsigned srcTex, const std::vector<std::pair<const char*, unsigned>>& samplers) {
@@ -3042,6 +3071,7 @@ void Renderer::runPass(Target& dst, Shader& shader, unsigned srcTex, const std::
     rt.texture = Texture2D{dst.tex, dst.w, dst.h, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
     const Texture2D src{srcTex, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
     BeginTextureMode(rt);
+    forget();
     BeginShaderMode(shader);
     // (after the shader is begun: switching shaders or targets flushes the batch, which forgets samplers)
     for (const auto& sm : samplers)
@@ -3200,7 +3230,10 @@ void Renderer::present(int x, int y, int width, int height) {
         if (!ldr_.fbo) makeTarget(ldr_, w_, h_);
         tv = &ldr_;
     }
-    if (tv) BeginTextureMode(RenderTexture2D{tv->fbo, Texture2D{tv->tex, tv->w, tv->h, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}, {}});
+    if (tv) {
+        BeginTextureMode(RenderTexture2D{tv->fbo, Texture2D{tv->tex, tv->w, tv->h, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}, {}});
+        forget();
+    }
     BeginShaderMode(tm);
     if (P.glare > 0) SetShaderValueTexture(tm, uloc(tm, "depthTex"), Texture2D{depth_, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
     SetShaderValueTexture(tm, uloc(tm, "bloomTex"), Texture2D{bloomTex, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
@@ -3574,7 +3607,8 @@ void streamBuffer(unsigned vbo, const void* data, int bytes, int capacity) {
     gl::bindBuffer(0x8892, 0);
 }
 
-void StaticMesh::build(std::vector<Mesh>& meshes, bool keepOrder, int few) {
+void StaticMesh::build(std::vector<Mesh>& meshes, bool keepOrder, int few, bool coarser) {
+    (void)coarser;
     unload();
     struct Rest { float uv[2], n[3]; unsigned char c[4]; float t[4]; };
     std::vector<Vector3> pos;
@@ -3672,6 +3706,51 @@ void StaticMesh::build(std::vector<Mesh>& meshes, bool keepOrder, int few) {
         m = Mesh{};
     }
     if (idx.empty()) return;
+#if defined(RR_ES3)
+    std::vector<unsigned> wide(idx.size());
+    for (const Cluster& c : clusters)
+        for (int i = c.first; i < c.first + c.count; ++i) wide[i] = (unsigned)idx[i] + (unsigned)c.base;
+    if (coarser) {
+        // All corners in the same cell of a grid go to the middle of them; triangles left with no area are not drawn. The cells
+        // are the whole track's, so that neighbouring clusters still meet, and too small to see from where they are used.
+        const size_t given = pos.size();
+        for (int k = 0; k < kCoarser; ++k) {
+            struct Cell { Vector3 sum{0, 0, 0}; int n = 0; };
+            std::unordered_map<unsigned long long, int> at;
+            std::vector<Cell> cells;
+            std::vector<int> cellOf(given), moved(given, -1);
+            for (size_t i = 0; i < given; ++i) {
+                const Vector3 p = pos[i];
+                auto c = [&](float x) { return (unsigned long long)((long long)std::floor(x / kCell[k]) + (1 << 20)) & 0x1fffff; };
+                // (spectators' corners say which way the card is turned: they stay)
+                const bool card = rest[i].t[3] > 1.5f;
+                const auto [it, isNew] = card ? std::pair{at.end(), true} : at.try_emplace(c(p.x) << 42 | c(p.y) << 21 | c(p.z), (int)cells.size());
+                cellOf[i] = card ? (int)cells.size() : it->second;
+                if (isNew) cells.push_back({});
+                Cell& d = cells[cellOf[i]];
+                d.sum = Vector3Add(d.sum, p), ++d.n;
+            }
+            for (Cluster& c : clusters) {
+                c.first2[k] = (int)wide.size();
+                for (int i = c.first; i < c.first + c.count; i += 3) {
+                    const unsigned v[3] = {wide[i], wide[i + 1], wide[i + 2]};
+                    if (cellOf[v[0]] == cellOf[v[1]] || cellOf[v[1]] == cellOf[v[2]] || cellOf[v[0]] == cellOf[v[2]]) continue;
+                    for (unsigned j : v) {
+                        const Cell& d = cells[cellOf[j]];
+                        if (d.n > 1 && moved[j] < 0) {
+                            moved[j] = (int)pos.size();
+                            pos.push_back(Vector3Scale(d.sum, 1.0f / d.n));
+                            const Rest r = rest[j];
+                            rest.push_back(r);
+                        }
+                        wide.push_back(d.n > 1 ? (unsigned)moved[j] : j);
+                    }
+                }
+                c.count2[k] = (int)wide.size() - c.first2[k];
+            }
+        }
+    }
+#endif
     vao = rlLoadVertexArray();
     rlEnableVertexArray(vao);
     vbo[0] = rlLoadVertexBuffer(pos.data(), (int)(pos.size() * sizeof(Vector3)), false);
@@ -3684,9 +3763,6 @@ void StaticMesh::build(std::vector<Mesh>& meshes, bool keepOrder, int few) {
         rlEnableVertexAttribute(1 + k);
     }
 #if defined(RR_ES3)
-    std::vector<unsigned> wide(idx.size());
-    for (const Cluster& c : clusters)
-        for (int i = c.first; i < c.first + c.count; ++i) wide[i] = (unsigned)idx[i] + (unsigned)c.base;
     ebo = rlLoadVertexBufferElement(wide.data(), (int)(wide.size() * 4), false);
 #else
     ebo = rlLoadVertexBufferElement(idx.data(), (int)(idx.size() * 2), false);

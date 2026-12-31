@@ -142,13 +142,13 @@ typedef Renderer::Budget B;
 struct Variant { const char* name; void (*set)(B&); };
 const Variant kVariants[] = {
     {"as it is", [](B&) {}},
-    {"64-bit light", [](B& b) { b.compact = false; }},
     {"no edge smoothing", [](B& b) { b.msaa = 1; }},
-    {"2x edge smoothing", [](B& b) { b.msaa = 2; }},
-    {"picture at 3/4", [](B& b) { b.scale *= 0.75f; }},
-    {"no motion blur", [](B& b) { b.motionBlur = false; }},
-    {"trees and ground nearer", [](B& b) { b.nearReach *= 0.35f, b.farReach = 0.1f; }},
-    {"plain stretching", [](B& b) { b.upscale = 0; }},
+    {"a tiny picture", [](B& b) { b.scale *= 0.3f; }},
+    {"no trees", [](B& b) { b.leaveOut = 1; }},
+    {"no scenery, no trees", [](B& b) { b.leaveOut = 2; }},
+    {"no car", [](B& b) { b.leaveOut = 4; }},
+    {"no scenery shadows", [](B& b) { b.leaveOut = 8; }},
+    {"no sky, no fences", [](B& b) { b.leaveOut = 16; }},
 };
 constexpr int kVariantCount = (int)(sizeof kVariants / sizeof kVariants[0]), kRounds = 4;
 }  // namespace

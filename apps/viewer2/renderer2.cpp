@@ -1661,7 +1661,8 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     }
     gfx::prof::mark("shadows near");
     // under floodlights only the cars throw shadows: the light comes from masts all round, over the fences and trees
-    const bool night = p.pre() && p.pre()->floodKey > 0.5f;
+    const bool night = (p.pre() && p.pre()->floodKey > 0.5f) || (budget.leaveOut & 8);
+    p.scene.leaveOutTrees(budget.leaveOut & 1);
     p.gr.beginShadows(Vector3Add(cam.position, Vector3Scale(fwd, 60.0f)), 110.0f, 0);
     if (!night) p.scene.drawShadows(p.gr);
     for (int i = 0; i < (int)p.cars.size(); ++i)
@@ -1698,18 +1699,17 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     if (weather) p.prepareWeather(race, cam);
     gfx::prof::mark("scene");
     p.gr.beginScene(cam);
-    p.scene.draw(p.gr);
+    if (!(budget.leaveOut & 2)) p.scene.draw(p.gr);
     gfx::prof::mark("cars");
     for (int i = 0; i < (int)p.cars.size(); ++i)
-        if (shown(i) && p.gr.inView(boxOf(i))) p.cars[i]->draw(p.gr);
+        if (shown(i) && p.gr.inView(boxOf(i)) && !(budget.leaveOut & 4)) p.cars[i]->draw(p.gr);
     p.gr.blobs.clear();
     p.drawRainLights(race, [&](int i) { return shown(i) && p.gr.inView(boxOf(i)); });
     gfx::prof::mark("decals");
     p.fx.setLevel(opt.quality);
     p.decals.draw(p.gr, p.fx, race, cam.position);
     gfx::prof::mark("sky, smoke");
-    p.gr.drawSky();
-    p.scene.drawCutouts(p.gr);  // fences go over the sky and the cars behind them
+    if (!(budget.leaveOut & 16)) p.gr.drawSky(), p.scene.drawCutouts(p.gr);  // fences go over the sky and the cars behind them
     if (overlay3d) p.gr.immediate(overlay3d);
     p.updateSmoke(race, std::min(GetFrameTime(), 0.1f));
     if (!p.pre()) {  // no presets, no light for the clouds: plain puffs (otherwise drawWeather draws the smoke)

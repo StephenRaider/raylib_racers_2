@@ -15,6 +15,7 @@ public:
     // placed: called when the ground and occluders() are final, before the meshes have gone to the graphics card.
     bool build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err, const std::function<void()>& placed = {});
     void setReach(float near, float far) { nearReach_ = near, farReach_ = far; }
+    void leaveOutTrees(bool yes) { noTrees_ = yes; }
     void unload();
 
     // slice of slices: the far cascade is drawn a part at a time (gfx::Renderer::beginFarShadows)
@@ -59,6 +60,7 @@ private:
     void findOccluders();
     // For weaker graphics chips: how far the full trees and the fine ground reach, and the far trees (1: as built).
     float nearReach_ = 1, farReach_ = 1;
+    bool noTrees_ = false;
     struct Part {
         std::vector<Mesh> meshes;        // as built; finishPart() moves them into geo (except the cutouts')
         std::vector<BoundingBox> boxes;  // one per mesh, for culling
@@ -92,12 +94,12 @@ private:
     // crossed pictures for further out and a plain one for the shadow maps, placed per 96 m tile so whole
     // tiles cull together. Instance matrices are gathered and uploaded each pass.
     struct TreeType {
-        Mesh lod[3]{};  // near, far, shadow
+        Mesh lod[5]{};  // near, far, shadow; phones: between near and far, one flat picture
         bool bush = false;
         float radius = 0.3f;  // of the crown, for a tree 1 m tall
         int total = 0;
-        unsigned vbo[3][2] = {};  // per pass (colour, near shadows, far shadows) and level of detail
-        mutable int held[3][2] = {};                 // instances in them
+        unsigned vbo[3][4] = {};  // per pass (colour, near shadows, far shadows) and level of detail
+        mutable int held[3][4] = {};                 // instances in them
         mutable unsigned long long key[3] = {};      // which tiles those are
     };
     std::vector<TreeType> treeTypes_;
@@ -108,7 +110,7 @@ private:
     };
     std::vector<TreeTile> treeTiles_;
     gfx::Material treeMat_;
-    mutable std::vector<Matrix> gather_[2];
+    mutable std::vector<Matrix> gather_[4];
     void drawTrees(gfx::Renderer& r, int pass, int slice = 0, int slices = 1) const;
     mutable std::vector<std::pair<int, int>> seen_;      // (flags, tile), scratch
     mutable gfx::Ranges ranges_[2], band_[4];            // scratch: full and coarse; by distance
