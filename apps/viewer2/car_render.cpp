@@ -291,8 +291,11 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
     if (lo.x < hi.x) buildDriver(lo, hi);
     const std::vector<Part>* const from[kSolids] = {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &head_parts_};
     for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_, &head_parts_}) makeCoarse(*list);
-    for (int k = 0; k < kSolids; ++k) solid_[k] = solidOf(*from[k], false), solidCoarse_[k] = solidOf(*from[k], true);
+    for (int k = 0; k < kSolids; ++k) solidCoarse_[k] = solidOf(*from[k], true);
+#if !defined(RR_ES3)  // (phones never draw it, see drawShadow)
+    for (int k = 0; k < kSolids; ++k) solid_[k] = solidOf(*from[k], false);
     for (Mesh& m : solidOf(driver_parts_, false)) solid_[kBody].push_back(m);
+#endif
     for (Mesh& m : solidOf(driver_parts_, true)) solidCoarse_[kBody].push_back(m);
     ++sidewallUsers;
     return true;
@@ -1182,8 +1185,12 @@ void CarRender::draw(gfx::Renderer& r) const {
 
 void CarRender::drawShadow(gfx::Renderer& r) const {
     auto all = [&](int k, const Matrix& at) {
-        // (cascade 0 has 5 cm texels)
-        for (const Mesh& m : (r.cascade() == gfx::Renderer::kCarCascade ? solid_ : solidCoarse_)[k]) r.drawShadow(m, at);
+#if defined(RR_ES3)
+        const bool fine = false;  // (a phone's map of the car has 2.3 cm texels, and the coarse copy 2 cm cells)
+#else
+        const bool fine = r.cascade() == gfx::Renderer::kCarCascade;  // (cascade 0 has 5 cm texels)
+#endif
+        for (const Mesh& m : (fine ? solid_ : solidCoarse_)[k]) r.drawShadow(m, at);
     };
     all(kBody, body_);
     all(kHead, MatrixMultiply(headM_, body_));
