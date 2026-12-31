@@ -4,10 +4,12 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <set>
 
 #include "mini_json.hpp"
 #include "parallel.hpp"
 #include "raymath.h"
+#include "rlgl.h"
 #include "track_scene.hpp"
 
 namespace {
@@ -27,6 +29,17 @@ Matrix basis(Vector3 x, Vector3 y, Vector3 z, Vector3 o) {
     m.m12 = o.x; m.m13 = o.y; m.m14 = o.z;
     m.m15 = 1;
     return m;
+}
+
+// UnloadModel leaves the pictures that came with the model behind; free them too (several materials can share one).
+void unloadModelAndTextures(Model& m) {
+    std::set<unsigned> ids = {0, rlGetTextureIdDefault()};
+    for (int i = 0; i < m.materialCount; ++i)
+        for (int k = 0; k <= MATERIAL_MAP_BRDF; ++k) {
+            const Texture2D t = m.materials[i].maps[k].texture;
+            if (ids.insert(t.id).second) UnloadTexture(t);
+        }
+    UnloadModel(m);
 }
 
 }  // namespace
@@ -639,7 +652,7 @@ void CarRender::buildDriver(Vector3 lo, Vector3 hi) {
             UnloadImage(driverMask_);
             driverMask_ = {};
         }
-        UnloadModel(model);
+        unloadModelAndTextures(model);
     }
     const bool modelled = driverMask_.data != nullptr;
     if (!modelled) {
@@ -1004,7 +1017,7 @@ void CarRender::unload() {
         delete s;
     }
     sets_.clear();
-    for (Model& m : models_) UnloadModel(m);
+    for (Model& m : models_) unloadModelAndTextures(m);
     models_.clear();
 }
 

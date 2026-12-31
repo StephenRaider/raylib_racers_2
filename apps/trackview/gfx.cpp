@@ -2290,7 +2290,8 @@ void Renderer::makeTarget(Target& t, int w, int h) {
 }
 
 void Renderer::freeTarget(Target& t) {
-    if (t.fbo) rlUnloadFramebuffer(t.fbo);  // also frees the texture
+    if (t.fbo) rlUnloadFramebuffer(t.fbo);  // (this frees a depth attachment, but not the colour)
+    if (t.tex) rlUnloadTexture(t.tex);
     t = Target{};
 }
 
@@ -2299,7 +2300,8 @@ void Renderer::freeTargets() {
     freeTarget(ppB_);
     for (int i = 0; i < kBloomLevels; ++i) freeTarget(bloomDown_[i]), freeTarget(bloomUp_[i]);
     bloomLevels_ = 0;
-    if (fbo_) rlUnloadFramebuffer(fbo_);  // also frees the attachments
+    if (fbo_) rlUnloadFramebuffer(fbo_);  // also frees the depth
+    if (color_) rlUnloadTexture(color_);
     fbo_ = color_ = depth_ = 0;
     freeTarget(softT_);
     softLive_ = false;
