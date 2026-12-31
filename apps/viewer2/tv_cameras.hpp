@@ -436,9 +436,9 @@ private:
         float best = -1e30f;
         for (int m = 1; m <= most; ++m) {
             const float t = secs(k * kDs, m * kDs);
-            float r = c.quality * (std::min(t, 6.0f) + 0.4f * std::clamp(t - 6.0f, 0.0f, 3.0f)) - 2.0f;
-            if (t < 4.0f) r -= 3.0f * (4.0f - t);  // (a cut every few seconds is restless)
-            if (t < 3.0f) r -= 5.0f * (3.0f - t);
+            float r = c.quality * (std::min(t, 9.0f) + 0.4f * std::clamp(t - 9.0f, 0.0f, 5.0f)) - 4.0f;
+            if (t < 6.0f) r -= 2.0f * (6.0f - t);  // (a cut every few seconds is restless)
+            if (t < 3.5f) r -= 5.0f * (3.5f - t);
             const float w = r + (k + m < n ? next_[k + m] : after_[k + m - n]);
             if (w > best) best = w, *end = (k + m) % n;
         }
