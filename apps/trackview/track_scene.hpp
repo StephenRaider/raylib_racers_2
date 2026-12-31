@@ -1,19 +1,45 @@
 #pragma once
 // The 3D track: road, kerbs, paint, barriers, pit lane and the terrain around them,
 // built from an rr::Track (its heights and banking) and drawn with gfx::Renderer.
+#include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "gfx.hpp"
+#include "occluders.hpp"
 #include "track.hpp"
 
 class TrackScene {
 public:
-    bool build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err);
+    // placed: called when the ground and occluders() are final, before the meshes have gone to the graphics card.
+    bool build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err, const std::function<void()>& placed = {});
     void unload();
 
-    void drawShadows(gfx::Renderer& r) const;
+    // slice of slices: the far cascade is drawn a part at a time (gfx::Renderer::beginFarShadows)
+    void drawShadows(gfx::Renderer& r, int slice = 0, int slices = 1) const;
+    // A height no ground within `reach` metres of this spot is below.
+    float lowestGround(Vector3 at, float reach) const;
     void draw(gfx::Renderer& r) const;
+    // See-through meshes (fences): blended, no depth writes, so they go over the sky and the cars. Call after both.
+    void drawCutouts(gfx::Renderer& r) const;
+
+    // ---- night and rain (atmosphere.cpp); nothing here is built until it is first asked for
+    // Floodlights on or off: their masts (beside stretches the venue has no lamp posts on) and lit heads.
+    void setLamps(bool on, const std::function<bool(Vector3 foot, float top)>& inTheWay = {});
+    const std::vector<Vector3>& smallLamps() const { return smallLamps_; }  // the low ones behind the barriers, likewise
+    const std::vector<Vector3>& lampHeads() const { return lampHeads_; }  // after setLamps(true)
+    // The ground from above: r floodlight, g racing line, b where water collects, a road height.
+    struct GroundMap {
+        unsigned tex = 0;
+        Vector4 rect{0, 0, 1, 1};  // x0, z0, 1 / width, 1 / depth
+        Vector2 y{0, 1};           // lowest height, range
+        int w = 0, h = 0;
+        std::vector<unsigned char> px;     // the whole picture, until the lamps are built and their light is in it
+        std::vector<unsigned char> flood;  // the r channel, for light on things that are not meshes
+        float floodAt(float x, float z) const;
+    };
+    const GroundMap& groundMap();
 
     // World position (y up) of the road surface at track distance s, lateral offset (+ left), plus up.
     Vector3 roadPoint(float s, float lateral, float up = 0) const;
@@ -21,43 +47,70 @@ public:
     float groundHeight(float x, float z) const;
     Vector3 centre() const { return centre_; }
     float extent() const { return extent_; }
+    const rr::Track& track() const { return own_; }  // the scene's own copy
+    // Everything that stands beside the track, for the cameras' line of sight.
+    const Occluders& occluders() const { return occluders_; }
 
 private:
+    rr::Track own_;  // a copy: the scene outlives the race it was built for (a restart brings a new one)
     const rr::Track* tr_ = nullptr;
+    Occluders occluders_;
+    void findOccluders();
     struct Part {
-        std::vector<Mesh> meshes;
+        std::vector<Mesh> meshes;        // as built; finishPart() moves them into geo (except the cutouts')
         std::vector<BoundingBox> boxes;  // one per mesh, for culling
         std::vector<Mesh> lod;           // optional coarser copies of meshes, used past lodDist
+        gfx::StaticMesh geo, geoLod;     // the same, one group per mesh
         float lodDist = 0;
         gfx::Material mat;
         bool shadows = true;
         unsigned alphaTex = 0;           // cut-out shadows (leaves)
+        float maxDist = 0;               // > 0: not drawn further off than this, nor in the far shadows
+        bool late = false;               // drawn after the trees (blended: painted ground)
+        bool cutout = false;             // drawn by drawCutouts() (fence mesh)
+        bool night = false;              // drawn only while the lamps are on
     };
     std::vector<Part> parts_;
-    gfx::TextureSet asphalt_, asphaltWorn_, concrete_, grass_, gravel_, dirt_, metal_;
+    gfx::TextureSet tarmac_, asphaltWorn_, concrete_, turf_, gravel_, earth_, metal_;
+    bool lampsOn_ = false, lampsBuilt_ = false;
+    void poolLight();
+    std::vector<std::array<Vector3, 2>> lightStrips_;  // on the roofs of stands and the pit building
+    std::vector<Vector3> smallLamps_;
+    std::vector<Vector3> lampHeads_;     // the venue's lamp posts, then the masts of buildLamps()
+    void buildLamps(const std::function<bool(Vector3 foot, float top)>& inTheWay);
+    GroundMap groundMap_;
+    std::vector<float> racingLine() const;  // lateral offset at each centreline sample
+    static void finishPart(Part& p);     // boxes for culling; drops the CPU copies
     Texture2D treeAtlas_{};
-    gfx::TextureSet foliage_, rubber_, chain_;
-    Texture2D colorNear_{}, colorFar_{};  // baked terrain colour for the distance
+    gfx::TextureSet foliage_, rubber_;
+    Texture2D colorNear_{}, colorFar_{};  // baked ground cover (earth, gravel) for the distance
 
-    // Trees are instanced: one mesh per kind of tree in two levels of detail (the whole
-    // tree up close, only its big cards further out), placed per 96 m tile so whole
+    // Trees are instanced: per species one mesh for the whole tree up close, one of two
+    // crossed pictures for further out and a plain one for the shadow maps, placed per 96 m tile so whole
     // tiles cull together. Instance matrices are gathered and uploaded each pass.
     struct TreeType {
-        Mesh lod[2]{};
+        Mesh lod[3]{};  // near, far, shadow
         bool bush = false;
+        float radius = 0.3f;  // of the crown, for a tree 1 m tall
         int total = 0;
         unsigned vbo[3][2] = {};  // per pass (colour, near shadows, far shadows) and level of detail
+        mutable int held[3][2] = {};                 // instances in them
+        mutable unsigned long long key[3] = {};      // which tiles those are
     };
     std::vector<TreeType> treeTypes_;
     struct TreeTile {
         BoundingBox box{};
+        BoundingBox lodBox{};                   // of the 96 m tile it is a quarter of, whose distance picks the detail
         std::vector<std::vector<Matrix>> inst;  // per tree type
     };
     std::vector<TreeTile> treeTiles_;
     gfx::Material treeMat_;
     mutable std::vector<Matrix> gather_[2];
-    void drawTrees(gfx::Renderer& r, int pass) const;
-    const Mesh& pick(const Part& p, size_t i, Vector3 cam, bool coarse) const;
+    void drawTrees(gfx::Renderer& r, int pass, int slice = 0, int slices = 1) const;
+    mutable std::vector<std::pair<int, int>> seen_;      // (flags, tile), scratch
+    mutable gfx::Ranges ranges_[2], band_[4];            // scratch: full and coarse; by distance
+    template <class In> void gather(const Part& p, float maxDist, Vector3 cam, bool coarse, bool byDistance, int slice, int slices, In in) const;
+    mutable std::vector<int> order_;                     // parts_ as they are drawn: what hides most first, the ground last
 
     // terrain heights, for groundHeight(): a fine grid near the track and a coarse one beyond
     struct Grid {
@@ -76,8 +129,16 @@ private:
     float hx0_ = 0, hy0_ = 0;
     int hw_ = 0, hh_ = 0;
     std::vector<std::vector<int>> hash_;
+    std::vector<int> hashGap_;  // how many rings of cells round each one are empty
     int nearest(rr::Vec2 p, float maxDist, float* dist) const;
 
+    // Where the rubber lies, for the picture only: a racing line worked out from the track's shape (the smoothest path
+    // between its edges) and the speeds it allows. Per centreline sample: the line's lateral offset (+ left), how much
+    // rubber (0..1), how hard cars brake there (0..1), and how much they run wide over the left and right edge (0..1).
+    struct Groove { float lat = 0, rubber = 0, brake = 0, wide[2] = {0, 0}; };
+    std::vector<Groove> groove_;
+    gfx::Material landMat_;  // the terrain's, for the strips that join it
+    void findGroove();
     void buildRoad(unsigned seed);
     void buildTerrain(unsigned seed);
     void buildTrees(const std::string& assetsDir, unsigned seed);
@@ -85,15 +146,44 @@ private:
     // What the track file's "feature" lines ask for beside the track (track_features.cpp): tyre walls, catch
     // fences, marshal posts, grandstands, buildings, footbridges, hoardings, distant skylines.
     void buildFeatures(const std::string& assetsDir);
+    // The trackside kit (venue.cpp): stands with their crowds, hoardings, fences, gantries, the pit building...
+    // Built from the "feature" lines of the track file and of assets/venues/<slug of the track's name>.venue
+    // (docs/visual_overhaul/VENUES.md), plus a few defaults every track gets.
+    std::vector<rr::Track::Feature> features_;  // the track file's lines, then the venue file's, then the defaults
+    std::vector<std::string> treeLines_;  // the venue file's "trees" lines (without that word), for buildTrees()
+    // The venue file's "style" lines: what makes this circuit look like itself (VENUES.md). Empty: the usual.
+    struct Style {
+        std::vector<Vector3> kerbs;           // paint tints of the blocks, in turn (red, white)
+        std::vector<int> runoff;              // colours (venue.cpp's kColours) of the bands behind the kerbs where cars run wide
+        std::vector<float> grass;             // dry, farmland, long: the terrain's landParams
+        std::vector<float> turf;              // r g b: the grass itself
+        int buildings = 0;                    // 2: the weathered buildings of buildings.cpp
+        int pits = 0;                         // which look the pit building has then (kPits in venue.cpp)
+    } style_;
+    bool parseStyle(const std::string& line);  // (without the word "style"); false: not understood
+    void loadVenue(const std::string& assetsDir);
+    void buildVenue(const std::string& assetsDir);
+    gfx::TextureSet venueAtlas_, venueFence_;
+    gfx::TextureSet wallBrick_, wallPlaster_, wallClad_, wallStone_, wallRibbed_, roofTiles_;  // (only loaded for style buildings 2)
+    void buildVenueB();  // venue_b.cpp: palms, vines, village, offices, leaf roofs, light towers
+    // The one clearance rule for everything placed beside the track: the point is at least `margin` beyond the barrier
+    // of the nearest stretch of track (whichever that is), and not in the pit building.
+    bool clearOf(rr::Vec2 p, float margin) const;
+    // How far beyond the barrier a feature's footprint reaches (false: it takes no ground trees could stand on).
+    static bool featureFootprint(const rr::Track::Feature& f, float* from, float* to);
+    // Whether a stand, a building, a road... of the feature lines covers this spot (no trees there).
+    bool builtUpon(float s, int side, float beyondBarrier, bool skipRepeated = false) const;
+    // The last "forest" line covering this spot: how far behind the barrier its trees start (m; -1 when the line does
+    // not say) and how many of them are broadleaved park trees (0..1).
+    void forestStyle(float s, int side, float* setback, float* park) const;
     // The first feature of this kind that covers track distance s on that side (+1 left, -1 right).
     const rr::Track::Feature* featureAt(const char* kind, float s, int side) const;
     // 0..1: how much the "forest" and "clearing" lines push the woodland here (-1: they say nothing).
     float forestBias(float s, int side) const;
     Texture2D skylineTex_{};
     gfx::TextureSet skyline_;
-    // The paddock: pit garages along the pit lane, a grandstand across from them.
+    // The paddock: pit garages along the pit lane.
     bool garagesAt(float s) const;     // pit side, along the pit lane
-    bool grandstandAt(float s) const;  // the other side of the pit straight
     // How far out (lateral, from the centreline) the ground stays level with the track
     // before blending into the land: the barrier, or the paddock and grandstand behind it.
     float flatUntil(float s, int side, float halfWidth) const;

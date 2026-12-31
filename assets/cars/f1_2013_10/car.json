@@ -62,6 +62,16 @@
         "Meshpart4Mtl.003",
         "Wheel1Mtl.002"
     ],
+    "rain_light": {
+        "centre": [
+            -0.0184,
+            0.3540,
+            -2.3597
+        ],
+        "width": 0.0906,
+        "height": 0.1181,
+        "tilt_deg": 0.72
+    },
     "drs": {
         "file": "drs_flap.glb",
         "node": "drs_flap",

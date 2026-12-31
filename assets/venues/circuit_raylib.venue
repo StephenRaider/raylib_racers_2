@@ -1,0 +1,164 @@
+# Trackside of "Circuit Raylib" (tracks/circuit.trk): a modern permanent circuit beside a business park.
+# Viewer only; see docs/visual_overhaul/VENUES.md. feature KIND left|right|both S0 S1 [arguments]
+# Distances in metres round the lap (3176). Pits on the left, 20..500 (inside); the outside of most of the lap is the right.
+
+# --- landscape: mown ground, a few belts of broadleaved trees set well back, a town beyond
+feature clearing both 0 3176
+feature forest right 1200 1700 0.55 30 0.9
+feature forest left 1900 2250 0.6 40 0.9
+feature forest left 2450 3050 0.5 26 0.95
+feature forest right 2450 2900 0.3 130 0.9
+feature forest right 40 600 0.35 70 0.9
+feature skyline right 2350 1000 620 34 0
+
+# --- the main straight
+feature gantry both 0 0 rr2_r
+feature flagstand right 14 14
+feature grandstand right 30 185 26 6 1 0.95 0.5 veloce_y
+feature grandstand right 190 330 22 6 1 0.93 0.4 aurelia_n
+feature grandstand right 345 455 12 7 0 0.92 0.5 apex_b
+feature grandstand right 3070 3172 14 7 1 0.92 0.45 rr2_r
+feature screen right 472 472 12 18
+feature timingtower right 3060 3060 8 26
+feature hoarding left 3100 20 rr2_r 0 0.95
+feature hoarding left 420 660 rr2_k 0 0.95
+feature hoarding right 3110 470 rr2_r 0 0.95
+feature hoarding right 480 660 mixed 0 0.95 aurelia_n aurelia_n kestrel_t
+feature fence right 2960 660 4.5
+feature flags right 3090 180 40 3
+feature parking right 30 340 34 6 0.85
+
+# --- turn 1: the long left hairpin (660..1160), outside right
+feature brakeboards right 0 3175
+feature paint right 700 900 1.3 3.2 blue
+feature paint right 700 900 3.2 4.4 white
+feature paint right 700 900 4.4 5.6 yellow
+feature grandstand right 690 795 14 8 0 0.92 0.45 kestrel_t
+feature grandstand right 815 950 18 9 1 0.94 0.5 orbis_o
+feature grandstand right 975 1070 12 9 0 0.92 0.55 voltara_v
+feature tecpro right 905 975 1
+feature screen right 962 962 22 10
+feature hoarding both 660 1160 mixed 0 0.95 aurelia_n orbis_o voltara_v
+feature hoarding right 780 1000 mixed 1 1.1 kestrel_t orbis_o
+feature bridge both 1105 1105 voltara_v
+feature tents right 1085 1150 16 9
+feature parking right 720 1050 34 4 0.85
+feature flags right 990 1090 26 6
+
+# --- the double right (1175..1600), outside left
+feature paint left 1180 1300 1.3 3.2 yellow
+feature paint left 1180 1300 3.2 4.4 white
+feature tyrewall left 1185 1250 2 1.05 1
+feature grandstand left 1190 1290 14 8 1 0.93 0.5 fontana_g
+feature grandstand left 1330 1440 12 10 0 0.92 0.55 kestrel_t
+feature crowd left 1455 1590 8 18 0.45 0.45
+feature tents left 1460 1580 24 11
+feature screen left 1315 1315 12 0
+feature hoarding both 1160 1690 mixed 0 0.95 kestrel_t fontana_g meridio_w
+feature serviceroad left 1420 1700 20 4
+feature tents left 1700 1750 18 9
+
+# --- the far left-hander (1700..1975), outside right
+feature paint right 1780 1960 1.3 3.2 blue
+feature paint right 1780 1960 3.2 4.4 white
+feature grandstand right 1745 1840 16 9 0 0.93 0.5 veloce_y
+feature grandstand right 1860 1965 14 9 2 0.92 0.55 apex_b
+feature tyrewall right 1840 1930 2 1.05 1
+feature crowd right 1975 2070 8 18 0.45 0.5
+feature hoarding both 1690 2130 mixed 0 0.95 veloce_y apex_b nordwind_g
+feature hoarding right 1790 1950 mixed 1 1.1 veloce_y nordwind_g
+feature offices right 1980 2140 50 40 55
+feature tvtower left 1850 1850 6 7
+
+# --- the chicane (2150..2340)
+feature paint right 2150 2225 1.3 3.0 yellow
+feature paint left 2255 2340 1.3 3.0 yellow
+feature tyrewall left 2170 2225 2 1.05 1
+feature tyrewall right 2260 2320 2 1.05 1
+feature grandstand left 2165 2245 10 9 0 0.9 0.5 solaria_w
+feature grandstand right 2250 2345 14 9 1 0.93 0.55 solaria_w
+feature screen right 2360 2360 14 16
+feature hoarding both 2130 2460 mixed 0 0.95 solaria_w nordwind_w rr2_k
+feature bridge both 2430 2430 solaria_w
+
+# --- the back section (2400..3070): the business park and car parks outside, park inside
+feature offices right 2380 2940 60 50 62
+feature parking right 2450 2650 22 4 0.85
+feature parking right 2720 2900 24 4 0.8
+feature serviceroad right 2340 3060 9 5
+feature serviceroad left 1900 2460 12 4
+feature crowd left 2620 2720 7 15 0.35 0.5
+feature tents right 2660 2710 14 9
+feature grandstand left 2760 2840 9 9 2 0.9 0.5 meridio_w
+feature hoarding both 2460 3100 mixed 0 0.95 meridio_w aurelia_n kestrel_t
+feature hoarding both 2800 2900 meridio_w 1 1.1
+feature grandstand right 3065 3069 3 6 0
+feature paint right 2660 2790 1.3 2.6 blue
+feature paint left 2930 3020 1.3 2.6 yellow
+
+# --- all round
+feature fence both 660 2960 4
+feature fence left 2960 0 4
+feature fence left 500 660 4
+feature marshal both 520 3100 190
+feature poles right 500 3100 55 3.4 10 0
+feature poles left 500 3100 90 3.4 7 1
+feature tvtower right 870 2900 24 7 520
+
+# ================ round 3: the inside of the lap, and the landmarks
+style kerbs blue yellow
+style buildings 2 9
+style grass 0.02 0.6 0.7
+
+# --- the landmarks: a footbridge hung from a leaning yellow arch at the end of the main straight, and the observation tower inside turn 1
+feature archbridge both 560 560 7.4 23 0.62 0.38 0.02
+feature spire left 700 700 34 46 0.62 0.38 0.02
+
+# --- service roads, and tracks worn between them
+feature lane left 540 1150 9 12 4 0 1
+feature lane left 640 652 12 90 3.6 1 5
+feature lane left 700 1120 48 56 3 2 6
+feature lane left 1185 1440 40 34 3.4 1 3
+feature lane left 1760 2140 30 24 3.4 1 5
+feature lane left 1990 2004 16 80 3 2 5
+feature lane left 2460 3060 12 10 4.2 0 1
+feature lane left 2520 3000 52 90 3.2 1 8
+feature lane left 2700 2712 16 120 3 2 6
+feature lane right 1190 1660 10 14 3.6 1 2
+feature lane right 1400 1412 14 90 3 2 4
+feature lane right 1980 2330 44 24 3.4 1 4
+# --- yards and odds and ends, thickest at the corners
+feature depot left 620 660 16
+feature depot left 860 1000 18 95
+feature depot left 1090 1130 18
+feature depot left 1800 1900 14 95
+feature depot left 2090 2130 14
+feature depot left 2380 2420 20
+feature depot left 2560 2600 20
+feature depot left 2900 2960 18
+feature depot right 1230 1290 16
+feature depot right 1460 1520 18
+feature depot right 2085 2125 14
+feature scatter left 560 1140 14 60 24
+feature scatter left 1720 2440 14 50 27
+feature scatter left 2460 3060 15 70 28
+feature scatter right 1190 1660 15 50 26
+# --- earth banks, water, rough ground
+feature earthbank left 900 1080 34 3 15
+feature earthbank left 1940 2080 26 3 14
+feature earthbank left 2600 2760 18 2.6 13
+feature earthbank right 1540 1690 14 3 14
+feature earthbank right 1960 2060 22 3 14
+feature pond left 780 780 54 24 13
+feature pond left 2860 2860 60 34 18
+feature pond right 1340 1340 24 22 11
+feature patches left 540 1160 8 80 26 7 0
+feature patches left 1700 2450 8 70 28 7 0
+feature patches left 2450 3080 8 120 30 8 0
+feature patches both 1180 1690 8 60 26 7 0
+feature patches right 1960 3070 14 60 34 8 0
+feature patches left 540 3080 20 130 46 13 3
+feature patches right 1180 3060 20 90 44 12 3
+feature patches left 540 3080 16 120 60 12 4
+feature parking left 2980 3060 40 4 0.7
+feature camping left 2640 2800 62 40 0.4

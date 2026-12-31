@@ -115,9 +115,9 @@ if(RR_BUILD_VIEWER)
     apps/viewer/surface_sound.cpp
     apps/viewer/race_audio.cpp
     apps/viewer/menu.cpp
-    apps/viewer/hud_test.cpp apps/viewer/hud_results.cpp apps/viewer/hud_menu.cpp
+    apps/viewer/hud_test.cpp apps/viewer/hud_results.cpp apps/viewer/hud_menu.cpp apps/viewer/hud_follow.cpp
     apps/viewer/test_figures.cpp
-    apps/viewer/liveries.cpp apps/viewer/short_names.cpp apps/viewer/hud_icons.cpp
+    apps/viewer/liveries.cpp apps/viewer/short_names.cpp
     apps/viewer/scenery.cpp)
   target_link_libraries(rr_viewer PRIVATE rr_core raylib)
   target_compile_options(rr_viewer PRIVATE ${RR_WARNINGS} $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-missing-field-initializers>)
@@ -130,7 +130,12 @@ if(RR_BUILD_VIEWER)
   add_library(rr_gfx STATIC
     apps/trackview/gfx.cpp
     apps/trackview/track_scene.cpp
-    apps/trackview/track_features.cpp)
+    apps/trackview/track_features.cpp
+    apps/trackview/venue.cpp
+    apps/trackview/buildings.cpp
+    apps/trackview/venue_a.cpp
+    apps/trackview/venue_b.cpp
+    apps/trackview/atmosphere.cpp)
   target_include_directories(rr_gfx PUBLIC apps/trackview)
   target_link_libraries(rr_gfx PUBLIC rr_core raylib)
   target_compile_options(rr_gfx PRIVATE ${RR_WARNINGS} $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-missing-field-initializers>)
@@ -151,11 +156,13 @@ if(RR_BUILD_VIEWER)
     apps/viewer/main.cpp
     apps/viewer/director.cpp
     apps/viewer/hud.cpp apps/viewer/hud_results.cpp apps/viewer/hud_menu.cpp apps/viewer/hud_test.cpp
+    apps/viewer/hud_follow.cpp
     apps/viewer/menu.cpp apps/viewer/test_figures.cpp apps/viewer/liveries.cpp
-    apps/viewer/short_names.cpp apps/viewer/hud_icons.cpp
+    apps/viewer/short_names.cpp
     apps/viewer/engine_sound.cpp apps/viewer/surface_sound.cpp apps/viewer/race_audio.cpp
     apps/viewer/effects.cpp
     apps/viewer2/renderer2.cpp
+    apps/viewer2/presets.cpp
     apps/viewer2/decals.cpp
     apps/viewer2/car_render.cpp)
   target_compile_definitions(rr_viewer2 PRIVATE RR2_RENDERER=1)
@@ -183,6 +190,22 @@ add_executable(test_tyres tests/tyres/main.cpp)
 target_link_libraries(test_tyres PRIVATE rr_core)
 target_compile_options(test_tyres PRIVATE ${RR_WARNINGS})
 add_test(NAME tyres COMMAND test_tyres)
+if(TARGET rr_gfx)
+  # every program of the 3D viewer compiles, the rain and floodlight ones too; skipped where there is no display
+  add_executable(test_shaders tests/shaders/main.cpp)
+  target_link_libraries(test_shaders PRIVATE rr_gfx)
+  target_compile_options(test_shaders PRIVATE ${RR_WARNINGS} $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-missing-field-initializers>)
+  if(APPLE)
+    target_link_libraries(test_shaders PRIVATE "-framework IOKit" "-framework Cocoa" "-framework OpenGL")
+  endif()
+  find_program(RR_XVFB_RUN xvfb-run)  # a display of its own, on machines without one
+  if(RR_XVFB_RUN AND NOT APPLE AND NOT WIN32)
+    add_test(NAME shaders COMMAND ${RR_XVFB_RUN} -a -s "-screen 0 640x480x24" $<TARGET_FILE:test_shaders>)
+  else()
+    add_test(NAME shaders COMMAND test_shaders)
+  endif()
+  set_tests_properties(shaders PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endif()
 if(RR_BUILD_BOTS)
   add_test(NAME race_smoke
     COMMAND rr_race --laps 1 --quiet --car simple --car gapfollow --car racingline

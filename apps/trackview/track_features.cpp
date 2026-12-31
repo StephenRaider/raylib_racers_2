@@ -1,7 +1,5 @@
-// What a track file's "feature" lines build beside the track: tyre walls, catch fences, marshal
-// posts, grandstands, buildings, footbridges, hoardings and distant flat skylines (the
-// houses of a village, a row of towers) that fake a town beyond the hills. All of it is generated here
-// from plain boxes and a few small textures drawn in code, so there are no model files to credit.
+// Two kinds of "feature" lines: buildings (a village by the track) and distant flat skylines (the houses of a village,
+// a row of towers) that fake a town beyond the hills. The rest of the trackside is venue.cpp's.
 #include "track_scene.hpp"
 
 #include <algorithm>
@@ -107,38 +105,6 @@ void block(gfx::MeshBuilder& mb, const Vector3 c[8], bool bottom = false, float 
     if (bottom) face(c[0], c[1], c[2], c[3], aoLow, aoLow, aoLow, aoLow);
 }
 
-// A vertical cylinder (a stack of tyres): n sides and a top.
-void cylinder(gfx::MeshBuilder& mb, Vector3 base, float r, float h, int n, unsigned char tint) {
-    mb.reserve(n * 4 + n + 2);
-    for (int k = 0; k < n; ++k) {
-        float a0 = 2 * PI * k / n, a1 = 2 * PI * (k + 1) / n;
-        Vector3 d0 = {std::cos(a0), 0, std::sin(a0)}, d1 = {std::cos(a1), 0, std::sin(a1)};
-        Vector3 p0 = Vector3Add(base, Vector3Scale(d0, r)), p1 = Vector3Add(base, Vector3Scale(d1, r));
-        Vertex v[4] = {vert(p0, d0, {r * a0, 0}), vert(p1, d1, {r * a1, 0}), vert(Vector3Add(p1, {0, h, 0}), d1, {r * a1, h}),
-                       vert(Vector3Add(p0, {0, h, 0}), d0, {r * a0, h})};
-        int id[4];
-        for (int q = 0; q < 4; ++q) {
-            v[q].c[0] = v[q].c[1] = v[q].c[2] = tint;
-            v[q].c[3] = q < 2 ? 150 : 255;
-            id[q] = mb.add(v[q]);
-        }
-        mb.tri(id[0], id[2], id[1]);
-        mb.tri(id[0], id[3], id[2]);
-    }
-    Vertex c = vert(Vector3Add(base, {0, h, 0}), {0, 1, 0}, {0, 0});
-    c.c[0] = c.c[1] = c.c[2] = tint;
-    int ic = mb.add(c);
-    int first = -1;
-    for (int k = 0; k <= n; ++k) {
-        float a = 2 * PI * k / n;
-        Vertex v = vert(Vector3Add(base, {std::cos(a) * r, h, std::sin(a) * r}), {0, 1, 0}, {std::cos(a) * r, std::sin(a) * r});
-        v.c[0] = v.c[1] = v.c[2] = tint;
-        int id = mb.add(v);
-        if (first >= 0) mb.tri(ic, id, id - 1);
-        first = id;
-    }
-}
-
 // ---- the skyline texture: rows of flat house or tower silhouettes, alpha outside them
 
 void rect(Image* im, int x, int y, int w, int h, Color c) { ImageDrawRectangle(im, x, y, w, h, c); }
@@ -228,29 +194,10 @@ Image makeSkyline(int style, int seed) {
 
 }  // namespace
 
-// ---------------------------------------------------------------- what the feature lines cover
-
-const rr::Track::Feature* TrackScene::featureAt(const char* kind, float s, int side) const {
-    for (const rr::Track::Feature& f : tr_->features())
-        if (f.kind == kind && (f.side == 0 || f.side == side) && tr_->inSpan(s, f.s0, f.s1)) return &f;
-    return nullptr;
-}
-
-float TrackScene::forestBias(float s, int side) const {
-    float v = -1.0f;
-    for (const rr::Track::Feature& f : tr_->features()) {
-        if (f.kind != "forest" && f.kind != "clearing") continue;
-        if ((f.side != 0 && f.side != side) || !tr_->inSpan(s, f.s0, f.s1)) continue;
-        v = f.kind == "clearing" ? 0.0f : (f.args.empty() ? 1.0f : f.args[0]);
-    }
-    return v;
-}
-
 // ---------------------------------------------------------------- build
 
-void TrackScene::buildFeatures(const std::string& assetsDir) {
+void TrackScene::buildFeatures(const std::string&) {
     const rr::Track& tr = *tr_;
-    if (tr.features().empty()) return;
     const float L = tr.length();
     auto TP = [&](float s, float lat, float h) { return W(tr.pointAt(s, lat), h); };
     auto ground = [&](float s, float lat) {
@@ -264,103 +211,20 @@ void TrackScene::buildFeatures(const std::string& assetsDir) {
                         TP(s0, l0, h1), TP(s1, l0, h1), TP(s1, l1, h1), TP(s0, l1, h1)};
         block(mb, c, bottom, ao);
     };
-    gfx::MeshBuilder wallA, wallB, roofA, roofB, roofW, glassF, steelF, whiteF, tyresF, fenceF, orangeF, seatsA, seatsB, seatsC,
-        ad[4], skylineMb;
+    gfx::MeshBuilder wallA, wallB, roofA, roofB, glassF, skylineMb;
     auto spanOf = [&](const rr::Track::Feature& f) {
         float d = std::fmod(f.s1 - f.s0, L);
         return d < 0 ? d + L : d;
     };
     auto arg = [](const rr::Track::Feature& f, size_t i, float dflt) { return i < f.args.size() ? f.args[i] : dflt; };
-    int stand = 0, bld = 0, nSky = 0;
-    for (const rr::Track::Feature& f : tr.features()) {
+    int bld = 0, nSky = 0;
+    for (const rr::Track::Feature& f : features_) {
         const float len = spanOf(f);
         for (int side : {1, -1}) {
             if (f.side != 0 && f.side != side) continue;
-            // ---- tyre walls in front of the barrier: columns of stacked tyres, white-banded every fourth
-            if (f.kind == "tyrewall") {
-                const int rows = std::max(1, (int)arg(f, 0, 1));
-                const float h = arg(f, 1, 0.95f);
-                for (float d = 0; d <= len; d += 0.62f) {
-                    const float st = f.s0 + d;
-                    const auto& a = tr.at(tr.indexAt(st));
-                    const float base = side * (tr.barrierOffset(st, side, a.halfWidth) - 0.4f);
-                    const int stack = (int)std::floor(d / 0.62f);
-                    for (int r = 0; r < rows; ++r) {
-                        const float lo = base - side * r * 0.56f;
-                        const float so = st + (r % 2) * 0.31f;
-                        cylinder(tyresF, TP(so, lo, ground(so, lo) - 0.05f), 0.3f, h, 10, (stack / 4) % 2 ? 255 : 40);
-                    }
-                }
-            }
-            // ---- a catch fence behind the barrier
-            else if (f.kind == "fence") {
-                const float h = arg(f, 0, 4.0f);
-                for (float d = 0; d < len; d += 4.0f) {
-                    const float s = f.s0 + d, e = f.s0 + std::min(d + 4.0f, len);
-                    const float off = side * (tr.barrierOffset(s, side, tr.at(tr.indexAt(s)).halfWidth) + 0.29f);
-                    const float offE = side * (tr.barrierOffset(e, side, tr.at(tr.indexAt(e)).halfWidth) + 0.29f);
-                    const float h0 = ground(s, off), h1 = ground(e, offE);
-                    quad(fenceF, TP(s, off, h0), TP(e, offE, h1), TP(e, offE, h1 + h), TP(s, off, h0 + h), {s, 0}, {e, 0}, {e, h}, {s, h});
-                    blk(steelF, s, s + 0.08f, off - 0.04f, off + 0.04f, h0 - 0.3f, h0 + h + 0.1f);
-                }
-            }
-            // ---- marshal posts: a white hut with an orange roof, a window to the track and a flag pole
-            else if (f.kind == "marshal") {
-                const float spacing = arg(f, 0, 250.0f);
-                for (float d = (side > 0 ? 0.3f : 0.8f) * spacing; d < len; d += spacing) {
-                    const float st = f.s0 + d;
-                    const auto& sm = tr.at(tr.indexAt(st));
-                    const float lat = side * (tr.barrierOffset(st, side, sm.halfWidth) + 3.4f);
-                    const float g = ground(st, lat) + 0.02f;
-                    blk(whiteF, st - 1.1f, st + 1.1f, lat - 1.1f, lat + 1.1f, g - 0.5f, g + 2.4f, false, 0.6f);
-                    blk(orangeF, st - 1.4f, st + 1.4f, lat - 1.4f, lat + 1.4f, g + 2.4f, g + 2.65f, true);
-                    blk(glassF, st - 0.7f, st + 0.7f, lat - side * 1.1f, lat - side * 1.16f, g + 1.1f, g + 1.95f);
-                    blk(steelF, st + 1.6f, st + 1.7f, lat - 0.05f, lat + 0.05f, g - 0.2f, g + 5.0f);
-                    blk(orangeF, st + 1.7f, st + 2.9f, lat - 0.015f, lat + 0.015f, g + 4.1f, g + 5.0f);
-                }
-            }
-            // ---- a grandstand: stepped concrete, rows of coloured seats, a cantilever roof when tall
-            else if (f.kind == "grandstand") {
-                const int rows = std::clamp((int)arg(f, 0, 8), 3, 24);
-                const float setback = arg(f, 1, 6.0f);
-                const float depth = 0.9f, rise = 0.46f, base = 0.9f;
-                gfx::MeshBuilder& seats = (stand % 3 == 0) ? seatsA : (stand % 3 == 1) ? seatsB : seatsC;
-                const int sid = stand++;
-                float lastG = 0, firstG = 0;
-                for (float a = f.s0; a < f.s0 + len - 0.1f; a += 10.0f) {
-                    const float e = std::min(a + 10.0f, f.s0 + len);
-                    const float L0 = tr.barrierOffset(a, side, tr.at(tr.indexAt(a)).halfWidth) + setback;
-                    auto lat = [&](float r) { return side * (L0 + r * depth); };
-                    const float g0 = std::min({ground(a, lat(0)), ground(e, lat(0)), ground(a, lat(rows)), ground(e, lat(rows))}) + 0.02f;
-                    if (a == f.s0) firstG = g0;
-                    lastG = g0;
-                    for (int r = 0; r < rows; ++r) {
-                        const float top = g0 + base + r * rise;
-                        blk(whiteF, a, e, lat((float)r), lat(r + 1.0f), g0 - 3.0f, top, false, 0.7f);
-                        blk(seats, a + 0.2f, e - 0.2f, lat(r + 0.28f), lat(r + 0.78f), top, top + 0.42f);
-                    }
-                    const float back = lat((float)rows);
-                    const float topRow = g0 + base + rows * rise;
-                    blk(whiteF, a, e, back, back + side * 0.4f, g0 - 3.0f, topRow + (rows >= 6 ? 3.2f : 1.2f), false, 0.7f);
-                    if (rows >= 6) {
-                        blk(whiteF, a, a + 0.4f, back - side * 0.2f, back + side * 0.2f, topRow, topRow + 3.6f);
-                        Vector3 c[8] = {TP(a, back + side * 0.4f, topRow + 3.6f), TP(e, back + side * 0.4f, topRow + 3.6f),
-                                        TP(e, lat(-1.5f / depth), topRow + 4.6f), TP(a, lat(-1.5f / depth), topRow + 4.6f),
-                                        TP(a, back + side * 0.4f, topRow + 3.85f), TP(e, back + side * 0.4f, topRow + 3.85f),
-                                        TP(e, lat(-1.5f / depth), topRow + 4.85f), TP(a, lat(-1.5f / depth), topRow + 4.85f)};
-                        block(roofW, c, true, 0.7f);
-                    }
-                }
-                // the closed ends
-                for (int end = 0; end < 2; ++end) {
-                    const float s = end ? f.s0 + len : f.s0 - 0.4f;
-                    const float L0 = tr.barrierOffset(s, side, tr.at(tr.indexAt(s)).halfWidth) + setback;
-                    const float g = (end ? lastG : firstG);
-                    blk(whiteF, s, s + 0.4f, side * L0, side * (L0 + rows * depth + 0.4f), g - 3.0f, g + base + rows * rise + (rows >= 6 ? 3.2f : 1.2f));
-                }
-            }
             // ---- a building: walls with window panes by the floor, a pitched roof
-            else if (f.kind == "building") {
+            if (f.kind == "building" && style_.buildings == 2) continue;  // (Kit::hall in venue.cpp)
+            if (f.kind == "building") {
                 const float h = arg(f, 0, 12.0f), setback = arg(f, 1, 14.0f), dep = arg(f, 2, 16.0f);
                 const int id = bld++;
                 const float mid = f.s0 + len * 0.5f;
@@ -388,89 +252,6 @@ void TrackScene::buildFeatures(const std::string& assetsDir) {
                 tri(wall, TP(f.s0 + len, l0, g + h), TP(f.s0 + len, l1, g + h), TP(f.s0 + len, lm, g + h + rise), TP(f.s0 + len + 1, lm, g + h));
                 // a chimney
                 blk(wallB, f.s0 + len * 0.7f, f.s0 + len * 0.7f + 0.8f, lm - 0.4f, lm + 0.4f, g + h, g + h + rise + 1.4f);
-            }
-            // ---- a footbridge over the track: a deck on pillars with railings and a banner
-            else if (f.kind == "bridge") {
-                if (side < 0) continue;  // one bridge spans both sides: built once
-                const float s = f.s0;
-                const auto& sm = tr.at(tr.indexAt(s));
-                const float lw = tr.barrierOffset(s, 1, sm.halfWidth) + 2.6f, rw = tr.barrierOffset(s, -1, sm.halfWidth) + 2.6f;
-                const float deckY = sm.z + 7.2f;
-                const float hw = 2.6f;  // half the deck's length along the track
-                // pillars (two a side), a little below the ground out there
-                for (int sd : {1, -1}) {
-                    const float lat = sd * (sd > 0 ? lw : rw);
-                    for (float so : {-hw + 0.5f, hw - 0.5f}) {
-                        const float gb = ground(s + so, lat) - 3.0f;
-                        blk(whiteF, s + so - 0.5f, s + so + 0.5f, lat - 0.5f, lat + 0.5f, gb, deckY, false, 0.8f);
-                    }
-                }
-                blk(whiteF, s - hw, s + hw, -rw - 0.8f, lw + 0.8f, deckY, deckY + 0.7f, true, 0.8f);
-                // railings and a banner
-                for (float so : {-hw, hw - 0.12f}) blk(steelF, s + so, s + so + 0.12f, -rw - 0.8f, lw + 0.8f, deckY + 0.7f, deckY + 1.5f);
-                blk(orangeF, s - hw - 0.1f, s - hw + 0.02f, -rw - 0.8f, lw + 0.8f, deckY + 1.5f, deckY + 3.3f);
-                blk(whiteF, s + hw - 0.02f, s + hw + 0.1f, -rw - 0.8f, lw + 0.8f, deckY + 1.5f, deckY + 3.3f);
-            }
-            // ---- hoardings: advertising boards along the fence, a few colours
-            else if (f.kind == "billboard") {
-                const float bl = arg(f, 0, 6.0f);
-                int k = 0;
-                for (float d = 0; d + bl <= len; d += bl + 0.5f, ++k) {
-                    const float st = f.s0 + d;
-                    const float lat = side * (tr.barrierOffset(st, side, tr.at(tr.indexAt(st)).halfWidth) + 0.9f);
-                    const float g = ground(st, lat);
-                    blk(ad[(k + (int)std::floor(f.s0 / 37.0f)) % 4], st, st + bl, lat - 0.05f, lat + 0.05f, g + 0.5f, g + 2.0f);
-                    blk(whiteF, st + bl * 0.1f, st + bl * 0.9f, lat - side * 0.056f, lat - side * 0.06f, g + 0.95f, g + 1.1f);
-                    blk(steelF, st + 0.3f, st + 0.4f, lat - 0.04f, lat + 0.04f, g - 0.2f, g + 0.5f);
-                    blk(steelF, st + bl - 0.4f, st + bl - 0.3f, lat - 0.04f, lat + 0.04f, g - 0.2f, g + 0.5f);
-                }
-            }
-            // ---- the paddock behind the garages: team tents and transporters in two rows
-            else if (f.kind == "paddock") {
-                int k = 0;
-                for (float d = 6.0f; d + 14.0f < len; d += 16.0f, ++k) {
-                    const float st = f.s0 + d;
-                    const auto& sm = tr.at(tr.indexAt(st));
-                    for (int row = 0; row < 2; ++row) {
-                        const float r = rnd(k, row, 71);
-                        if (r < 0.15f) continue;
-                        if (21.0f + row * 15.0f + 14.0f > pitReach(st)) continue;  // not where the slab stops short
-                        const float l0 = side * (sm.halfWidth + rr::Track::kPitBarrier + 21.0f + row * 15.0f);
-                        const float l1 = l0 + side * (r < 0.55f ? 6.0f : 2.6f);
-                        const float g = ground(st, l0) + 0.02f;
-                        if (r < 0.55f) {  // a tent: white walls, a low roof with an overhang, a team stripe
-                            blk(whiteF, st, st + 9.0f, l0, l1, g, g + 2.7f, false, 0.7f);
-                            blk(ad[k % 4], st - 0.5f, st + 9.5f, l0 - side * 0.5f, l1 + side * 0.5f, g + 2.7f, g + 3.05f, true);  // a team-coloured roof
-                            blk(glassF, st + 1.0f, st + 8.0f, l0 - side * 0.02f, l0 + side * 0.04f, g + 0.2f, g + 2.2f);   // the open front
-                        } else {  // a transporter: box trailer and a cab
-                            blk(ad[(k + 1) % 4], st + 2.8f, st + 14.0f, l0, l1, g + 0.7f, g + 3.9f, true, 0.7f);
-                            blk(whiteF, st + 2.8f, st + 14.0f, l0 - side * 0.01f, l1 + side * 0.01f, g + 2.3f, g + 3.0f);
-                            for (float wx : {st + 4.0f, st + 11.8f}) blk(tyresF, wx, wx + 1.0f, l0 - side * 0.1f, l1 + side * 0.1f, g, g + 0.9f);
-                            blk(steelF, st, st + 2.7f, l0, l1, g + 0.7f, g + 3.0f, true);
-                            blk(glassF, st - 0.02f, st + 0.1f, l0 + side * 0.2f, l1 - side * 0.2f, g + 1.7f, g + 2.7f);
-                            blk(steelF, st, st + 14.0f, l0 + side * 0.1f, l1 - side * 0.1f, g + 0.15f, g + 0.7f);  // the chassis
-                        }
-                    }
-                }
-            }
-            // ---- brake markers before the slower corners: 150, 100 and 50 m boards with one to three bars
-            else if (f.kind == "brakeboards") {
-                for (const RRTurn& turn : tr.turns()) {
-                    if (turn.min_radius > 110.0f || !tr.inSpan(turn.start_s, f.s0, f.s1)) continue;
-                    for (int k = 0; k < 3; ++k) {
-                        const float st = turn.start_s - 150.0f + 50.0f * k;
-                        const float lat = side * (tr.at(tr.indexAt(st)).halfWidth + 3.0f);
-                        const float g = ground(st, lat);
-                        blk(whiteF, st - 0.05f, st + 0.05f, lat - 0.45f, lat + 0.45f, g + 0.9f, g + 1.9f);
-                        for (int b = 0; b <= k; ++b) {  // 150: one bar, 100: two, 50: three
-                            const float bs = st - 0.075f;
-                            const float ll = lat - 0.3f + b * 0.25f;
-                            blk(orangeF, bs, bs + 0.03f, ll, ll + 0.12f, g + 1.0f, g + 1.8f);
-                            blk(orangeF, st + 0.045f, st + 0.075f, ll, ll + 0.12f, g + 1.0f, g + 1.8f);
-                        }
-                        blk(steelF, st - 0.03f, st + 0.03f, lat - 0.04f, lat + 0.04f, g - 0.2f, g + 0.9f);
-                    }
-                }
             }
             // ---- a flat skyline far off: houses or towers on a cut-out, to fake a town beyond the hills
             else if (f.kind == "skyline") {
@@ -521,7 +302,6 @@ void TrackScene::buildFeatures(const std::string& assetsDir) {
         m.normalStrength = 0.5f;
         return m;
     };
-    part(whiteF, concrete({1.05f, 1.05f, 1.05f}), true);
     part(wallA, concrete({0.95f, 0.88f, 0.76f}), true);
     part(wallB, concrete({0.66f, 0.34f, 0.26f}), true);
     {
@@ -531,15 +311,6 @@ void TrackScene::buildFeatures(const std::string& assetsDir) {
         m.tint = {0.2f, 0.22f, 0.25f};
         part(roofB, m, true);
     }
-    part(orangeF, concrete({1.0f, 0.38f, 0.05f}, 0.6f), true);
-    part(roofW, concrete({0.82f, 0.85f, 0.9f}, 0.55f, 4.0f), true);
-    part(seatsA, concrete({0.08f, 0.22f, 0.6f}, 0.45f, 1.0f), true);
-    part(seatsB, concrete({0.62f, 0.07f, 0.06f}, 0.45f, 1.0f), true);
-    part(seatsC, concrete({0.06f, 0.38f, 0.16f}, 0.45f, 1.0f), true);
-    {
-        const Vector3 tints[4] = {{0.9f, 0.1f, 0.1f}, {0.08f, 0.3f, 0.85f}, {0.95f, 0.78f, 0.08f}, {0.9f, 0.9f, 0.92f}};
-        for (int k = 0; k < 4; ++k) part(ad[k], concrete(tints[k], 0.5f, 2.0f), true);
-    }
     {
         gfx::Material m;
         m.layer[0] = &metal_;
@@ -548,40 +319,6 @@ void TrackScene::buildFeatures(const std::string& assetsDir) {
         m.roughness = 0.08f;
         m.normalStrength = 0.0f;
         part(glassF, m, true);
-        m.scale[0] = 2.0f;
-        m.tint = {0.7f, 0.72f, 0.75f};
-        m.roughness = 0.6f;
-        m.normalStrength = 1.0f;
-        part(steelF, m, true);
-    }
-    {
-        gfx::Material m;
-        m.layer[0] = &rubber_;
-        m.scale[0] = 0.6f;
-        m.vertexTint = true;
-        m.tint = {0.35f, 0.35f, 0.35f};
-        part(tyresF, m, true);
-    }
-    if (fenceF.vertexCount() > 0) {
-        if (!chain_.ok()) {
-            Texture2D ct = LoadTexture((assetsDir + "/materials/chainlink/albedo.png").c_str());
-            if (ct.id) {
-                GenTextureMipmaps(&ct);
-                SetTextureFilter(ct, TEXTURE_FILTER_TRILINEAR);
-                SetTextureWrap(ct, TEXTURE_WRAP_REPEAT);
-                chain_ = gfx::flatTextureSet(ct, 0.5f);
-            }
-        }
-        if (chain_.ok()) {
-            gfx::Material m;
-            m.layer[0] = &chain_;
-            m.scale[0] = 1.0f;
-            m.alphaCut = 0.35f;
-            m.doubleSided = true;
-            m.metalness = 0.0f;
-            m.tint = {1.8f, 1.8f, 1.85f};
-            part(fenceF, m, true, chain_.albedo.id);
-        }
     }
     if (nSky > 0 && skyline_.ok()) {
         gfx::Material m;

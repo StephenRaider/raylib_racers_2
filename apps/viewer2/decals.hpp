@@ -17,19 +17,38 @@ public:
 
 private:
     void init();
-    void buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Mesh>& out);
-    void buildRubber(const rr::Race& race, const rr::TrackRubber& rub);
+    // One step of a wheel's mark: both ends with the direction across the band there and how strong it is (0..1).
+    struct End { Vector3 p{}, n{}; float k = 0; };
+    struct Step { End a, b; float w = 0; Color c{}; bool seen = false; };
+    static constexpr int kLinkSteps = 48;  // how much further on in the list a wheel's next step is looked for
+    std::vector<Step> steps_;              // (of the list last built, with the links between its steps)
+    std::vector<int> next_, prev_, run_;
+    void linkMarks(const std::vector<Effects::Mark>& marks);
+    // Marks in blocks of kBlock, in the order they lie in the list (a ring): only the blocks that changed are built again.
+    static constexpr size_t kBlock = 200;
+    struct Block {
+        std::vector<Mesh> meshes;
+        BoundingBox box{};
+        std::vector<Step> of;  // what it was built from
+    };
+    void buildMarks(const std::vector<Effects::Mark>& marks, std::vector<Block>& out);
+    void drawMarks(gfx::Renderer& gr, const std::vector<Block>& blocks, const gfx::Material& mat);
     void unload(std::vector<Mesh>& m);
 
     bool ready_ = false;
     gfx::TextureSet flat_{}, puff_{};
     gfx::Material matRubber_, matMarks_, matTracks_, matDust_;
-    std::vector<Mesh> skids_, tracks_;
+    std::vector<Block> skids_, tracks_;
     unsigned skidVer_ = ~0u;
     int skidAge_ = 0;
-    struct Chunk { Mesh mesh; BoundingBox box; };
+    struct Chunk {
+        std::vector<Mesh> meshes;
+        BoundingBox box{};
+        std::vector<Vector3> pos;  // the corners, once
+        std::vector<float> cell;   // the opacities it was built from
+    };
+    void buildRubber(Chunk& ch, int c0, const rr::Race& race, const rr::TrackRubber& rub);
     std::vector<Chunk> rubber_;
     const rr::Race* race_ = nullptr;
-    unsigned rubberVer_ = ~0u;
-    int rubberAge_ = 0;
+    int rubberNext_ = 0;
 };

@@ -1,6 +1,7 @@
 // The setup menu: session tabs, cards of settings, the grid and team stats pages,
 // championship setup and the season page, and the drop-downs and dialogs.
 #include "hud.hpp"
+#include "hud_style.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -8,26 +9,22 @@
 
 #include "liveries.hpp"
 
+using namespace style;
+
 namespace {
 
-const Color kText = {238, 240, 245, 255};
-const Color kDim = {150, 157, 172, 255};
-const Color kFaint = {98, 104, 118, 255};
-const Color kAccent = {255, 196, 40, 255};
-const Color kInk = {20, 20, 24, 255};       // text on the accent colour
-const Color kCard = {16, 19, 27, 255};
-const Color kWell = {30, 34, 46, 255};      // inputs and buttons
-const Color kWellHi = {44, 50, 66, 255};
-const Color kLine = {255, 255, 255, 22};
-const Color kGood = {90, 200, 120, 255};
-const Color kBad = {240, 110, 70, 255};
 
 bool hover(Rectangle r) { return CheckCollisionPointRec(GetMousePosition(), r); }
 
-float rnd(Rectangle r, float px) { return px / std::max(1.0f, std::min(r.width, r.height)); }
+// A control's lower edge: a hairline, red and thicker where the keys are.
+void edge(Rectangle r, bool focus) {
+    if (focus) DrawRectangleRec({r.x, r.y + r.height - 3, r.width, 3}, kAccent);
+    else DrawRectangleRec({r.x, r.y + r.height - 1, r.width, 1}, kLine);
+}
 
 // Tabs in display order: quick race, weekend, championship, testing.
 const int kTabSession[] = {0, 1, 3, 2};
+const char* kTyre[] = {"Auto", "Soft", "Medium", "Hard"};
 const char* kTabName[] = {"Quick race", "Race weekend", "Championship", "Testing"};
 
 std::string driverLabel(int slot, const std::string& name) {
@@ -43,81 +40,90 @@ Color slotColor(int slot) {
 
 // ---------------------------------------------------------------- widgets
 
+void Hud::menuShade(float middle) {
+    const int w = GetScreenWidth(), h = GetScreenHeight(), side = (int)(w * 0.42f);
+    const Color dark = Fade(BLACK, 0.80f), mid = Fade(BLACK, middle);
+    DrawRectangleGradientH(0, 0, side, h, dark, mid);
+    DrawRectangle(side, 0, w - 2 * side, h, mid);
+    DrawRectangleGradientH(w - side, 0, side, h, mid, dark);
+    DrawRectangleGradientV(0, 0, w, 150, Fade(BLACK, 0.55f), BLANK);
+}
+
 void Hud::card(Rectangle r, const char* title, const char* sub) {
-    DrawRectangleRounded(r, rnd(r, 14), 8, Fade(kCard, 0.93f));
-    DrawRectangleRoundedLinesEx(r, rnd(r, 14), 8, 1.0f, kLine);
+    DrawRectangleRec(r, Fade(kCard, 0.74f));
+    DrawRectangleRec({r.x, r.y, r.width, 1}, kLine);
     if (!title) return;
-    text(title, r.x + 22, r.y + 18, 13, kAccent, true);
-    if (sub) textRight(sub, r.x + r.width - 22, r.y + 18, 13, kDim);
+    DrawRectangleRec({r.x, r.y, 46, 3}, kAccent);
+    text(title, r.x + 20, r.y + 14, 19, kText, true);
+    if (sub) textRight(sub, r.x + r.width - 20, r.y + 18, 14, kDim);
 }
 
 void Hud::button(Rectangle r, const char* label, int style, bool focus, int row, std::vector<MenuHit>& hits, int value) {
     const bool hot = hover(r) || focus;
-    Color fill = style == 0 ? (hot ? Color{255, 214, 90, 255} : kAccent) : style == 1 ? (hot ? kWellHi : kWell)
-                                                                                     : (hot ? Fade(WHITE, 0.08f) : BLANK);
-    DrawRectangleRounded(r, rnd(r, 10), 8, fill);
-    if (style == 2) DrawRectangleRoundedLinesEx(r, rnd(r, 10), 8, 1.2f, hot ? Fade(kText, 0.5f) : Fade(kDim, 0.35f));
-    if (focus && style != 0) DrawRectangleRoundedLinesEx(r, rnd(r, 10), 8, 2.0f, kAccent);
-    const float size = style == 0 ? std::min(24.0f, r.height * 0.42f) : 16;
-    float sz = size;
+    if (style == 0) DrawRectangleRec(r, hot ? Color{255, 52, 56, 255} : kAccent);
+    else {
+        DrawRectangleRec(r, style == 1 ? (hot ? kWellHi : kWell) : (hot ? kWell : BLANK));
+        if (style == 1 || focus) edge(r, focus);
+        else DrawRectangleLinesEx(r, 1, kLine);
+    }
+    float sz = style == 0 ? std::min(24.0f, r.height * 0.42f) : 16;
     while (sz > 11 && width(label, sz, true) > r.width - 16) sz -= 1;
-    text(label, r.x + (r.width - width(label, sz, true)) / 2, r.y + (r.height - sz) / 2 - 1, sz,
-         style == 0 ? kInk : kText, true);
+    text(label, r.x + (r.width - width(label, sz, true)) / 2, r.y + (r.height - sz) / 2, sz, kText, true);
     hits.push_back({r.x, r.y, r.width, r.height, row, 0, value});
 }
 
 void Hud::stepper(Rectangle r, const char* value, bool focus, int row, std::vector<MenuHit>& hits) {
-    DrawRectangleRounded(r, rnd(r, 10), 8, kWell);
-    if (focus) DrawRectangleRoundedLinesEx(r, rnd(r, 10), 8, 2.0f, kAccent);
+    DrawRectangleRec(r, focus ? kWellHi : kWell);
+    edge(r, focus);
     const float b = r.height;
     for (int side = 0; side < 2; ++side) {
         Rectangle k = {side ? r.x + r.width - b : r.x, r.y, b, b};
         const bool hot = hover(k);
-        DrawRectangleRounded({k.x + 4, k.y + 4, k.width - 8, k.height - 8}, 0.4f, 6, hot ? kWellHi : Fade(WHITE, 0.04f));
+        if (hot) DrawRectangleRec(k, kWellHi);
         const float cx = k.x + b / 2, cy = k.y + b / 2;
-        DrawRectangle((int)(cx - 6), (int)(cy - 1), 12, 2, hot || focus ? kText : kDim);  // minus
-        if (side) DrawRectangle((int)(cx - 1), (int)(cy - 6), 2, 12, hot || focus ? kText : kDim);  // plus
+        const Color ic = hot || focus ? kText : kDim;
+        DrawRectangle((int)(cx - 6), (int)(cy - 1), 12, 2, ic);            // minus
+        if (side) DrawRectangle((int)(cx - 1), (int)(cy - 6), 2, 12, ic);  // plus
         hits.push_back({k.x, k.y, k.width, k.height, row, side ? 1 : -1});
     }
     float sz = 19;
     while (sz > 12 && width(value, sz, true) > r.width - 2 * b - 8) sz -= 1;
-    text(value, r.x + (r.width - width(value, sz, true)) / 2, r.y + (r.height - sz) / 2 - 1, sz, kText, true);
+    text(value, r.x + (r.width - width(value, sz, true)) / 2, r.y + (r.height - sz) / 2, sz, kText, true);
     hits.push_back({r.x + b, r.y, r.width - 2 * b, r.height, row, 0});
 }
 
 void Hud::segmented(Rectangle r, const std::vector<const char*>& options, int sel, bool focus, int row,
                     std::vector<MenuHit>& hits) {
-    DrawRectangleRounded(r, rnd(r, 10), 8, kWell);
-    if (focus) DrawRectangleRoundedLinesEx(r, rnd(r, 10), 8, 2.0f, kAccent);
+    DrawRectangleRec(r, kWell);
     const int n = (int)options.size();
     const float w = r.width / n;
     for (int i = 0; i < n; ++i) {
-        Rectangle k = {r.x + i * w + 3, r.y + 3, w - 6, r.height - 6};
-        if (i == sel) DrawRectangleRounded(k, rnd(k, 8), 8, kAccent);
-        else if (hover(k)) DrawRectangleRounded(k, rnd(k, 8), 8, kWellHi);
-        float sz = 15;
+        const Rectangle k = {r.x + i * w, r.y, w, r.height};
+        const bool on = i == sel;
+        if (on || hover(k)) DrawRectangleRec(k, on ? kWellHi : kWell);
+        edge(k, on);
+        float sz = std::min(18.0f, r.height * 0.38f);
         while (sz > 10 && width(options[i], sz, true) > k.width - 8) sz -= 1;
-        text(options[i], k.x + (k.width - width(options[i], sz, true)) / 2, k.y + (k.height - sz) / 2 - 1, sz,
-             i == sel ? kInk : kText, true);
+        text(options[i], k.x + (k.width - width(options[i], sz, true)) / 2, k.y + (k.height - sz) / 2, sz, on || hover(k) ? kText : kDim, true);
         hits.push_back({k.x, k.y, k.width, k.height, row, 0, i});
     }
+    if (focus) DrawRectangleLinesEx(r, 1, Fade(WHITE, 0.45f));
 }
 
 void Hud::dropdown(Rectangle r, const char* value, bool focus, int row, std::vector<MenuHit>& hits, Color chip) {
-    const bool hot = hover(r);
-    DrawRectangleRounded(r, rnd(r, 10), 8, hot ? kWellHi : kWell);
-    if (focus) DrawRectangleRoundedLinesEx(r, rnd(r, 10), 8, 2.0f, kAccent);
+    const bool hot = hover(r) || focus;
+    DrawRectangleRec(r, hot ? kWellHi : kWell);
+    edge(r, focus);
     float x = r.x + 14;
     if (chip.a) {
-        DrawRectangleRounded({x, r.y + r.height * 0.25f, 6, r.height * 0.5f}, 0.5f, 4, chip);
+        DrawRectangleRec({x, r.y + r.height * 0.25f, 6, r.height * 0.5f}, chip);
         x += 16;
     }
-    float sz = std::min(18.0f, r.height * 0.45f);
+    float sz = std::min(20.0f, r.height * 0.45f);
     while (sz > 11 && width(value, sz, true) > r.x + r.width - x - 34) sz -= 1;
-    text(value, x, r.y + (r.height - sz) / 2 - 1, sz, kText, true);
-    // chevron
-    const float cx = r.x + r.width - 18, cy = r.y + r.height / 2;
-    DrawTriangle({cx - 6, cy - 3}, {cx, cy + 4}, {cx + 6, cy - 3}, focus || hot ? kText : kDim);
+    text(value, x, r.y + (r.height - sz) / 2, sz, kText, true);
+    const float cx = r.x + r.width - 18, cy = r.y + r.height / 2;  // the arrow
+    DrawTriangle({cx - 6, cy - 3}, {cx, cy + 4}, {cx + 6, cy - 3}, hot ? kText : kDim);
     hits.push_back({r.x, r.y, r.width, r.height, row, 2});
 }
 
@@ -150,12 +156,12 @@ void Hud::drawTopBar(const MenuState& m, std::vector<MenuHit>& hits, float& top)
     const float sw = (float)GetScreenWidth();
     const float mx = std::max(24.0f, sw * 0.03f);
 #ifdef RR2_RENDERER
-    text("RAYLIB RACERS 2", mx, 26, 15, kAccent, true);
+    text("Raylib Racers 2", mx, 24, 17, kDim);
 #else
-    text("RAYLIB RACERS", mx, 26, 15, kAccent, true);
+    text("Raylib Racers", mx, 24, 17, kDim);
 #endif
     const char* title = m.testing() ? "Testing" : m.champ() ? "Championship" : m.weekend() ? "Race weekend" : "Quick race";
-    text(title, mx, 46, 34, kText, true);
+    text(title, mx, 48, 36, kText, true);
     // session tabs
     const int row = m.rowOf(MenuState::Row::Session);
     const float tw = std::min(620.0f, sw - 2 * mx - 320);
@@ -175,25 +181,25 @@ void Hud::drawTrackCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
     const TrackStats& ts = m.stats();
     char buf[160];
     std::snprintf(buf, sizeof buf, "%.2f km", ts.length / 1000.0f);
-    card(r, "TRACK", buf);
+    card(r, "Track", buf);
     const int row = m.rowOf(Row::Track);
     dropdown({r.x + 20, r.y + 44, r.width - 40, 48}, ts.title.c_str(), m.row == row, row, hits);
     // the layout, start line marked
-    Rectangle box = {r.x + 30, r.y + 110, r.width - 60, r.height - 110 - 92};
+    Rectangle box = {r.x + 30, r.y + 112, r.width - 60, r.height - 112 - 90};
     const std::vector<rr::Vec2>& shape = ts.outline.empty() ? outline_ : ts.outline;
-    trackShape(shape, box, Fade(WHITE, 0.16f), 11);
+    trackShape(shape, box, Fade(WHITE, 0.12f), 10);
     trackShape(shape, box, kText, 3.5f);
     // facts
     const float fy = r.y + r.height - 76;
     DrawRectangle((int)r.x + 20, (int)fy - 10, (int)r.width - 40, 1, kLine);
     const float cw = (r.width - 40) / 3;
-    const char* labels[] = {"LAP ABOUT", "FUEL / LAP", "TANK LASTS"};
+    const char* labels[] = {"Lap about", "Fuel / lap", "Tank lasts"};
     char vals[3][32];
     std::snprintf(vals[0], 32, "%d:%02d", (int)ts.lapTime / 60, (int)ts.lapTime % 60);
     std::snprintf(vals[1], 32, "%.1f L", ts.fuelPerLap);
     std::snprintf(vals[2], 32, "%.0f laps", m.lapsPerTank());
     for (int i = 0; i < 3; ++i) {
-        text(labels[i], r.x + 20 + i * cw, fy + 4, 11, kDim, true);
+        text(labels[i], r.x + 20 + i * cw, fy + 2, 14, kDim);
         text(vals[i], r.x + 20 + i * cw, fy + 22, 22, kText, true);
     }
 }
@@ -201,8 +207,8 @@ void Hud::drawTrackCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
 void Hud::drawGridCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r, bool teamList) {
     using Row = MenuState::Row;
     char buf[160];
-    std::snprintf(buf, sizeof buf, m.rr2 && teamList ? "%d cars   click a team to pick its colour" : "%d cars", m.cars);
-    card(r, "GRID", buf);
+    std::snprintf(buf, sizeof buf, m.rr2 && teamList ? "%d cars, click a team for its colour" : "%d cars", m.cars);
+    card(r, "Grid", buf);
     float y = r.y + 50;
     const float lw = r.width - 40;
     const float cw = 190;  // control width
@@ -228,12 +234,12 @@ void Hud::drawGridCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle
             const int slot = m.teamSlots[t].empty() ? -1 : m.teamSlots[t][0];
             if (m.rr2) {  // the team's colour is the player's to pick
                 const Rectangle rowR = {r.x + 20, y + 1, lw, rowH - 2};
-                if (hover(rowR)) DrawRectangleRounded(rowR, rnd(rowR, 8), 6, Fade(WHITE, 0.06f));
-                DrawRectangleRounded({r.x + 24, y + 5, 22, rowH - 10}, 0.35f, 4, slotColor(slot));
-                DrawRectangleRoundedLinesEx({r.x + 24, y + 5, 22, rowH - 10}, 0.35f, 4, 1.0f, Fade(WHITE, 0.5f));
+                if (hover(rowR)) DrawRectangleRec(rowR, Fade(WHITE, 0.06f));
+                DrawRectangleRec({r.x + 24, y + 5, 22, rowH - 10}, slotColor(slot));
+                DrawRectangleLinesEx({r.x + 24, y + 5, 22, rowH - 10}, 1.0f, Fade(WHITE, 0.5f));
                 hits.push_back({rowR.x, rowR.y, rowR.width, rowR.height, 8000 + t, 0});
             } else
-                DrawRectangleRounded({r.x + 22, y + 5, 5, rowH - 10}, 0.5f, 4, slotColor(slot));
+                DrawRectangleRec({r.x + 22, y + 5, 5, rowH - 10}, slotColor(slot));
             const char* name = slot >= 0 && slot < (int)table.size() ? table[slot].team.c_str() : "Team";
             text(name, r.x + (m.rr2 ? 56 : 36), y + (rowH - 15) / 2 - 1, 15, kText, true);
             std::string who;
@@ -259,16 +265,31 @@ void Hud::drawGridCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle
     button({r.x + 32 + bw, by + 56, bw, 40}, "Load lineup", 2, m.row == row, row, hits);
 }
 
-void Hud::drawRaceSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle a) {
-    using Row = MenuState::Row;
-    const float gap = 22, cw = (a.width - 2 * gap) / 3;
+void Hud::drawSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle a) {
+    const bool test = m.testing();
+    const float gap = 22, need = test ? 424 : m.weekend() ? 500 : 436;   // what the settings card holds
+    auto settings = [&](Rectangle r) { test ? drawRunCard(m, hits, r) : drawRulesCard(m, hits, r); };
+    auto right = [&](Rectangle r) { test ? drawStatsCard(m, hits, r) : drawGridCard(m, hits, r, true); };
+    if (a.width >= 1500 && a.height >= need + gap + 270) {   // the car stands free between two columns
+        const float cw = std::min(560.0f, a.width * 0.275f), top = std::min(440.0f, a.height - need - gap);
+        drawTrackCard(m, hits, {a.x, a.y, cw, top});
+        settings({a.x, a.y + top + gap, cw, need});
+        const float list = test ? m.testStats.size() * 34.0f : 120 + m.raceTeams().size() * 34.0f;
+        right({a.x + a.width - cw, a.y, cw, std::min(a.height, list + 200)});
+        return;
+    }
+    const float cw = (a.width - 2 * gap) / 3;
     drawTrackCard(m, hits, {a.x, a.y, cw, a.height});
-    // race rules
-    Rectangle r = {a.x + cw + gap, a.y, cw, a.height};
-    card(r, m.weekend() ? "RACE WEEKEND" : "RACE", m.weekend() ? "qualifying sets the grid" : "grid as set");
+    settings({a.x + cw + gap, a.y, cw, a.height});
+    right({a.x + 2 * (cw + gap), a.y, cw, a.height});
+}
+
+void Hud::drawRulesCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r) {
+    using Row = MenuState::Row;
+    card(r, m.weekend() ? "Race weekend" : "Race", m.weekend() ? "qualifying sets the grid" : "starts in grid order");
     const TrackStats& ts = m.stats();
     char val[64], note[200];
-    float y = r.y + 50;
+    float y = r.y + 54;
     const float ctl = 190, lw = r.width - 40 - ctl - 10;
     int row = m.rowOf(Row::Laps);
     const int mins = (int)std::lround(m.laps * ts.lapTime / 60.0f);
@@ -284,7 +305,7 @@ void Hud::drawRaceSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
     std::snprintf(val, sizeof val, "%d lap%s", m.laps, m.laps == 1 ? "" : "s");
     if (row >= 0) stepper({r.x + r.width - 20 - ctl, y, ctl, 44}, val, m.row == row, row, hits);
     else textRight(val, r.x + r.width - 24, y + 10, 22, kText, true);
-    y += 70;
+    y += 64;
     row = m.rowOf(Row::TyreLife);
     const float life = m.tyreLifeLaps();
     if (life == 0) std::snprintf(note, sizeof note, "tyres never wear out");
@@ -296,8 +317,8 @@ void Hud::drawRaceSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
     if (life == 0) std::snprintf(val, sizeof val, "no wear");
     else std::snprintf(val, sizeof val, "%.0f laps", life);
     if (row >= 0) stepper({r.x + r.width - 20 - ctl, y, ctl, 44}, val, m.row == row, row, hits);
-    else textRight("2013 Pirelli", r.x + r.width - 24, y + 12, 17, kText, true);
-    y += 70;
+    else textRight("2013 tyres", r.x + r.width - 24, y + 12, 17, kText, true);
+    y += 64;
     row = m.rowOf(Row::TyreRule);
     field(r.x + 20, y, r.width - 40, "Tyre rule",
           m.twoCompoundRule() ? "two different compounds or +30 s"
@@ -305,7 +326,7 @@ void Hud::drawRaceSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
                               : "any tyres, any number of stops",
           m.row == row);
     segmented({r.x + 20, y + 46, r.width - 40, 42}, {"Auto", "Two compounds", "Free"}, m.tyreRule, m.row == row, row, hits);
-    y += 110;
+    y += 104;
     if (m.weekend()) {
         row = m.rowOf(Row::Practice);
         field(r.x + 20, y + 2, lw, "Practice", m.practiceLaps() ? "each car alone, any tyres" : "straight to qualifying",
@@ -313,52 +334,27 @@ void Hud::drawRaceSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
         if (m.practiceLaps()) std::snprintf(val, sizeof val, "%d laps", m.practiceLaps());
         else std::snprintf(val, sizeof val, "off");
         stepper({r.x + r.width - 20 - ctl, y, ctl, 44}, val, m.row == row, row, hits);
-        y += 66;
+        y += 64;
     }
-    // the session explained
-    DrawRectangle((int)r.x + 20, (int)y, (int)r.width - 40, 1, kLine);
-    const char* about = m.weekend()
-        ? "Each car runs alone, in practice and in qualifying (an out lap and two flying laps). The fastest qualifying lap takes pole."
-        : "The race starts in the order of the grid page. Pick Race weekend for qualifying.";
-    // wrap
-    std::string line, word, txt = about;
-    float ty = y + 14;
-    for (size_t i = 0; i <= txt.size(); ++i) {
-        if (i == txt.size() || txt[i] == ' ') {
-            const std::string next = line.empty() ? word : line + " " + word;
-            if (width(next.c_str(), 14) > r.width - 40) {
-                text(line.c_str(), r.x + 20, ty, 14, kDim);
-                ty += 20;
-                line = word;
-            } else {
-                line = next;
-            }
-            word.clear();
-        } else {
-            word += txt[i];
-        }
-    }
-    if (!line.empty()) text(line.c_str(), r.x + 20, ty, 14, kDim);
     // what one set of each compound covers in this race
-    ty += 44;
-    text("ONE SET OF TYRES LASTS", r.x + 20, ty, 11, kDim, true);
-    ty += 24;
+    DrawRectangleRec({r.x + 20, y, r.width - 40, 1}, kLine);
+    float ty = y + 12;
+    text("One set lasts", r.x + 20, ty, 14, kDim);
+    ty += 26;
     const float bw = r.width - 40;
-    for (int c = RR_TIRE_SOFT; c <= RR_TIRE_HARD && ty + 30 < r.y + r.height; ++c, ty += 40) {
+    for (int c = RR_TIRE_SOFT; c <= RR_TIRE_HARD && ty + 30 < r.y + r.height; ++c, ty += 30) {
         const float laps = life == 0 ? (float)m.laps : life / rr::compoundWear(c);
-        DrawCircleV({r.x + 32, ty + 12}, 11, compoundColor(c));
-        DrawCircleV({r.x + 32, ty + 12}, 6.5f, kCard);
-        text(compoundName(c), r.x + 52, ty + 3, 15, kText, true);
+        DrawCircleV({r.x + 32, ty + 12}, 9, compoundColor(c));
+        DrawCircleV({r.x + 32, ty + 12}, 5.5f, kCard);
+        text(kTyre[c & 3], r.x + 52, ty + 3, 15, kText, true);
         const float bx = r.x + 140, bl = bw - 120 - 70;
-        DrawRectangleRounded({bx, ty + 8, bl, 8}, 0.5f, 4, Fade(WHITE, 0.08f));
-        DrawRectangleRounded({bx, ty + 8, bl * std::min(1.0f, laps / std::max(1, m.laps)), 8}, 0.5f, 4,
-                             Fade(compoundColor(c), 0.85f));
+        DrawRectangleRec({bx, ty + 10, bl, 4}, Fade(WHITE, 0.08f));
+        DrawRectangleRec({bx, ty + 10, bl * std::min(1.0f, laps / std::max(1, m.laps)), 4}, Fade(compoundColor(c), 0.85f));
         if (life == 0) std::snprintf(val, sizeof val, "no wear");
         else if (laps >= m.laps) std::snprintf(val, sizeof val, "the race");
         else std::snprintf(val, sizeof val, "%.0f laps", laps);
         textRight(val, r.x + r.width - 20, ty + 3, 15, laps >= m.laps ? kGood : kText, true);
     }
-    drawGridCard(m, hits, {a.x + 2 * (cw + gap), a.y, cw, a.height}, true);
 }
 
 void Hud::drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle a) {
@@ -373,7 +369,7 @@ void Hud::drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectang
         if (t) km += m.roundLaps(rd) * t->length / 1000.0f;
     }
     std::snprintf(buf, sizeof buf, "%zu rounds", m.calendar.size());
-    card(r, "CALENDAR", buf);
+    card(r, "Calendar", buf);
     const float rowH = std::min(50.0f, (r.height - 170) / std::max<size_t>(8, m.calendar.size()));
     float y = r.y + 46;
     const int first = m.rowOf(Row::Round);
@@ -381,8 +377,8 @@ void Hud::drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectang
         const int row = first + (int)k;
         const bool sel = m.row == row;
         Rectangle line = {r.x + 12, y, r.width - 24, rowH - 4};
-        if (sel || hover(line)) DrawRectangleRounded(line, rnd(line, 8), 6, Fade(WHITE, sel ? 0.08f : 0.04f));
-        if (sel) DrawRectangleRounded({line.x, line.y + 6, 3, line.height - 12}, 0.5f, 4, kAccent);
+        if (sel || hover(line)) DrawRectangleRec(line, Fade(WHITE, sel ? 0.08f : 0.04f));
+        if (sel) DrawRectangleRec({line.x, line.y + 6, 3, line.height - 12}, kAccent);
         hits.push_back({line.x, line.y, line.width - 100, line.height, row, 0});
         const TrackStats* t = m.trackStats(m.calendar[k].track);
         std::snprintf(buf, sizeof buf, "%zu", k + 1);
@@ -399,7 +395,7 @@ void Hud::drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectang
             const int what = b == 0 ? 0 : 3 - b;  // right to left: remove, down, up
             Rectangle k2 = {line.x + line.width - 30 - b * 32, line.y + (line.height - 28) / 2, 28, 28};
             const bool hot = hover(k2);
-            if (hot) DrawRectangleRounded(k2, 0.4f, 6, kWellHi);
+            if (hot) DrawRectangleRec(k2, kWellHi);
             const float cx = k2.x + 14, cy = k2.y + 14;
             const Color ic = hot ? kText : kFaint;
             if (what == 0) {
@@ -430,7 +426,7 @@ void Hud::drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectang
 
     // ---- rules and grid
     Rectangle rr2 = {a.x + cw + gap, a.y, cw, a.height * 0.52f - gap / 2};
-    card(rr2, "RULES");
+    card(rr2, "Rules");
     y = rr2.y + 44;
     const float ctl = 180, lw = rr2.width - 40 - ctl - 10;
     int row = m.rowOf(Row::ChampName);
@@ -460,7 +456,7 @@ void Hud::drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectang
     if (m.champWearRate() <= 0) std::snprintf(buf, sizeof buf, "off");
     else std::snprintf(buf, sizeof buf, "%gx", m.champWearRate());
     if (row >= 0) stepper({rr2.x + rr2.width - 20 - ctl, y, ctl, 42}, buf, m.row == row, row, hits);
-    else textRight("2013 Pirelli", rr2.x + rr2.width - 24, y + 10, 17, kText, true);
+    else textRight("2013 tyres", rr2.x + rr2.width - 24, y + 10, 17, kText, true);
     y += 56;
     row = m.rowOf(Row::TyreRule);
     field(rr2.x + 20, y + 10, lw - 60, "Tyre rule", "", m.row == row);
@@ -479,25 +475,25 @@ void Hud::drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectang
     drawGridCard(m, hits, {a.x + cw + gap, rr2.y + rr2.height + gap, cw, a.height - rr2.height - gap}, false);
 
     // ---- saved seasons
-    Rectangle s = {a.x + 2 * (cw + gap), a.y, cw, a.height};
-    card(s, "SAVED CHAMPIONSHIPS");
+    Rectangle s = {a.x + 2 * (cw + gap), a.y, cw, std::min(a.height, m.seasons.empty() ? 130.0f : 60 + 104.0f * m.seasons.size())};
+    card(s, "Saved championships");
     y = s.y + 48;
     const int firstSeason = m.rowOf(Row::Season);
     if (m.seasons.empty()) {
         text("None yet. Set up the calendar and", s.x + 22, y + 6, 15, kDim);
         text("the grid, then start a championship.", s.x + 22, y + 28, 15, kDim);
     }
-    for (size_t i = 0; i < m.seasons.size() && y + 96 < s.y + s.height; ++i, y += 104) {
+    for (size_t i = 0; i < m.seasons.size() && y + 96 <= s.y + s.height; ++i, y += 104) {
         const MenuState::SeasonLine& l = m.seasons[i];
         const int row2 = firstSeason + (int)i;
         Rectangle box = {s.x + 16, y, s.width - 32, 94};
         const bool sel = m.row == row2;
-        DrawRectangleRounded(box, rnd(box, 10), 8, sel || hover(box) ? kWellHi : kWell);
-        if (sel) DrawRectangleRoundedLinesEx(box, rnd(box, 10), 8, 2.0f, kAccent);
+        DrawRectangleRec(box, sel || hover(box) ? kWellHi : kWell);
+        if (sel) DrawRectangleLinesEx(box, 2.0f, kAccent);
         text(l.name.c_str(), box.x + 16, box.y + 12, 18, kText, true);
         const bool over = l.done >= l.total;
         std::snprintf(buf, sizeof buf, over ? "Finished, %d rounds" : "Round %d of %d", over ? l.total : l.done + 1, l.total);
-        textRight(buf, box.x + box.width - 16, box.y + 15, 14, over ? kGood : kAccent, true);
+        textRight(buf, box.x + box.width - 16, box.y + 15, 14, over ? kGood : kText, true);
         std::snprintf(note, sizeof note, "%s%s", l.leader.empty() ? "" : (over ? "Champion: " : "Leader: "), l.leader.c_str());
         text(note[0] ? note : "No races yet", box.x + 16, box.y + 40, 14, kDim);
         if (!over && !l.next.empty()) {
@@ -510,15 +506,11 @@ void Hud::drawChampSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectang
     }
 }
 
-void Hud::drawTestSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle a) {
+void Hud::drawRunCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle r) {
     using Row = MenuState::Row;
-    const float gap = 22, cw = (a.width - 2 * gap) / 3;
-    drawTrackCard(m, hits, {a.x, a.y, cw, a.height});
     char val[96], note[200];
     const float ctl = 200;
-    // the run
-    Rectangle r = {a.x + cw + gap, a.y, cw, a.height};
-    card(r, "TEST CAR");
+    card(r, "Test car");
     float y = r.y + 46;
     const float lw = r.width - 40 - ctl - 10;
     int row = m.rowOf(Row::TestCar);
@@ -541,9 +533,9 @@ void Hud::drawTestSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
         const auto& table = liveryTable();
         const Rectangle b = {r.x + r.width - 20 - ctl - 40, y, ctl + 40, 44};
         field(r.x + 20, y + 12, lw, "Car colour", "", false);
-        DrawRectangleRounded(b, rnd(b, 10), 8, hover(b) ? kWellHi : kWell);
-        DrawRectangleRounded({b.x + 10, b.y + 9, 36, 26}, 0.35f, 4, slotColor(slot));
-        DrawRectangleRoundedLinesEx({b.x + 10, b.y + 9, 36, 26}, 0.35f, 4, 1.0f, Fade(WHITE, 0.5f));
+        DrawRectangleRec(b, hover(b) ? kWellHi : kWell);
+        DrawRectangleRec({b.x + 10, b.y + 9, 36, 26}, slotColor(slot));
+        DrawRectangleLinesEx({b.x + 10, b.y + 9, 36, 26}, 1.0f, Fade(WHITE, 0.5f));
         text(slot < (int)table.size() ? table[slot].team.c_str() : "Team", b.x + 58, b.y + 13, 17, kText, true);
         textRight("click to change", b.x + b.width - 14, b.y + 15, 13, kDim);
         if (team >= 0) hits.push_back({b.x, b.y, b.width, b.height, 8000 + team, 0});
@@ -585,23 +577,26 @@ void Hud::drawTestSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
         else std::snprintf(val, sizeof val, "%d laps", life);
         stepper({r.x + r.width - 20 - ctl, y, ctl, 44}, val, m.row == row, row, hits);
     }
-    // stats and saved runs
-    Rectangle s = {a.x + 2 * (cw + gap), a.y, cw, a.height};
-    card(s, "CAR STATS");
-    y = s.y + 50;
+}
+
+void Hud::drawStatsCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle s) {
+    using Row = MenuState::Row;
+    char val[96];
+    card(s, "Car stats");
+    float y = s.y + 58;
     const StatRules& rules = m.statRules;
     for (size_t k = 0; k < rules.keys.size() && k < m.testStats.size(); ++k, y += 34) {
         text(rules.labels[k].c_str(), s.x + 22, y, 15, kText);
         const int v = m.testStats[k];
         const Color vc = v > rules.neutral ? kGood : v < rules.neutral ? kBad : kText;
         const float bx = s.x + s.width * 0.5f, bw = s.width * 0.5f - 60;
-        DrawRectangleRounded({bx, y + 6, bw, 6}, 0.5f, 4, Fade(WHITE, 0.10f));
-        DrawRectangleRounded({bx, y + 6, bw * v / std::max(1, rules.max), 6}, 0.5f, 4, vc);
+        DrawRectangleRec({bx, y + 8, bw, 4}, Fade(WHITE, 0.10f));
+        DrawRectangleRec({bx, y + 8, bw * v / std::max(1, rules.max), 4}, vc);
         std::snprintf(val, sizeof val, "%d", v);
         textRight(val, s.x + s.width - 22, y, 16, vc, true);
     }
     const float by = s.y + s.height - 116;
-    row = m.rowOf(Row::TestStats);
+    int row = m.rowOf(Row::TestStats);
     if (row >= 0) button({s.x + 20, by, s.width - 40, 44}, "Edit car stats", 1, m.row == row, row, hits);
     row = m.rowOf(Row::TestRuns);
     std::snprintf(val, sizeof val, "Saved runs (%d)", m.runsTotal);
@@ -617,22 +612,21 @@ void Hud::drawMenu(const MenuState& m, std::vector<MenuHit>& hits) {
     else if (m.testStatsPage) drawTestStatsPage(m, hits);
     else if (m.runsPage) drawRunsPage(m, hits);
     else {
-        DrawRectangleGradientV(0, 0, (int)sw, (int)sh, Fade(Color{6, 8, 14, 255}, 0.80f), Fade(Color{6, 8, 14, 255}, 0.55f));
+        menuShade(m.champ() ? 0.6f : 0.12f);
         float top = 0;
         drawTopBar(m, hits, top);
         const float mx = std::max(24.0f, sw * 0.03f);
         Rectangle area = {mx, top, sw - 2 * mx, sh - top - 100};
-        if (m.testing()) drawTestSetup(m, hits, area);
-        else if (m.champ()) drawChampSetup(m, hits, area);
-        else drawRaceSetup(m, hits, area);
+        if (m.champ()) drawChampSetup(m, hits, area);
+        else drawSetup(m, hits, area);
         // start
         using Row = MenuState::Row;
         const int row = m.rowOf(Row::Start);
-        const char* go = m.testing() ? "START TEST" : m.champ() ? "START CHAMPIONSHIP" : m.weekend() ? "START WEEKEND" : "START RACE";
-        const float bw = 360, bh = 60;
+        const char* go = m.testing() ? "Start test" : m.champ() ? "Start championship" : m.weekend() ? "Start weekend" : "Start race";
+        const float bw = m.champ() ? 360 : std::min(560.0f, area.width * 0.275f), bh = 60;
         Rectangle b = {sw - mx - bw, sh - 82, bw, bh};
         button(b, go, 0, m.row == row, row, hits);
-        if (m.row == row) DrawRectangleRoundedLinesEx({b.x - 4, b.y - 4, b.width + 8, b.height + 8}, rnd(b, 14), 8, 2, kAccent);
+        if (m.row == row) DrawRectangleLinesEx({b.x - 4, b.y - 4, b.width + 8, b.height + 8}, 2, kText);
         const char* help = m.champ()
             ? "Up/Down choose   Left/Right change   Enter select   Ctrl+Up/Down move a round   Del remove   Ctrl+Q quit"
             : "Up/Down choose   Left/Right change (Shift: bigger steps)   Enter start   Ctrl+Q quit";
@@ -641,7 +635,7 @@ void Hud::drawMenu(const MenuState& m, std::vector<MenuHit>& hits) {
     if (!m.toast.empty() && GetTime() < m.toastUntil) {
         const float w = width(m.toast.c_str(), 16, true) + 40;
         Rectangle t = {(sw - w) / 2, sh - 150, w, 40};
-        DrawRectangleRounded(t, 0.5f, 8, Fade(kWellHi, 0.97f));
+        DrawRectangleRec(t, Fade(kCard, 0.95f));
         text(m.toast.c_str(), t.x + 20, t.y + 11, 16, kText, true);
     }
     if (m.typing()) drawNameBox(m, hits);
@@ -657,29 +651,28 @@ void Hud::drawColourPicker(const MenuState& m, std::vector<MenuHit>& hits) {
     DrawRectangle(0, 0, (int)sw, (int)sh, Fade(BLACK, 0.55f));
     const float W = 640, H = 520;
     const Rectangle r = {(sw - W) / 2, (sh - H) / 2, W, H};
-    card(r, "TEAM CAR");
+    DrawRectangleRec(r, Fade(kCard, 0.9f));
     hits.push_back({r.x, r.y, r.width, r.height, 8398, 0});
     const auto& table = liveryTable();
     const int slot = m.pickTeam < (int)m.teamSlots.size() && !m.teamSlots[m.pickTeam].empty() ? m.teamSlots[m.pickTeam][0] : -1;
     const int model = slotModel(slot);
-    text(slot >= 0 && slot < (int)table.size() ? table[slot].team.c_str() : "Team", r.x + 22, r.y + 40, 24, kText, true);
+    card(r, slot >= 0 && slot < (int)table.size() ? table[slot].team.c_str() : "Team", "pick its car or colour");
     // the stock cars, each in its own livery
-    text("STOCK CARS, IN THEIR OWN LIVERY", r.x + 22, r.y + 78, 11, kDim, true);
+    text("Stock cars, in their own livery", r.x + 22, r.y + 78, 13, kDim);
     const float cw = (W - 44 - 10 * 8) / 11.0f;
     for (int k = 1; k <= kStockCars; ++k) {
         const Rectangle c = {r.x + 22 + (k - 1) * (cw + 8), r.y + 98, cw, 40};
         const bool ok = stockPresent(k);
-        DrawRectangleRounded(c, 0.25f, 6, ok ? stockColour(k) : Fade(WHITE, 0.06f));
-        DrawRectangleRoundedLinesEx(c, 0.25f, 6, model == k ? 3.0f : (ok && hover(c) ? 2.0f : 1.0f),
-                                    model == k ? kAccent : Fade(WHITE, ok ? 0.45f : 0.15f));
+        DrawRectangleRec(c, ok ? stockColour(k) : Fade(WHITE, 0.06f));
+        DrawRectangleLinesEx(c, model == k ? 3.0f : (ok && hover(c) ? 2.0f : 1.0f), model == k ? kAccent : Fade(WHITE, ok ? 0.45f : 0.15f));
         char num[8];
         std::snprintf(num, sizeof num, "%d", k);
         const Color ink = stockColour(k).r + stockColour(k).g + stockColour(k).b > 390 ? kInk : kText;
         text(num, c.x + (c.width - width(num, 15, true)) / 2, c.y + 12, 15, ok ? ink : kFaint, true);
         if (ok) hits.push_back({c.x, c.y, c.width, c.height, 8400 + k, 0});
     }
-    text("OR THE MERCEDES IN ANY COLOUR", r.x + 22, r.y + 156, 11, kDim, true);
-    if (model == 0) DrawRectangleRounded({r.x + 14, r.y + 150, 6, 22}, 0.5f, 4, kAccent);
+    text("Or the Mercedes in any colour", r.x + 22, r.y + 156, 13, kDim);
+    if (model == 0) DrawRectangleRec({r.x + 14, r.y + 150, 6, 22}, kAccent);
     const float top = r.y + 180;
     // saturation (across) and value (up) for the current hue
     const Rectangle sv = {r.x + 22, top, 280, 280};
@@ -707,17 +700,17 @@ void Hud::drawColourPicker(const MenuState& m, std::vector<MenuHit>& hits) {
     // the colour, and the presets
     const Color cur = model == 0 ? ColorFromHSV(m.pickH, m.pickS, m.pickV) : stockColour(model);
     const float px = hb.x + hb.width + 28, pw = r.x + r.width - 22 - px;
-    DrawRectangleRounded({px, sv.y, pw, 70}, 0.15f, 6, cur);
-    DrawRectangleRoundedLinesEx({px, sv.y, pw, 70}, 0.15f, 6, 1.0f, Fade(WHITE, 0.5f));
+    DrawRectangleRec({px, sv.y, pw, 70}, cur);
+    DrawRectangleLinesEx({px, sv.y, pw, 70}, 1.0f, Fade(WHITE, 0.5f));
     char buf[64];
     std::snprintf(buf, sizeof buf, "#%02X%02X%02X", cur.r, cur.g, cur.b);
     text(buf, px, sv.y + 82, 18, kText, true, true);
-    text("PRESETS", px, sv.y + 118, 11, kDim, true);
+    text("Presets", px, sv.y + 118, 13, kDim);
     const float cell = (pw - 4 * 8) / 5;
     for (int i = 0; i < presetCount(); ++i) {
         const Rectangle k = {px + (i % 5) * (cell + 8), sv.y + 138 + (i / 5) * (cell + 8), cell, cell};
-        DrawRectangleRounded(k, 0.25f, 6, presetColor(i));
-        DrawRectangleRoundedLinesEx(k, 0.25f, 6, hover(k) ? 2.5f : 1.0f, hover(k) ? kAccent : Fade(WHITE, 0.4f));
+        DrawRectangleRec(k, presetColor(i));
+        DrawRectangleLinesEx(k, hover(k) ? 2.5f : 1.0f, hover(k) ? kAccent : Fade(WHITE, 0.4f));
         hits.push_back({k.x, k.y, k.width, k.height, 8300 + i, 0});
     }
     text("Pick a car, or drag in the square and on the bar, or click a preset", r.x + 22, r.y + H - 40, 13, kDim);
@@ -734,18 +727,18 @@ void Hud::drawPopup(const MenuState& m, std::vector<MenuHit>& hits) {
     float y = m.popupY;
     if (y + h > sh - 10) y = std::max(10.0f, sh - 10 - h);
     Rectangle r = {m.popupX, y, m.popupW, h};
-    DrawRectangleRounded({r.x + 3, r.y + 5, r.width, r.height}, rnd(r, 10), 8, Fade(BLACK, 0.4f));
-    DrawRectangleRounded(r, rnd(r, 10), 8, Color{26, 30, 41, 255});
-    DrawRectangleRoundedLinesEx(r, rnd(r, 10), 8, 1.0f, Fade(WHITE, 0.15f));
+    DrawRectangleRec({r.x + 3, r.y + 5, r.width, r.height}, Fade(BLACK, 0.4f));
+    DrawRectangleRec(r, Color{22, 22, 25, 250});
+    DrawRectangleLinesEx(r, 1.0f, Fade(WHITE, 0.15f));
     const auto& table = liveryTable();
     const bool liveries = (m.popup >= 100 && (m.popup - 100) % MenuState::kGridCols == 0) ||
                           (m.popup >= 0 && m.popup < 100 && m.rows()[m.popup] == MenuState::Row::TestLivery);
     for (int i = top; i < top + vis; ++i) {
         Rectangle k = {r.x + 6, r.y + 6 + (i - top) * rowH, r.width - 12, rowH - 2};
-        if (i == m.popupSel) DrawRectangleRounded(k, rnd(k, 8), 6, Fade(kAccent, 0.22f));
+        if (i == m.popupSel) DrawRectangleRec(k, kAccent);
         float x = k.x + 12;
         if (liveries && i < (int)table.size()) {
-            DrawRectangleRounded({x, k.y + 8, 5, k.height - 16}, 0.5f, 4, table[i].color);
+            DrawRectangleRec({x, k.y + 8, 5, k.height - 16}, table[i].color);
             x += 14;
         }
         text(opts[i].c_str(), x, k.y + (k.height - 16) / 2 - 1, 16, kText, i == m.popupSel);
@@ -757,19 +750,18 @@ void Hud::drawNameBox(const MenuState& m, std::vector<MenuHit>& hits) {
     const float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
     DrawRectangle(0, 0, (int)sw, (int)sh, Fade(BLACK, 0.5f));
     Rectangle r = {(sw - 560) / 2, (sh - 230) / 2, 560, 230};
-    DrawRectangleRounded(r, rnd(r, 14), 8, kCard);
-    card(r, m.lineupSave ? "SAVE LINEUP" : "CHAMPIONSHIP NAME");
-    text(m.lineupSave ? "Name this lineup" : "Name the championship", r.x + 22, r.y + 42, 24, kText, true);
-    Rectangle f = {r.x + 22, r.y + 86, r.width - 44, 50};
-    DrawRectangleRounded(f, rnd(f, 10), 8, kWell);
-    DrawRectangleRoundedLinesEx(f, rnd(f, 10), 8, 2.0f, kAccent);
+    DrawRectangleRec(r, Fade(kCard, 0.9f));
+    card(r, m.lineupSave ? "Name this lineup" : "Name the championship");
+    Rectangle f = {r.x + 22, r.y + 66, r.width - 44, 50};
+    DrawRectangleRec(f, kWell);
+    DrawRectangleLinesEx(f, 2.0f, kAccent);
     text(m.inputText.c_str(), f.x + 16, f.y + 14, 20, kText, true);
     if (std::fmod(GetTime(), 1.0) < 0.55) {
         const float cx = f.x + 18 + width(m.inputText.c_str(), 20, true);
         DrawRectangle((int)cx, (int)f.y + 12, 2, 26, kAccent);
     }
-    if (m.lineupSave) text("Teams, team stats, algorithms, liveries and starting tyres", r.x + 22, r.y + 144, 13, kDim);
-    button({r.x + r.width - 22 - 140, r.y + r.height - 60, 140, 42}, m.lineupSave ? "Save" : "OK", 0, false, 6000, hits);
+    if (m.lineupSave) text("Teams, team stats, algorithms, liveries and starting tyres", r.x + 22, r.y + 128, 14, kDim);
+    button({r.x + r.width - 22 - 140, r.y + r.height - 60, 140, 42}, m.lineupSave ? "Save" : "Ok", 0, false, 6000, hits);
     button({r.x + r.width - 22 - 290, r.y + r.height - 60, 140, 42}, "Cancel", 2, false, 6001, hits);
 }
 
@@ -781,15 +773,14 @@ void Hud::drawLineupList(const MenuState& m, std::vector<MenuHit>& hits) {
     const int vis = std::min(n, 10);
     const float h = 150 + std::max(1, vis) * rowH;
     Rectangle r = {(sw - 560) / 2, (sh - h) / 2, 560, h};
-    DrawRectangleRounded(r, rnd(r, 14), 8, kCard);
-    card(r, "LOAD LINEUP");
-    text("Pick a saved lineup", r.x + 22, r.y + 42, 24, kText, true);
+    DrawRectangleRec(r, Fade(kCard, 0.9f));
+    card(r, "Pick a saved lineup");
     const int top = std::clamp(m.lineupRow - vis + 1, 0, std::max(0, n - vis));
     if (n == 0) text("No saved lineups yet: use Save lineup first.", r.x + 22, r.y + 92, 15, kDim);
     for (int i = top; i < top + vis; ++i) {
         Rectangle k = {r.x + 16, r.y + 84 + (i - top) * rowH, r.width - 32, rowH - 4};
         const bool sel = i == m.lineupRow;
-        if (sel || hover(k)) DrawRectangleRounded(k, rnd(k, 8), 6, sel ? Fade(kAccent, 0.22f) : Fade(WHITE, 0.05f));
+        if (sel || hover(k)) DrawRectangleRec(k, sel ? kAccent : kWell);
         text(m.lineupFiles[i].c_str(), k.x + 14, k.y + 9, 17, kText, sel);
         hits.push_back({k.x, k.y, k.width, k.height, 6100 + i, 0});
     }
@@ -801,13 +792,13 @@ void Hud::drawLineupList(const MenuState& m, std::vector<MenuHit>& hits) {
 
 void Hud::drawGridPage(const MenuState& m, std::vector<MenuHit>& hits) {
     const float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
-    DrawRectangleGradientV(0, 0, (int)sw, (int)sh, Fade(Color{6, 8, 14, 255}, 0.85f), Fade(Color{6, 8, 14, 255}, 0.65f));
+    menuShade(0.55f);
     const int n = m.cars;
     const int cols = n > 10 ? 2 : 1;
     const int perCol = (n + cols - 1) / cols;
     const float mx = std::max(24.0f, sw * 0.03f);
-    text("SETUP", mx, 26, 15, kAccent, true);
-    text("Grid", mx, 46, 34, kText, true);
+    text("Setup", mx, 24, 17, kDim);
+    text("Grid", mx, 48, 36, kText, true);
     text(m.rr2 ? "Click a box to pick a driving algorithm or the starting tyres."
                : "Click a box to pick a livery, a driving algorithm or the starting tyres.",
          mx + 120, 62, 15, kDim);
@@ -821,23 +812,23 @@ void Hud::drawGridPage(const MenuState& m, std::vector<MenuHit>& hits) {
         Rectangle cr = {mx + c * (colW + gap), top, colW, perCol * rowH + 50};
         card(cr, nullptr);
         const float x0 = cr.x + 16, liveryW = colW * 0.36f, algoW = colW * 0.33f, tyreW = colW - 60 - liveryW - algoW - 32;
-        text(m.rr2 ? "TEAM" : "LIVERY", x0 + 44, cr.y + 16, 11, kDim, true);
-        text("ALGORITHM", x0 + 44 + liveryW + 8, cr.y + 16, 11, kDim, true);
-        text("START TYRES", x0 + 44 + liveryW + algoW + 16, cr.y + 16, 11, kDim, true);
+        text(m.rr2 ? "Team" : "Livery", x0 + 44, cr.y + 16, 13, kDim);
+        text("Algorithm", x0 + 44 + liveryW + 8, cr.y + 16, 13, kDim);
+        text("Start tyres", x0 + 44 + liveryW + algoW + 16, cr.y + 16, 13, kDim);
         for (int car = c * perCol; car < std::min(n, (c + 1) * perCol); ++car) {
             const float y = cr.y + 38 + (car - c * perCol) * rowH;
             const bool selRow = car == m.gridRow;
             char buf[96];
             std::snprintf(buf, sizeof buf, "%d", car + 1);
-            textRight(buf, x0 + 30, y + (rowH - 8 - 17) / 2, 17, selRow ? kAccent : kDim, true);
+            textRight(buf, x0 + 30, y + (rowH - 8 - 17) / 2, 17, selRow ? kText : kDim, true);
             const int slot = car < (int)m.carLivery.size() ? m.carLivery[car] : car;
             if (slot >= 0 && slot < (int)table.size())
                 std::snprintf(buf, sizeof buf, "#%d  %s", table[slot].number, table[slot].team.c_str());
             else std::snprintf(buf, sizeof buf, "livery %d", slot + 1);
             const float bh = rowH - 8;
             if (m.rr2) {  // one car model: the team is shown, not chosen
-                DrawRectangleRounded({x0 + 42, y + 8, 4, bh - 16}, 0.5f, 4, slotColor(slot));
-                text(buf, x0 + 54, y + (bh - 15) / 2, 15, kText);
+                DrawRectangleRec({x0 + 42, y + 8, 4, bh - 16}, slotColor(slot));
+                text(buf, x0 + 54, y + (bh - 16) / 2, 16, kText, true);
             } else {
                 dropdown({x0 + 40, y, liveryW, bh}, buf, selRow && m.gridCol == 0, 100 + car * K, hits, slotColor(slot));
             }
@@ -853,25 +844,25 @@ void Hud::drawGridPage(const MenuState& m, std::vector<MenuHit>& hits) {
     const int pending = m.stylesPending();
     Rectangle sb = {mx, sh - 82, 300, 52};
     button(sb, "Apply style stats (A)", pending ? 1 : 2, false, 94, hits);
-    if (pending) DrawRectangleRoundedLinesEx(sb, rnd(sb, 10), 8, 2.0f, kAccent);
+    if (pending) DrawRectangleLinesEx(sb, 2.0f, kAccent);
     char buf[128];
     if (pending) std::snprintf(buf, sizeof buf, "%d team%s changed algorithm: their stats are not applied yet", pending,
                                pending == 1 ? "" : "s");
     else std::snprintf(buf, sizeof buf, "Changing an algorithm keeps the team's stats.");
-    text(buf, sb.x + sb.width + 18, sb.y + 17, 15, pending ? kAccent : kDim);
+    text(buf, sb.x + sb.width + 18, sb.y + 17, 15, pending ? kAccentText : kDim);
     button({sw - mx - 220, sh - 82, 220, 52}, "Done", 0, false, 99, hits);
     text("Up/Down car   Tab column   Left/Right change   Space open list   Enter done", mx, sh - 22, 13, kDim);
 }
 
 void Hud::drawTeamsPage(const MenuState& m, std::vector<MenuHit>& hits) {
     const float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
-    DrawRectangleGradientV(0, 0, (int)sw, (int)sh, Fade(Color{6, 8, 14, 255}, 0.85f), Fade(Color{6, 8, 14, 255}, 0.65f));
+    menuShade(0.55f);
     const std::vector<int> teams = m.raceTeams();
     const StatRules& r = m.statRules;
     const int ns = (int)r.keys.size();
     const float mx = std::max(24.0f, sw * 0.03f);
-    text("SETUP", mx, 26, 15, kAccent, true);
-    text("Team stats", mx, 46, 34, kText, true);
+    text("Setup", mx, 24, 17, kDim);
+    text("Team stats", mx, 48, 36, kText, true);
     char about[256];
     std::snprintf(about, sizeof about, "Each stat 0-%d (%d is the stock car), %d points per team. Teammates share them.",
                   r.max, r.neutral, r.budget);
@@ -889,16 +880,16 @@ void Hud::drawTeamsPage(const MenuState& m, std::vector<MenuHit>& hits) {
         while (size > 9 && width(label, size, true) > cellW - 8) size -= 1;
         text(label, cr.x + 16 + nameW + k * cellW + (cellW - width(label, size, true)) / 2, hy, size, kDim, true);
     }
-    textRight("POINTS LEFT", cr.x + cr.width - 16, hy, 11, kDim, true);
+    textRight("Points left", cr.x + cr.width - 16, hy, 13, kDim);
     const auto& table = liveryTable();
     char buf[64];
     for (int i = 0; i < (int)teams.size(); ++i) {
         const int t = teams[i];
         const float ry = cr.y + 40 + i * rowH;
         const bool selRow = i == m.teamRow;
-        if (selRow) DrawRectangleRounded({cr.x + 8, ry, cr.width - 16, rowH - 4}, rnd({0, 0, 100, rowH}, 8), 6, Fade(WHITE, 0.06f));
+        if (selRow) DrawRectangleRec({cr.x + 8, ry, cr.width - 16, rowH - 4}, Fade(WHITE, 0.06f));
         const int slot = t < (int)m.teamSlots.size() && !m.teamSlots[t].empty() ? m.teamSlots[t][0] : -1;
-        DrawRectangleRounded({cr.x + 20, ry + 8, 5, rowH - 20}, 0.5f, 4, slotColor(slot));
+        DrawRectangleRec({cr.x + 20, ry + 8, 5, rowH - 20}, slotColor(slot));
         text(slot >= 0 && slot < (int)table.size() ? table[slot].team.c_str() : "team", cr.x + 34, ry + (rowH - 4 - 17) / 2,
              17, kText, true);
         const std::vector<int>& v = m.teamStats[t];
@@ -906,8 +897,8 @@ void Hud::drawTeamsPage(const MenuState& m, std::vector<MenuHit>& hits) {
             const float cx = cr.x + 16 + nameW + k * cellW;
             const bool sel = selRow && k == m.statCol;
             Rectangle cell = {cx + 4, ry + 4, cellW - 8, rowH - 12};
-            DrawRectangleRounded(cell, rnd(cell, 8), 6, sel ? kWellHi : kWell);
-            if (sel) DrawRectangleRoundedLinesEx(cell, rnd(cell, 8), 6, 2.0f, kAccent);
+            DrawRectangleRec(cell, sel ? kWellHi : kWell);
+            if (sel) DrawRectangleLinesEx(cell, 2.0f, kAccent);
             const int val = k < (int)v.size() ? v[k] : r.neutral;
             const Color vc = val > r.neutral ? kGood : val < r.neutral ? kBad : kText;
             std::snprintf(buf, sizeof buf, "%d", val);
@@ -927,7 +918,7 @@ void Hud::drawTeamsPage(const MenuState& m, std::vector<MenuHit>& hits) {
             }
         }
         std::snprintf(buf, sizeof buf, "%d", r.budget - m.statSum(t));
-        textRight(buf, cr.x + cr.width - 24, ry + (rowH - 4 - 18) / 2, 18, r.budget - m.statSum(t) > 0 ? kAccent : kDim, true);
+        textRight(buf, cr.x + cr.width - 24, ry + (rowH - 4 - 18) / 2, 18, r.budget - m.statSum(t) > 0 ? kAccentText : kDim, true);
     }
     button({sw - mx - 220, sh - 82, 220, 52}, "Done", 0, false, 99, hits);
     text("Up/Down team   Tab next stat   Left/Right change (lower one stat to raise another)   Enter done", mx, sh - 58, 14,
@@ -938,18 +929,18 @@ void Hud::drawTeamsPage(const MenuState& m, std::vector<MenuHit>& hits) {
 
 void Hud::drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits) {
     const float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
-    DrawRectangleGradientV(0, 0, (int)sw, (int)sh, Fade(Color{6, 8, 14, 255}, 0.88f), Fade(Color{6, 8, 14, 255}, 0.7f));
+    menuShade(0.55f);
     const rr::Championship* c = m.season;
     if (!c) return;
     const rr::Lineup& L = c->lineup;
     const float mx = std::max(24.0f, sw * 0.03f);
     char buf[200];
-    text("CHAMPIONSHIP", mx, 26, 15, kAccent, true);
-    text(c->name.c_str(), mx, 46, 34, kText, true);
+    text("Championship", mx, 24, 17, kDim);
+    text(c->name.c_str(), mx, 48, 36, kText, true);
     const bool over = c->over();
     if (over) std::snprintf(buf, sizeof buf, "Finished after %d rounds", (int)c->rounds.size());
     else std::snprintf(buf, sizeof buf, "Round %d of %d", c->roundsDone() + 1, (int)c->rounds.size());
-    text(buf, mx + width(c->name.c_str(), 34, true) + 24, 60, 18, over ? kGood : kDim, true);
+    text(buf, mx + width(c->name.c_str(), 36, true) + 24, 60, 18, over ? kGood : kDim, true);
     segmented({sw - mx - 380, 34, 380, 46}, {"Drivers", "Constructors"}, m.seasonTab, false, -1, hits);
     for (MenuHit& h : hits)
         if (h.row == -1) h.row = 7010 + h.value;
@@ -965,7 +956,7 @@ void Hud::drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits) {
     // ---- standings
     const bool teams = m.seasonTab == 1;
     const std::vector<rr::Standing> st = teams ? c->teamStandings() : c->driverStandings();
-    card(tr, teams ? "CONSTRUCTORS" : "DRIVERS", over ? "final standings" : "standings");
+    card(tr, teams ? "Constructors" : "Drivers", over ? "final standings" : "standings");
     const float rowH = std::clamp((tr.height - 80) / std::max<size_t>(1, st.size()), 22.0f, 34.0f);
     const float ptsX = tr.x + tr.width - 24;
     const float nameW = teams ? 260 : 330;
@@ -977,14 +968,14 @@ void Hud::drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits) {
         for (char& ch : ab) ch = (char)std::toupper((unsigned char)ch);
         text(ab.c_str(), rx0 + k * rw + (rw - width(ab.c_str(), 11, true)) / 2, y, 11, k < c->roundsDone() ? kDim : kFaint, true);
     }
-    textRight("PTS", ptsX, y, 11, kDim, true);
+    textRight("Pts", ptsX, y, 13, kDim);
     y += 22;
     const auto& table = liveryTable();
     for (size_t p = 0; p < st.size() && y + rowH <= tr.y + tr.height - 8; ++p, y += rowH) {
         const rr::Standing& s = st[p];
         if (p % 2 == 0) DrawRectangle((int)tr.x + 10, (int)y, (int)tr.width - 20, (int)rowH, Fade(WHITE, 0.025f));
         std::snprintf(buf, sizeof buf, "%zu", p + 1);
-        const Color pc = p == 0 && c->roundsDone() ? kAccent : kText;
+        const Color pc = p == 0 && c->roundsDone() ? kAccentText : kText;
         textRight(buf, tr.x + 44, y + (rowH - 17) / 2, 17, pc, true);
         int slot = -1;
         std::string name, sub;
@@ -998,7 +989,7 @@ void Hud::drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits) {
             const int t = L.teamOf(s.id);
             if (t >= 0) sub = L.teams[t].name;
         }
-        DrawRectangleRounded({tr.x + 54, y + 5, 5, rowH - 10}, 0.5f, 4, slotColor(slot));
+        DrawRectangleRec({tr.x + 54, y + 5, 5, rowH - 10}, slotColor(slot));
         float sz = std::min(17.0f, rowH * 0.55f);
         text(name.c_str(), tr.x + 68, y + (rowH - sz) / 2 - 1, sz, kText, true);
         if (!sub.empty()) {
@@ -1029,7 +1020,7 @@ void Hud::drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits) {
             if (!teams && place >= 1 && place <= 3) bg = place == 1 ? Color{212, 175, 55, 255} : place == 2 ? Color{170, 176, 186, 255} : Color{176, 112, 64, 255};
             else if (pts > 0) bg = Fade(kGood, 0.25f);
             Rectangle cell = {cx + 2, y + 3, rw - 4, rowH - 6};
-            if (bg.a) DrawRectangleRounded(cell, 0.3f, 4, bg);
+            if (bg.a) DrawRectangleRec(cell, bg);
             const float fs = std::min(13.0f, rowH * 0.45f);
             text(buf, cell.x + (cell.width - width(buf, fs, true)) / 2, cell.y + (cell.height - fs) / 2 - 1, fs,
                  !teams && place >= 1 && place <= 3 ? kInk : pts > 0 ? kText : kDim, true);
@@ -1041,19 +1032,19 @@ void Hud::drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits) {
 
     // ---- calendar
     Rectangle cal = {tr.x + tr.width + gap, top, calW, sh - top - 100};
-    card(cal, "CALENDAR");
+    card(cal, "Calendar");
     const float ch = std::min(62.0f, (cal.height - 56) / std::max(1, nr));
     y = cal.y + 44;
     for (int k = 0; k < nr; ++k, y += ch) {
         const bool done = k < c->roundsDone(), next = k == c->roundsDone();
         Rectangle line = {cal.x + 12, y, cal.width - 24, ch - 4};
         if (next) {
-            DrawRectangleRounded(line, rnd(line, 8), 6, Fade(kAccent, 0.14f));
-            DrawRectangleRounded({line.x, line.y + 6, 3, line.height - 12}, 0.5f, 4, kAccent);
+            DrawRectangleRec(line, kWellHi);
+            DrawRectangleRec({line.x, line.y + 6, 3, line.height - 12}, kAccent);
         }
         const TrackStats* t = m.trackStats(c->rounds[k].track);
         std::snprintf(buf, sizeof buf, "%d", k + 1);
-        textRight(buf, line.x + 26, line.y + (line.height - 16) / 2, 16, next ? kAccent : kDim, true);
+        textRight(buf, line.x + 26, line.y + (line.height - 16) / 2, 16, next ? kAccentText : kDim, true);
         if (t) trackShape(t->outline, {line.x + 34, line.y + 5, 40, line.height - 10}, done || next ? kText : kFaint, 1.5f);
         const float fs = std::min(16.0f, ch * 0.3f);
         text(trackTitle(k).c_str(), line.x + 84, line.y + 5, fs, done || next ? kText : kDim, true);
@@ -1064,7 +1055,7 @@ void Hud::drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits) {
         } else if (next) {
             sub += "   next";
         }
-        text(sub.c_str(), line.x + 84, line.y + 5 + fs + 4, std::min(13.0f, ch * 0.25f), next ? kAccent : kDim);
+        text(sub.c_str(), line.x + 84, line.y + 5 + fs + 4, std::min(13.0f, ch * 0.25f), next ? kAccentText : kDim);
     }
 
     // ---- buttons
@@ -1074,10 +1065,10 @@ void Hud::drawSeasonPage(const MenuState& m, std::vector<MenuHit>& hits) {
         if (!d.empty() && !cs.empty()) {
             std::snprintf(buf, sizeof buf, "Champion: %s   Constructors: %s",
                           driverLabel(L.driver(d[0].id).livery, L.driver(d[0].id).name).c_str(), L.teams[cs[0].id].name.c_str());
-            textRight(buf, sw - mx, sh - 66, 22, kAccent, true);
+            textRight(buf, sw - mx, sh - 66, 22, kAccentText, true);
         }
     } else {
-        std::snprintf(buf, sizeof buf, "START ROUND %d: %s", c->roundsDone() + 1, trackTitle(c->roundsDone()).c_str());
+        std::snprintf(buf, sizeof buf, "Start round %d: %s", c->roundsDone() + 1, trackTitle(c->roundsDone()).c_str());
         button({sw - mx - 460, sh - 82, 460, 60}, buf, 0, true, 7000, hits);
     }
     text("Enter start round   Tab drivers / constructors   Esc back", mx + 240, sh - 62, 14, kDim);

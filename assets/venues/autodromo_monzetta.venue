@@ -1,0 +1,189 @@
+# Trackside of "Autodromo Monzetta" (tracks/monza.trk): an old autodrome in a royal park.
+# Viewer only; see docs/visual_overhaul/VENUES.md. feature KIND left|right|both S0 S1 [arguments]
+# Distances in metres round the lap. The pits are on the right, 5490..360.
+
+# --- woodland: mown park behind the fences, tall mixed trees set back, denser on the outside of the back straights
+feature clearing both 0 5700
+feature forest left 330 900 0.55 34 0.75
+feature forest right 420 900 0.75 24 0.6
+feature forest right 1180 2150 0.75 24 0.65
+feature forest left 1120 1420 0.6 34 0.8
+feature forest left 1640 2150 0.65 26 0.7
+feature forest right 2150 2950 0.7 30 0.6
+feature forest left 2150 2950 0.6 30 0.75
+feature forest left 3060 4000 0.8 22 0.55
+feature forest right 3060 4000 0.75 24 0.65
+feature forest right 4020 4560 0.6 26 0.75
+feature forest left 4260 4640 0.6 30 0.7
+feature forest left 4900 5100 0.55 40 0.8
+feature forest right 5120 5480 0.5 46 0.8
+
+# --- the main straight
+feature gantry both 0 0 rr2_r
+feature grandstand left 30 200 24 7 1 0.95 0.5 veloce_y
+feature grandstand left 5390 5470 16 9 2 0.93 0.5 nordwind_g
+feature grandstand left 5480 5685 20 7 1 0.94 0.5 apex_w
+feature grandstand left 215 330 14 7 0 0.92 0.55 veloce_y
+feature timingtower left 208 208 5 24
+feature screen left 345 345 12 12
+feature paddock right 5560 290
+feature flags left 5480 330 24 3.5
+feature hoarding left 5470 420 veloce_y 0 0.95
+feature hoarding right 375 420 veloce_y 0 0.95
+feature fence left 5330 930 4.2
+feature fence right 372 940 4.2
+
+# --- first chicane: a stand on each side, blocks in the escape
+feature hoarding both 420 900 mixed 0 0.95 veloce_y veloce_y nordwind_g veloce_k
+feature hoarding both 640 860 mixed 1 1.1 rr2_k apex_w solaria_w
+feature bridge both 640 640 veloce_y
+feature grandstand left 690 880 18 8 0 0.94 0.55 nordwind_g
+feature grandstand left 905 985 14 10 2 0.92 0.5 veloce_y
+feature grandstand right 1035 1150 16 9 0 0.94 0.6 veloce_y
+feature tecpro left 958 1016
+feature tyrewall right 1018 1075 2 1.05 1
+feature hoarding both 1080 1400 mixed 0 0.95 veloce_y nordwind_w
+feature screen right 985 985 16 0
+feature tents left 1010 1080 14 9
+feature fence both 940 1420 4
+feature crane right 1010 1010 7
+feature paint left 960 1020 1.3 3.4 green
+feature paint right 1030 1100 1.3 3.4 green
+
+# --- the great curve
+feature grandstand left 1470 1600 12 10 0 0.9 0.5 apex_b
+feature crowd left 1420 1465 8 20 0.55 0.5
+feature crowd left 1605 1700 8 18 0.5 0.5
+feature tents left 1440 1700 25 14
+feature hoarding both 1400 2130 mixed 0 0.95 nordwind_g veloce_y rr2_r apex_w
+feature fence both 1420 2160 4
+feature serviceroad right 380 1030 27 4
+feature serviceroad right 1155 2205 6 4
+feature serviceroad left 1720 2290 24 4
+
+# --- second chicane
+feature grandstand right 2215 2300 12 9 2 0.92 0.5 veloce_y
+feature grandstand left 2300 2400 14 9 0 0.92 0.55 aurelia_n
+feature tyrewall right 2196 2250 2 1.05 1
+feature tyrewall left 2295 2345 2 1.05 1
+feature hoarding both 2130 2560 mixed 0 0.95 veloce_y meridio_w
+feature fence both 2160 2570 4
+feature crowd left 2215 2290 7 16 0.5 0.45
+feature tvtower left 2262 2262 4 7
+feature paint left 2300 2380 1.3 2.8 green
+
+# --- the two wood corners
+feature grandstand left 2590 2720 13 11 0 0.92 0.55 nordwind_g
+feature crowd left 2725 2830 8 20 0.5 0.5
+feature crowd left 2500 2585 8 18 0.45 0.5
+feature tyrewall left 2590 2660 2 1.05 1
+feature tecpro left 2972 3030 1
+feature grandstand left 2965 3050 14 10 0 0.93 0.55 rr2_r
+feature hoarding both 2560 3060 mixed 0 0.95 nordwind_g veloce_y apex_b
+feature hoarding both 2850 2950 solaria_w 1 1.1
+feature fence both 2570 3090 4
+feature tents left 2500 2830 24 13
+feature paint left 2590 2700 1.3 3.0 green
+feature paint left 2960 3060 1.3 3.0 green
+feature screen right 2860 2860 14 -10
+
+# --- down through the woods, under the old banking
+feature banking left 3160 3560 24 9
+feature banking right 4300 4560 60 9
+feature hoarding both 3090 3960 mixed 0 0.95 veloce_y kestrel_t nordwind_w orbis_o
+feature fence both 3090 3960 3.6
+feature serviceroad left 3060 3140 20 4
+feature serviceroad left 3580 4090 20 4
+feature serviceroad right 3050 4005 8 4
+feature bridge both 3470 3470 nordwind_g
+feature flags right 3300 3420 30 3
+
+# --- the fast chicane
+feature grandstand right 4015 4095 15 9 0 0.94 0.55 veloce_y
+feature grandstand left 4095 4180 14 10 2 0.93 0.55 nordwind_g
+feature grandstand right 4200 4290 14 9 0 0.93 0.5 apex_w
+feature tyrewall right 4000 4060 2 1.05 1
+feature tyrewall left 4075 4135 2 1.05 1
+feature tyrewall right 4195 4250 2 1.05 1
+feature hoarding both 3960 4660 mixed 0 0.95 veloce_y nordwind_g veloce_k fontana_g
+feature fence both 3960 4660 4
+feature crowd left 3990 4070 8 18 0.55 0.5
+feature screen left 4245 4245 15 0
+feature paint left 4085 4160 1.3 2.8 green
+feature paint right 4205 4290 1.3 2.8 green
+feature serviceroad left 4190 4690 7 4
+
+# --- the kinks before the back straight
+feature grandstand left 4700 4735 10 9 2 0.9 0.5 rr2_k
+feature grandstand right 4765 4850 12 9 0 0.92 0.5 voltara_v
+feature crowd left 4790 4870 8 17 0.5 0.45
+feature tyrewall right 4745 4785 2 1.05 1
+feature tyrewall left 4800 4845 2 1.05 1
+feature hoarding both 4660 5100 mixed 0 0.95 veloce_y rr2_r nordwind_w
+feature hoarding both 4910 5080 mixed 1 1.1 veloce_y apex_b
+feature fence both 4660 5130 4
+feature bridge both 5025 5025 veloce_y
+
+# --- the last long curve
+feature grandstand left 5150 5380 18 12 0 0.94 0.55 veloce_y
+feature hoarding left 5100 5470 mixed 0 0.95 veloce_y nordwind_g
+feature hoarding right 5100 5480 mixed 0 0.95 veloce_y nordwind_g
+feature paint left 5130 5470 1.3 3.6 green
+feature fence left 5130 5330 4.2
+feature screen right 5260 5260 14 0
+feature parking left 5150 5370 36 8 0.85
+
+# --- all round
+feature poles both 380 5480 60 3.2 10 1
+feature poles left 5480 380 42 4.5 14 0
+feature marshal both 440 5440 210
+feature tvtower left 1100 5000 5 6 560
+feature tvtower right 820 5400 5 6 610
+feature brakeboards left 0 5699
+feature trucks right 1180 1330 16 22
+feature containers right 4310 4400 14 8
+feature trucks left 4400 4520 16 24
+feature parking right 560 900 40 4 0.8
+
+# ================ round 3: the park's tracks and yards
+style kerbs red white
+style buildings 2 3
+style runoff green
+style grass 0.06 0.6 0.55
+# --- the landmark: the old concrete banking, brought out of the trees beside the road
+feature clearing left 3130 3590
+feature forest left 3130 3590 0.8 62 0.55
+feature patches left 3140 3580 8 16 18 5 3
+feature lane right 1190 2140 13 13 3.4 1 2
+feature lane left 1130 1420 12 15 3.4 1 2
+feature lane left 2300 3040 14 12 3.4 1 2
+feature lane right 2160 3040 12 14 3.4 1 2
+feature lane right 4020 4640 12 14 3.4 1 2
+feature lane left 4740 5130 14 13 3.4 1 2
+feature lane right 4850 5480 14 14 3.4 1 2
+feature lane right 4640 4760 14 12 3.4 1 2
+feature lane left 380 690 16 14 3.4 1 2
+feature depot right 940 975 14
+feature depot left 1100 1150 12
+feature depot right 1390 1440 14
+feature depot right 1650 1690 14
+feature depot right 2310 2350 14
+feature depot left 2420 2470 12
+feature depot right 2620 2670 14
+feature depot left 2880 2930 13
+feature depot right 2980 3030 14
+feature depot left 3990 4060 10
+feature depot right 4130 4180 13
+feature depot left 4240 4290 24
+feature depot left 4760 4840 14
+feature depot right 4870 4930 16
+feature depot right 5180 5240 18
+feature depot right 5430 5480 18
+feature scatter right 380 940 14 10 34
+feature scatter left 1120 3040 14 10 34
+feature scatter right 1190 3040 14 10 34
+feature scatter right 4000 5480 15 30 34
+feature scatter left 4700 5120 15 24 32
+feature patches both 330 3050 6 24 30 6 0
+feature patches both 3900 5480 6 40 30 7 0
+feature pond right 4960 4960 44 34 16

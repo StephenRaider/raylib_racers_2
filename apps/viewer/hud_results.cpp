@@ -5,18 +5,14 @@
 #include <cstdio>
 
 #include "hud.hpp"
+#include "hud_style.hpp"
 #include "liveries.hpp"
 #include "renderer.hpp"
 
+using namespace style;
+
 namespace {
 
-const Color kText = {238, 240, 245, 255};
-const Color kDim = {160, 166, 180, 255};
-const Color kFaint = {95, 100, 115, 255};
-const Color kAccent = {255, 196, 40, 255};
-const Color kBest = {190, 110, 255, 255};  // fastest lap, F1 purple
-const Color kGood = {90, 200, 120, 255};
-const Color kBad = {240, 90, 70, 255};
 
 const char* kWindows[] = {"Results", "Positions", "Lap chart", "Lap times", "Strategy", "Incidents"};
 
@@ -99,11 +95,12 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
     const float h = std::min(sh - 24, 168 + rowH * n + (st.logPath.empty() ? 0 : 22));
     const float x = (sw - w) / 2, y = std::max(12.0f, (sh - h) / 2);
     DrawRectangle(0, 0, (int)sw, (int)sh, Fade(Color{8, 10, 16, 255}, 0.35f));
-    panel({x, y, w, h}, 0.92f);
+    panel({x, y, w, h}, 0.84f);
     char buf[200];
-    text("RACE RESULTS", x + 24, y + 16, 24, kAccent, true);
+    DrawRectangleRec({x, y, w, 3}, kAccent);
+    text("Race results", x + 24, y + 14, 26, kText, true);
     std::snprintf(buf, sizeof buf, "%s   %d laps", race.track().name().c_str(), race.laps());
-    text(buf, x + 24 + width("RACE RESULTS", 24, true) + 18, y + 21, 16, kDim);
+    text(buf, x + 24 + width("Race results", 26, true) + 18, y + 21, 16, kDim);
     textRight("[ ] or click: window   G hide   R restart   Esc menu", x + w - 24, y + 22, 14, kDim);
     // tabs
     const int win = ((st.resultsWindow % 6) + 6) % 6;
@@ -113,8 +110,9 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
         const float tw = width(buf, 15, true) + 26;
         const Rectangle r = {tx, y + 52, tw, 30};
         const bool on = i == win;
-        DrawRectangleRounded(r, 0.3f, 6, on ? Fade(kAccent, 0.9f) : Fade(WHITE, 0.07f));
-        text(buf, r.x + 13, r.y + 7, 15, on ? Color{20, 20, 24, 255} : kText, true);
+        DrawRectangleRec(r, on ? kWellHi : kWell);
+        if (on) DrawRectangleRec({r.x, r.y + r.height - 3, r.width, 3}, kAccent);
+        text(buf, r.x + 13, r.y + 7, 15, on ? kText : kDim, true);
         resultTabs_.push_back(r);
         tx += tw + 8;
     }
@@ -122,7 +120,7 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
     int fc = -1, fl = -1;
     fastestLap(race, fc, fl);
     if (fc >= 0) {
-        std::snprintf(buf, sizeof buf, "FASTEST LAP  %s  %s (lap %d)", lapTime(cars[fc].lapTimes[fl - 1]).c_str(),
+        std::snprintf(buf, sizeof buf, "Fastest lap  %s  %s (lap %d)", lapTime(cars[fc].lapTimes[fl - 1]).c_str(),
                       cars[fc].name.c_str(), fl);
         textRight(buf, x + w - 24, y + 59, 15, kBest, true);
     }
@@ -134,24 +132,24 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
         std::snprintf(buf, sizeof buf, "%d", p + 1);
         textRight(buf, nx, rowY(p), 18, kText, true);
         DrawRectangle((int)nx + 10, (int)rowY(p) + 2, 5, (int)rowH - 8, teamColor(car));
-        text(cars[car].name.c_str(), nx + 24, rowY(p), 18, car == st.focus ? kAccent : kText);
+        text(cars[car].name.c_str(), nx + 24, rowY(p), 18, car == st.focus ? kAccentText : kText, true);
         resultRows_.push_back({{left, rowY(p) - 3, right - left, rowH}, car});
     };
     auto header = [&](const char* s, float hx, bool alignRight = false) {
-        if (alignRight) textRight(s, hx, top, 13, kFaint, true);
-        else text(s, hx, top, 13, kFaint, true);
+        if (alignRight) textRight(s, hx, top, 14, kDim);
+        else text(s, hx, top, 14, kDim);
     };
     const rr::Car& winner = cars[order[0]];
 
     switch (win) {
         case 0: {  // results
-            header("POS", left);
-            header("DRIVER", left + 70);
-            header("LAPS", left + 420, true);
-            header("TIME / GAP", left + 600, true);
-            header("PITS", left + 680, true);
-            header("BEST LAP", left + 820, true);
-            header("PENALTY", right - 90, true);
+            header("Pos", left);
+            header("Driver", left + 70);
+            header("Laps", left + 420, true);
+            header("Time / gap", left + 600, true);
+            header("Pits", left + 680, true);
+            header("Best lap", left + 820, true);
+            header("Penalty", right - 90, true);
             for (int p = 0; p < n; ++p) {
                 const int i = order[p];
                 const rr::Car& c = cars[i];
@@ -171,9 +169,9 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
                 std::snprintf(buf, sizeof buf, "%d", c.pitStops);
                 textRight(buf, left + 680, rowY(p) + 1, 17, kDim, false, true);
                 const bool fastest = i == fc;
-                if (fastest) DrawRectangleRounded({left + 700, rowY(p) - 2, 128, rowH - 4}, 0.3f, 6, Fade(kBest, 0.25f));
+                if (fastest) DrawRectangleRec({left + 700, rowY(p) - 2, 128, rowH - 4}, Fade(kBest, 0.25f));
                 textRight(lapTime(c.bestLap).c_str(), left + 820, rowY(p) + 1, 17, fastest ? kBest : kDim, fastest, true);
-                if (fastest) text("FASTEST", left + 834, rowY(p) + 3, 13, kBest, true);
+                if (fastest) text("Fastest", left + 834, rowY(p) + 3, 13, kBest, true);
                 if (c.penalties > 0) {
                     std::snprintf(buf, sizeof buf, "%d  +%.0f s", c.penalties, c.penaltyTime);
                     textRight(buf, right - 90, rowY(p) + 1, 16, kBad, false, true);
@@ -188,11 +186,11 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
             break;
         }
         case 1: {  // positions: grid against finish
-            header("FINISH", left);
-            header("DRIVER", left + 70);
-            header("GRID", left + 420, true);
-            header("CHANGE", left + 520, true);
-            header("GRID  >  FINISH", left + 580);
+            header("Finish", left);
+            header("Driver", left + 70);
+            header("Grid", left + 420, true);
+            header("Change", left + 520, true);
+            header("Grid  >  finish", left + 580);
             const float gx = left + 580, gw = std::max(120.0f, right - 280 - gx);
             auto px = [&](int pos) { return gx + (n > 1 ? (pos - 1) * gw / (n - 1) : 0.0f); };
             int bestGain = 0, bestCar = -1, worstLoss = 0, worstCar = -1;
@@ -217,14 +215,14 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
             }
             float sy = top + 24;
             const float sx = right - 250;
-            text("MOST PLACES GAINED", sx, sy, 13, kFaint, true);
+            text("Most places gained", sx, sy, 13, kFaint, true);
             text(bestCar >= 0 ? cars[bestCar].name.c_str() : "nobody", sx, sy + 18, 17, kText);
             if (bestCar >= 0) {
                 std::snprintf(buf, sizeof buf, "+%d  (P%d to P%d)", bestGain, bestCar + 1, bestCar + 1 - bestGain);
                 text(buf, sx, sy + 40, 16, kGood, true, true);
             }
             sy += 80;
-            text("MOST PLACES LOST", sx, sy, 13, kFaint, true);
+            text("Most places lost", sx, sy, 13, kFaint, true);
             text(worstCar >= 0 ? cars[worstCar].name.c_str() : "nobody", sx, sy + 18, 17, kText);
             if (worstCar >= 0) {
                 std::snprintf(buf, sizeof buf, "%d  (P%d to P%d)", worstLoss, worstCar + 1, worstCar + 1 - worstLoss);
@@ -232,7 +230,7 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
             }
             sy += 80;
             const int pole = 0;  // cars are in grid order
-            text("FROM POLE", sx, sy, 13, kFaint, true);
+            text("From pole", sx, sy, 13, kFaint, true);
             const int polePos = (int)(std::find(order.begin(), order.end(), pole) - order.begin()) + 1;
             std::snprintf(buf, sizeof buf, "%s finished P%d", cars[pole].name.c_str(), polePos);
             text(buf, sx, sy + 18, 16, kText);
@@ -282,20 +280,20 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
                 const int i = order[p];
                 const float ly = P(0, (float)(p + 1)).y - 8;
                 DrawRectangle((int)(pr.x + pr.width + 14), (int)ly + 2, 4, 13, teamColor(i));
-                text(cars[i].name.c_str(), pr.x + pr.width + 24, ly, n > 16 ? 13 : 15, i == st.focus ? kAccent : kText);
+                text(cars[i].name.c_str(), pr.x + pr.width + 24, ly, n > 16 ? 13 : 15, i == st.focus ? kAccentText : kText);
                 resultRows_.push_back({{pr.x + pr.width + 10, ly - 2, right - (pr.x + pr.width + 10), n > 16 ? 16.0f : 18.0f}, i});
             }
             textRight("Left / Right or 1-9 pick a car", right, bodyBottom - 14, 13, kDim);
             break;
         }
         case 3: {  // lap times
-            header("POS", left);
-            header("DRIVER", left + 70);
-            header("BEST", left + 430, true);
-            header("ON LAP", left + 500, true);
-            header("AVERAGE", left + 600, true);
-            header("SPREAD", left + 690, true);
-            header("EVERY LAP (taller = slower than own best; lap 1, pit laps faint)", left + 720);
+            header("Pos", left);
+            header("Driver", left + 70);
+            header("Best", left + 430, true);
+            header("On lap", left + 500, true);
+            header("Average", left + 600, true);
+            header("Spread", left + 690, true);
+            header("Every lap (taller = slower than own best; lap 1, pit laps faint)", left + 720);
             const float sx0 = left + 720, sx1 = right;
             for (int p = 0; p < n; ++p) {
                 const int i = order[p];
@@ -334,11 +332,11 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
             break;
         }
         case 4: {  // strategy: stints and stops
-            header("POS", left);
-            header("DRIVER", left + 70);
-            header("STINTS", left + 330);
-            header("STOPS", right - 170);
-            header("PIT LANE", right, true);
+            header("Pos", left);
+            header("Driver", left + 70);
+            header("Stints", left + 330);
+            header("Stops", right - 170);
+            header("Pit lane", right, true);
             const float bx0 = left + 330, bx1 = right - 190;
             const int laps = std::max(1, race.laps());
             auto LX = [&](float lap) { return bx0 + lap / laps * (bx1 - bx0); };
@@ -351,10 +349,11 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
                 std::string seq;
                 for (const Stint& s : stintsOf(c, laps)) {
                     const float a = LX((float)s.from), b = LX((float)s.to);
-                    DrawRectangleRounded({a + 1, by, std::max(2.0f, b - a - 2), bh}, 0.4f, 4, Fade(compoundColor(s.compound), 0.85f));
+                    DrawRectangleRec({a + 1, by, std::max(2.0f, b - a - 2), bh}, kWell);
+                    DrawRectangleRec({a + 1, by + bh - 4, std::max(2.0f, b - a - 2), 4}, compoundColor(s.compound));
                     std::snprintf(buf, sizeof buf, "%s %d", letter(s.compound), s.to - s.from);
                     if (b - a > width(buf, 13, true) + 8)
-                        text(buf, a + 6, by + bh / 2 - 7, 13, Color{20, 20, 24, 255}, true);
+                        text(buf, a + 6, by + bh / 2 - 9, 13, kText, true);
                     if (!seq.empty()) seq += "-";
                     seq += letter(s.compound);
                 }
@@ -373,13 +372,13 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
             break;
         }
         default: {  // incidents
-            header("POS", left);
-            header("DRIVER", left + 70);
-            header("CONTACTS", left + 410, true);
-            header("PENALTIES", left + 500, true);
-            header("BLUE FLAGS", left + 590, true);
-            header("REPAIRS", left + 660, true);
-            header("DAMAGE", left + 730, true);
+            header("Pos", left);
+            header("Driver", left + 70);
+            header("Contacts", left + 410, true);
+            header("Penalties", left + 500, true);
+            header("Blue flags", left + 590, true);
+            header("Repairs", left + 660, true);
+            header("Damage", left + 730, true);
             for (int p = 0; p < n; ++p) {
                 const int i = order[p];
                 const rr::Car& c = cars[i];
@@ -388,19 +387,19 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
                     std::snprintf(buf, sizeof buf, "%d", v);
                     textRight(buf, cx, rowY(p) + 1, 17, v > 0 ? hot : kFaint, v > 0, true);
                 };
-                num(c.collisions, left + 410, kAccent);
+                num(c.collisions, left + 410, kText);
                 num(c.penalties, left + 500, kBad);
-                num(c.blueFlags, left + 590, Color{80, 140, 255, 255});
+                num(c.blueFlags, left + 590, kText);
                 int repairs = 0;
                 for (const auto& s : c.stopLog) repairs += s.repair;
-                num(repairs, left + 660, kAccent);
+                num(repairs, left + 660, kText);
                 const float dmg = 100 * std::min(1.0f, c.state.damage / std::max(1.0f, c.phys.damageForMaxLoss));
                 std::snprintf(buf, sizeof buf, "%.0f%%", dmg);
-                textRight(buf, left + 730, rowY(p) + 1, 17, dmg > 30 ? kBad : dmg > 5 ? kAccent : kFaint, false, true);
+                textRight(buf, left + 730, rowY(p) + 1, 17, dmg > 30 ? kBad : dmg > 5 ? kText : kFaint, false, true);
             }
             // the hardest contacts of the race
             const float cx = left + 770;
-            text("HARDEST CONTACTS", cx, top, 13, kFaint, true);
+            text("Hardest contacts", cx, top, 14, kDim);
             // penalties (with why) take the bottom of the column
             std::vector<std::string> pens;
             for (int p = 0; p < n; ++p)
@@ -414,11 +413,15 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
             const int penRows = std::min<int>((int)pens.size(), 5);
             const float penTop = bodyBottom - 6 - (penRows ? 22 + penRows * 18.0f : 0);
             if (penRows) {
-                text("PENALTIES", cx, penTop, 13, kFaint, true);
+                text("Penalties", cx, penTop, 13, kFaint, true);
                 for (int k = 0; k < penRows; ++k) {
                     std::string line = k == 4 && pens.size() > 5 ? "... and " + std::to_string(pens.size() - 4) + " more" : pens[k];
                     float size = 14;
-                    while (size > 10 && width(line.c_str(), size) > right - cx) size -= 1;
+                    while (size > 11 && width(line.c_str(), size) > right - cx) size -= 1;
+                    if (width(line.c_str(), size) > right - cx) {
+                        while (line.size() > 4 && width((line + "...").c_str(), size) > right - cx) line.pop_back();
+                        line += "...";
+                    }
                     text(line.c_str(), cx, penTop + 20 + k * 18, size, kBad);
                 }
             }
@@ -431,7 +434,7 @@ void Hud::drawResults(const rr::Race& race, const HudState& st) {
                 const float ry = rowY(k);
                 textRight(lapTime(h.time).c_str(), cx + 82, ry + 1, 15, kDim, false, true);
                 std::snprintf(buf, sizeof buf, "%.0f km/h", h.speed * 3.6f);
-                textRight(buf, cx + 170, ry + 1, 15, h.speed > 8 ? kBad : kAccent, true, true);
+                textRight(buf, cx + 170, ry + 1, 15, h.speed > 8 ? kBad : kText, true, true);
                 std::snprintf(buf, sizeof buf, "%s into %s", cars[h.a].name.c_str(), cars[h.b].name.c_str());
                 float size = 15;
                 while (size > 10 && width(buf, size) > right - cx - 184) size -= 1;
