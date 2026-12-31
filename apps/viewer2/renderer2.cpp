@@ -122,6 +122,7 @@ struct Renderer::Impl {
 
     // Tyre smoke on a full lock-up: puffs laid down the path of the locked wheels. Viewer only; the
     // sim never sees it.
+    bool softWarm = false;  // the smoke has been drawn once
     struct Smoke { Vector3 p, v; float age, life, size0, size1, alpha0, rot, spin; };
     struct WheelTrail { Vector3 last[4]; float carry[4] = {0, 0, 0, 0}; bool valid = false; };
     std::vector<Smoke> smoke;
@@ -1178,7 +1179,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
     const Preset& q = *pre();
     std::vector<gfx::Renderer::Soft> list;
     const bool onboard = lastMode == CAM_TCAM || lastMode == CAM_NOSE;
-    if (!spray.empty() || !smoke.empty()) {
+    if (!spray.empty() || !smoke.empty() || !softWarm) {
         const TrackScene::GroundMap& m = scene.groundMap();
         list.reserve(spray.size() + smoke.size());
         lightSpray();
@@ -1189,6 +1190,9 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
             const float lit = q.lamps && q.floodKey > 0 ? 0.12f + 0.88f * m.floodAt(s.p.x, s.p.z) : 1.0f;
             list.push_back({s.p, s.axis, s.size0 + (s.size1 - s.size0) * grow, 1.6f * young, s.alpha0 * fade, {lit * s.sky, s.streak, lit * s.lit}});
         }
+        // the driver finishes a shader when it is first drawn with, for up to 0.1 s: one unseen puff in the first picture
+        if (!softWarm) list.push_back({Vector3Add(cam.position, Vector3Scale(Vector3Normalize(Vector3Subtract(cam.target, cam.position)), 8.0f)), {0, 1, 0}, 1.0f, 0, 0.006f, {0.5f, 0, 0.5f}});
+        softWarm = true;
         // tyre smoke, in the same air; on a wet road a locked wheel makes hardly any
         for (const Smoke& s : smoke) {
             const float t = s.age / s.life, fade = std::min(1.0f, s.age / 0.12f) * std::pow(1.0f - t, 1.5f);
@@ -1381,7 +1385,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     }
     gfx::prof::mark("resolve");
     p.gr.endScene();
-    if (p.pre() && (weather || !p.smoke.empty())) {
+    if (p.pre() && (weather || !p.smoke.empty() || !p.softWarm)) {
         gfx::prof::mark("spray, halos");
         if (weather) p.updateSpray(race);
         p.drawWeather(race, camera);

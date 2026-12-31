@@ -65,9 +65,13 @@ under a car one read as a broken shadow).
 
 ## Cost and known limits
 
+RTX 3060 Laptop GPU, 1920 x 1080, 11 cars, look 4, 20 s, started at 60 C (2026-12-31, commit b4135df): average fps / 1% low
+heavy rain at Spa from the follow camera 124 / 70, rain at Spa from the TV camera 144 / 79, night at Sepang 168 / 92, overcast at Spa 212 / 84.
+On a hot, throttled laptop the build before it (more spray overdraw) ran at 55 to 67 fps in rain and at night, 1% low about 30.
+
 Software GL, 640 x 360, Monza TV camera, GPU ms of the scene pass: look 4 278 and 396 (two runs), rain 408, heavy
 rain 339, night 339 (and 1019 once, with another render running); spray and halos 4 to 5.
-Software runs on a busy machine: relative only, **not measured on a real GPU**. 16 texture units in the weather programs, no
+Software runs on a busy machine: relative only. 16 texture units in the weather programs, no
 full-screen pass.
 
 - Walls, trees and boards are not mirrored in the road. Clear, overcast, dusk and night need the skies named in the files; without
