@@ -94,24 +94,39 @@ private:
     // crossed pictures for further out and a plain one for the shadow maps, placed per 96 m tile so whole
     // tiles cull together. Instance matrices are gathered and uploaded each pass.
     struct TreeType {
-        Mesh lod[5]{};  // near, far, shadow; phones: between near and far, one flat picture
+        Mesh lod[6]{};  // near, far, shadow; phones: half the cards, one flat picture, a third of the cards
         bool bush = false;
         float radius = 0.3f;  // of the crown, for a tree 1 m tall
         int total = 0;
         unsigned vbo[3][4] = {};  // per pass (colour, near shadows, far shadows) and level of detail
         mutable int held[3][4] = {};                 // instances in them
         mutable unsigned long long key[3] = {};      // which tiles those are
+#if defined(RR_ES3)
+        // The camera the trees of pass 0 were gathered for, [0] up close and [1] the flat ones far off.
+        struct Look { bool valid = false; Vector3 at{}; Matrix view{}; Vector2 angles{}; float near = 0, far = 0; };
+        mutable Look look[2];
+        mutable unsigned small[3][5] = {};           // the buffers, and what they have room for
+        mutable int room[3][5] = {}, count[3][5] = {};
+#endif
     };
     std::vector<TreeType> treeTypes_;
     struct TreeTile {
         BoundingBox box{};
         BoundingBox lodBox{};                   // of the 96 m tile it is a quarter of, whose distance picks the detail
         std::vector<std::vector<Matrix>> inst;  // per tree type
+        std::vector<std::vector<gfx::SmallInstance>> small;  // phones: these, once the matrices have served
     };
     std::vector<TreeTile> treeTiles_;
     gfx::Material treeMat_;
     mutable std::vector<Matrix> gather_[4];
     void drawTrees(gfx::Renderer& r, int pass, int slice = 0, int slices = 1) const;
+#if defined(RR_ES3)
+    void packTrees();
+    void fillTrees(const TreeType& tt, int pass, int level, const std::vector<gfx::SmallInstance>& v) const;
+    void drawTreesNear(gfx::Renderer& r) const;
+    mutable std::vector<gfx::SmallInstance> pick_[5];
+    mutable std::vector<std::pair<float, int>> close_, wide_;  // (distance, tile)
+#endif
     mutable std::vector<std::pair<int, int>> seen_;      // (flags, tile), scratch
     mutable gfx::Ranges ranges_[2], band_[4];            // scratch: full and coarse; by distance
     template <class In> void gather(const Part& p, float maxDist, Vector3 cam, bool coarse, bool byDistance, int slice, int slices, In in) const;

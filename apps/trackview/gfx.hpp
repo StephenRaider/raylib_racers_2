@@ -159,6 +159,13 @@ struct Ranges {  // what to draw of a StaticMesh; neighbours merge
 };
 // Replaces a dynamic buffer's contents without waiting for the GPU to be done with the old ones.
 void streamBuffer(unsigned vbo, const void* data, int bytes, int capacity);
+// Phones: a tree in the instance buffers, in place of a matrix.
+struct SmallInstance {
+    Vector3 at;
+    short c, s, h, pad;      // cosine and sine of its yaw times its width, its height: all in 1/512 m
+    unsigned char tint[4];   // 102 is 1
+};
+static_assert(sizeof(SmallInstance) == 24, "the shaders' layout");
 
 struct Sun {
     Vector3 dir = {0.4f, 0.75f, -0.55f};  // towards the sun
@@ -251,8 +258,9 @@ public:
     bool beginFarShadows(Vector3 focus, float radius, int content, int* slice, int* slices);
     void drawShadow(const Mesh& mesh, Matrix model, unsigned alphaTex = 0, float alphaCut = 0.5f, float uvScale = 1.0f);
     // Instanced: `count` model matrices (column major, 64 bytes each) in the vertex buffer
-    // `instances`; each matrix's bottom row (m3, m7, m11) carries a colour tint.
-    void drawShadowInstanced(const Mesh& mesh, unsigned instances, int count, unsigned alphaTex, float alphaCut);
+    // `instances`; each matrix's bottom row (m3, m7, m11) carries a colour tint. Phones: SmallInstances; away: moved by so
+    // much times their height; morph: the distance from which they turn into their next level of detail, and 1 / over how many metres.
+    void drawShadowInstanced(const Mesh& mesh, unsigned instances, int count, unsigned alphaTex, float alphaCut, Vector3 away = {});
     void drawShadow(const StaticMesh& mesh, const Ranges& what, Matrix model, unsigned alphaTex = 0, float alphaCut = 0.5f, float uvScale = 1.0f);
     int cascade() const { return cascade_; }
     // Whether a world box is in the camera's view (after beginScene) or in the sun's (after beginShadows).
@@ -270,8 +278,10 @@ public:
     void beginScene(const Camera3D& cam);
     void draw(const Mesh& mesh, const Material& mat, Matrix model);
     void draw(const StaticMesh& mesh, const Ranges& what, const Material& mat);
-    void drawInstanced(const Mesh& mesh, const Material& mat, unsigned instances, int count);
+    void drawInstanced(const Mesh& mesh, const Material& mat, unsigned instances, int count, Vector2 morph = {});
     Vector3 cameraPosition() const { return cam_.position; }
+    const Matrix& viewMatrix() const { return view_; }  // (of beginScene)
+    Vector2 viewAngles() const { return {atanf(1.0f / proj_.m0), atanf(1.0f / proj_.m5)}; }  // half of what it takes in, across and up
     Vector3 cameraTarget() const { return cam_.target; }
     void drawSky();
     void endScene();

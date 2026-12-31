@@ -210,7 +210,14 @@ in vec2 vertexTexCoord;
 in vec3 vertexNormal;
 in vec4 vertexColor;
 in vec4 vertexTangent;
+#ifdef PHONE
+layout(location = 10) in vec3 treeAt;  // (gfx::SmallInstance)
+layout(location = 11) in vec4 treeSize;
+layout(location = 12) in vec4 treeTint;
+uniform vec2 lodMorph;  // from this distance on, over 1 / so many metres, the tree turns into its next level of detail
+#else
 layout(location = 10) in mat4 instanceTransform;  // clear of the mesh attributes (0-7)
+#endif
 uniform mat4 mvp;  // view * projection: the model matrix comes per instance
 uniform float depthBias;
 out vec3 fragPos;
@@ -219,15 +226,25 @@ out vec4 fragTangent;
 out vec2 fragUV;
 out vec4 fragColor;
 void main() {
+#ifdef PHONE
+    vec3 size = treeSize.xyz / 512.0, tint = treeTint.rgb * 2.5;
+    mat4 M = mat4(size.x, 0.0, -size.y, 0.0, 0.0, size.z, 0.0, 0.0, size.y, 0.0, size.x, 0.0, treeAt, 1.0);
+#else
     mat4 M = instanceTransform;
     vec3 tint = vec3(M[0][3], M[1][3], M[2][3]);
     M[0][3] = 0.0; M[1][3] = 0.0; M[2][3] = 0.0;
+#endif
     vec4 wp = M * vec4(vertexPosition, 1.0);
     fragNormal = normalize(mat3(M) * vertexNormal);
     if (vertexTangent.w > 1.5) {
         // foliage (tools/bake_trees.py, facing_meshes)
         vec3 t = vertexTangent.xyz, d = viewPos - wp.xyz, o;
         float wide = length(M[0].xyz), tall = length(M[1].xyz);
+#ifdef PHONE
+        // the cards the next level leaves out shrink away, the others grow to its size (green: how much; see treeLevel())
+        if (vertexTangent.w < 2.5 || vertexTangent.w > 3.5)
+            t *= max(mix(1.0, vertexColor.g * (255.0 / 128.0), clamp((distance(treeAt.xz, viewPos.xz) - lodMorph.x) * lodMorph.y, 0.0, 1.0)), 1e-3);
+#endif
         vec3 V = normalize(d), across = normalize(cross(vec3(0.0, 1.0, 0.0), vec3(d.x, 1e-4, d.z)));
         if (vertexTangent.w < 2.5) {  // a lump
             t *= smoothstep(1.5, 5.0, length(d));  // (none right before the lens)
@@ -252,7 +269,11 @@ void main() {
     fragPos = wp.xyz;
     fragTangent = vec4(anyTangent(fragNormal), 1.0);
     fragUV = vertexTexCoord;
+#ifdef PHONE
+    fragColor = vertexColor.rrra * vec4(tint, 1.0);
+#else
     fragColor = vertexColor * vec4(tint, 1.0);
+#endif
     gl_Position = mvp * wp;
     gl_Position.z -= depthBias * 1e-6 * gl_Position.w;
 }
@@ -261,12 +282,23 @@ void main() {
 const char* kDepthInstVS = R"(#version 330
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
+#ifdef PHONE
+layout(location = 10) in vec3 treeAt;
+layout(location = 11) in vec4 treeSize;
+uniform vec3 away;  // moved by so much, for a tree 1 m tall
+#else
 layout(location = 10) in mat4 instanceTransform;
+#endif
 uniform mat4 mvp;
 out vec2 uv;
 void main() {
+#ifdef PHONE
+    vec3 size = treeSize.xyz / 512.0;
+    mat4 M = mat4(size.x, 0.0, -size.y, 0.0, 0.0, size.z, 0.0, 0.0, size.y, 0.0, size.x, 0.0, treeAt + away * size.z, 1.0);
+#else
     mat4 M = instanceTransform;
     M[0][3] = 0.0; M[1][3] = 0.0; M[2][3] = 0.0;
+#endif
     uv = vertexTexCoord;
     gl_Position = mvp * (M * vec4(vertexPosition, 1.0));
 }
@@ -2961,14 +2993,21 @@ void Renderer::draw(const StaticMesh& m, const Ranges& w, const Material& mat) {
 }
 
 namespace {
-// Points the instance attribute (a mat4 in locations 10-13) at a vertex buffer.
+// Points the instance attribute (a mat4 in locations 10-13; phones: a SmallInstance in 10-12) at a vertex buffer.
 void bindInstances(unsigned vbo) {
     rlEnableVertexBuffer(vbo);
+#if defined(RR_ES3)
+    rlSetVertexAttribute(10, 3, RL_FLOAT, false, sizeof(SmallInstance), 0);
+    rlSetVertexAttribute(11, 4, 0x1402 /* SHORT */, false, sizeof(SmallInstance), 12);
+    rlSetVertexAttribute(12, 4, RL_UNSIGNED_BYTE, true, sizeof(SmallInstance), 20);
+    for (int i = 10; i < 13; ++i) rlEnableVertexAttribute(i), rlSetVertexAttributeDivisor(i, 1);
+#else
     for (int i = 0; i < 4; ++i) {
         rlEnableVertexAttribute(10 + i);
         rlSetVertexAttribute(10 + i, 4, RL_FLOAT, false, 64, i * 16);
         rlSetVertexAttributeDivisor(10 + i, 1);
     }
+#endif
 }
 void unbindInstances() {
     for (int i = 0; i < 4; ++i) rlDisableVertexAttribute(10 + i);
@@ -2976,23 +3015,39 @@ void unbindInstances() {
 }
 }  // namespace
 
-void Renderer::drawInstanced(const Mesh& m, const Material& mat, unsigned instances, int count) {
+void Renderer::drawInstanced(const Mesh& m, const Material& mat, unsigned instances, int count, Vector2 morph) {
     if (count <= 0) return;
     prof::draw((long long)m.triangleCount * count);
     bindMaterial(mat, kInstanced, MatrixIdentity(), viewProj_);
+#if defined(RR_ES3)
+    rlSetUniform(uloc(weatherOn_ ? pbrInstW_ : pbrInst_, "lodMorph"), &morph, RL_SHADER_UNIFORM_VEC2, 1);
+    // The multisampling alone thins the leaves' edges out. Blended as well, they let through what was drawn before them, the
+    // pale haze over the far land, and nothing that comes later gets between: nearest first, bushes had white outlines.
+    rlDisableColorBlend();
+#else
+    (void)morph;
+#endif
     rlEnableVertexArray(m.vaoId);
     bindInstances(instances);
     rlDrawVertexArrayElementsInstanced(0, m.triangleCount * 3, 0, count);
     unbindInstances();
     rlDisableVertexArray();
+#if defined(RR_ES3)
+    rlEnableColorBlend();
+#endif
     unbindMaterial(mat);
 }
 
-void Renderer::drawShadowInstanced(const Mesh& m, unsigned instances, int count, unsigned alphaTex, float alphaCut) {
+void Renderer::drawShadowInstanced(const Mesh& m, unsigned instances, int count, unsigned alphaTex, float alphaCut, Vector3 away) {
     if (count <= 0) return;
     prof::draw((long long)m.triangleCount * count);
     rlEnableShader(depthInst_.id);
     rlSetUniformMatrix(dlInst_.mvp, passVP_);
+#if defined(RR_ES3)
+    rlSetUniform(uloc(depthInst_, "away"), &away, RL_SHADER_UNIFORM_VEC3, 1);
+#else
+    (void)away;
+#endif
     rlSetUniform(dlInst_.alphaCut, &alphaCut, RL_SHADER_UNIFORM_FLOAT, 1);
     float one = 1.0f;
     rlSetUniform(dlInst_.uvScale, &one, RL_SHADER_UNIFORM_FLOAT, 1);
