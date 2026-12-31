@@ -1,5 +1,7 @@
 #include "car.hpp"
 
+#include "weather.hpp"
+
 #include <algorithm>
 
 namespace rr {
@@ -62,8 +64,28 @@ float* CarParams::field(const std::string& name) {
 }
 
 const Compound& compoundInfo(int compound) {
-    static const Compound soft{1.05f, 2.0f, 85, 105}, medium{1.0f, 1.0f, 95, 115}, hard{0.965f, 0.72f, 105, 125};
-    return compound == RR_TIRE_SOFT ? soft : (compound == RR_TIRE_HARD ? hard : medium);
+    static const Compound soft{1.05f, 2.0f, 85, 105}, medium{1.0f, 1.0f, 95, 115}, hard{0.965f, 0.72f, 105, 125},
+        inter{0.92f, 1.2f, 60, 90}, wet{0.85f, 1.3f, 45, 75};
+    switch (compound) {
+        case RR_TIRE_SOFT: return soft;
+        case RR_TIRE_HARD: return hard;
+        case RR_TIRE_INTER: return inter;
+        case RR_TIRE_WET: return wet;
+        default: return medium;
+    }
+}
+
+const char* compoundName(int compound) {
+    static const char* const names[RR_NUM_TIRES] = {"", "soft", "medium", "hard", "intermediate", "wet"};
+    return compound > 0 && compound < RR_NUM_TIRES ? names[compound] : "medium";
+}
+
+char compoundLetter(int compound) { return "MSMHIW"[compound > 0 && compound < RR_NUM_TIRES ? compound : 0]; }
+
+// Tyres come off the warmers at the car's blanket temperature, the wet weather ones in the middle of their window.
+float blanketTemp(const CarParams& p, int compound) {
+    const Compound& k = compoundInfo(compound);
+    return compound >= RR_TIRE_INTER ? std::min(p.blanketTemp, 0.5f * (k.tempLo + k.tempHi)) : p.blanketTemp;
 }
 
 float compoundGrip(int compound) { return compoundInfo(compound).grip; }
@@ -147,6 +169,8 @@ RRCarSpec CarParams::spec() const {
 }
 
 namespace {
+
+constexpr float kWaterCooling = 0.6f;  // extra tyre cooling on a road with 1 mm of water or more
 
 float gearRatio(const CarParams& p, int gear) {
     if (gear > 0) return p.gearRatios[gear - 1] * p.finalDrive;
@@ -324,6 +348,7 @@ void stepCar(CarState& c, const CarParams& p, const RRControl& in, bool autoGear
         const int ax = w / 2;
         const float fz0 = 0.5f * fzRef[ax];
         muW[w] = mu * (surf.perWheel ? surf.wheelMu[w] : 1.0f) * axleGripK[ax] * tempGrip(c.compound, c.wheelTemp[w]) * std::max(0.6f, 1.0f - p.muLoadDrop * (fz[w] / fz0 - 1.0f));
+        if (surf.water > 0) muW[w] *= waterGrip(c.compound, surf.water);
         fyW[w] = tyreLateral(p, stiff[ax], alpha[ax], fz[w], fz0, muW[w]);
     }
 
@@ -414,7 +439,8 @@ void stepCar(CarState& c, const CarParams& p, const RRControl& in, bool autoGear
         const float latW[2] = {latF, latR}, lonW[2] = {p.tireLonHeat * lonF, p.tireLonHeat * lonR};
         const float wheelV[2] = {std::fabs(wfLong), v};
         const float amb = rates.ambient;
-        const float cool = 0.5f * (p.tireCoolBase + p.tireCoolSpeed * v);
+        float cool = 0.5f * (p.tireCoolBase + p.tireCoolSpeed * v);
+        if (surf.water > 0) cool *= 1.0f + kWaterCooling * std::min(surf.water, 1.0f);  // the road's water takes heat away
         const float discCool = p.brakeCoolBase + p.brakeCoolSpeed * v, rimCool = p.rimCoolBase + p.rimCoolSpeed * v;
         for (int w = 0; w < 4; ++w) {
             const int ax = w / 2, o = w ^ 1;

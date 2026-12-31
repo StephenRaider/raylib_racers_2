@@ -41,5 +41,10 @@ Physics and environment, in the order agreed:
    curvature); re-tune their planning where a track becomes much more three-dimensional, and re-check lap
    times, kerb and gravel-trap placement, and the first-lap behaviour of item 6 on every revamped track.
 
+9. **Rain, stage 1: done** (`src/core/weather.hpp`, `--weather`): one water level for the whole track, intermediate and
+   wet tyres, robots that plan and pit for it. Next, each after the last has been raced: stage 2, water in patches with a
+   drying line and rubber washed away; stage 3, an uncertain forecast, puddles and aquaplaning, wet kerbs and grass.
+   Championship rounds and the testing mode are always dry for now.
+
 Not planned (judged too small to matter): ride-height aero, camber, tyre pressure, suspension geometry,
 MGU-H.

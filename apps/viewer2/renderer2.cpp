@@ -85,8 +85,19 @@ struct Renderer::Impl {
     std::string trackName;
     std::vector<Preset> presets;
     int preset = -1;         // the one in use, or -1
-    const Preset* pre() const { return preset >= 0 ? &presets[preset] : nullptr; }
+    // A race with weather of its own: the picture follows its rain and water (see followWeather), `live` is how it
+    // looks right now, on the sky of the chosen preset.
+    Preset live;
+    bool liveOn = false;
+    const Preset* pre() const { return liveOn ? &live : preset >= 0 ? &presets[preset] : nullptr; }
     void applyPreset(int i);
+    void applyNumbers(const Preset& q);
+    void followWeather(const rr::Race& race);
+    int presetIndex(const char* name) const {
+        for (size_t i = 0; i < presets.size(); ++i)
+            if (presets[i].name == name) return (int)i;
+        return -1;
+    }
     Effects fx;
     Decals decals;
 
@@ -343,6 +354,7 @@ bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& as
 }
 
 void Renderer::stepEffects(const rr::Race& race, float dt) {
+    p_->followWeather(race);
     p_->fx.update(race, dt);
     p_->updateSpray(race);
     p_->updateSmoke(race, dt > 0 ? dt : -1.0f);  // (shot mode calls this as it runs the race up to the saved frame)
@@ -411,7 +423,18 @@ void Renderer::Impl::applyPreset(int i) {
     if (!sky) std::fprintf(stderr, "preset %s: none of its skies is in assets/sky, keeping the last one\n", q.name.c_str());
     skyIdx = 5 + i;
     preset = i;
+    liveOn = false;
     broadcast = true;
+    applyNumbers(q);
+    // (no floodlight mast between a TV camera and the cars it films)
+    if (q.lamps && tvReady.valid()) tvReady.get();
+    scene.setLamps(q.lamps, [this](Vector3 foot, float top) { return tvCams.inTheWay(foot, top); });
+    spray.clear();
+    std::printf("preset: %s\n", q.title.c_str());
+}
+
+// Everything of a preset but its sky and lamps: cheap enough to do as the weather changes.
+void Renderer::Impl::applyNumbers(const Preset& q) {
     gr.haze = 0;
     gr.exposure = q.exposure;
     gr.skyIntensity = q.skyIntensity;
@@ -432,7 +455,7 @@ void Renderer::Impl::applyPreset(int i) {
     gr.over = o;
     if (q.tv > 0 && !q.hasFogColor) paleHaze(q.tv);
     gfx::Renderer::Weather w;
-    w.on = q.weather();
+    w.on = q.weather() || liveOn;  // (a race with weather keeps the wet road's shaders from the start: no hitch when the rain comes)
     if (w.on) {
         const TrackScene::GroundMap& m = scene.groundMap();
         w.groundMap = m.tex, w.mapRect = m.rect, w.mapY = m.y;
@@ -440,11 +463,47 @@ void Renderer::Impl::applyPreset(int i) {
         w.floodKey = q.floodKey, w.floodFill = q.floodFill;
     }
     gr.weather = w;
-    // (no floodlight mast between a TV camera and the cars it films)
-    if (q.lamps && tvReady.valid()) tvReady.get();
-    scene.setLamps(q.lamps, [this](Vector3 foot, float top) { return tvCams.inTheWay(foot, top); });
-    spray.clear();
-    std::printf("preset: %s (picture only)\n", q.title.c_str());
+}
+
+// The simulation's rain and water as the picture shows them. By day the light goes from the overcast preset through rain
+// to heavy rain; at dusk and at night only the road, the rain and the spray change.
+void Renderer::Impl::followWeather(const rr::Race& race) {
+    const rr::Weather& sim = race.weather();
+    const int dry = presetIndex("overcast"), wet = presetIndex("rain"), heavy = presetIndex("heavy_rain");
+    if (!sim.on() || dry < 0 || wet < 0 || heavy < 0) {
+        if (liveOn) {
+            liveOn = false;
+            if (preset >= 0) applyNumbers(presets[preset]);
+        }
+        return;
+    }
+    if (preset < 0 || (!presets[preset].lamps && preset != dry)) applyPreset(dry);
+    const float water = sim.water(), rain = sim.rain();
+    auto mix = [](float a, float b, float t) { return a + (b - a) * t; };
+    Preset q = presets[preset];
+    const Preset &R = presets[wet], &H = presets[heavy];
+    const float damp = std::clamp(water / 0.8f, 0.0f, 1.0f);
+    const float hard = std::clamp((water - 1.0f) / 2.0f, 0.0f, 1.0f);  // from rain to heavy rain
+    if (!q.lamps) {
+        const float grey = std::clamp(std::max(damp, rain / 0.5f), 0.0f, 1.0f);
+        paleHaze(q.tv);
+        const Vector3 clear = gr.over.fogColor;
+        auto blend = [&](float Preset::*f) { q.*f = mix(mix(q.*f, R.*f, grey), H.*f, hard); };
+        for (float Preset::*f : {&Preset::exposure, &Preset::skyIntensity, &Preset::fogDensity, &Preset::mist, &Preset::tv, &Preset::vignette,
+                                 &Preset::bloom, &Preset::bloomThreshold, &Preset::neutral, &Preset::hazeBlur})
+            blend(f);
+        q.hasFogColor = true;
+        q.fogColor = Vector3Lerp(Vector3Lerp(clear, R.fogColor, grey), H.fogColor, hard);
+    }
+    // A film of water darkens and shines at once; puddles and spray need more of it.
+    q.wetness = water <= 0 ? 0.0f : std::min(1.0f, std::pow(water / 0.6f, 0.6f));
+    q.dryLine = 0;
+    q.puddles = mix(R.puddles * std::clamp((water - 0.1f) / 0.9f, 0.0f, 1.0f), H.puddles, hard);
+    q.rain = rain;
+    q.spray = mix(R.spray * std::clamp(water, 0.0f, 1.0f), H.spray, hard);
+    live = q;
+    liveOn = true;
+    applyNumbers(live);
 }
 
 void Renderer::adjustLighting(bool nextSky, float turn, float exposureFactor) {
@@ -1477,6 +1536,7 @@ void Renderer::Impl::drawRainLights(const rr::Race& race, const std::function<bo
 
 void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     Impl& p = *p_;
+    p.followWeather(race);
     p.sync(race, 0);
 
     (void)focus;

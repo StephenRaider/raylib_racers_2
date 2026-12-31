@@ -11,6 +11,7 @@
 #include "robot_loader.hpp"
 #include "rubber.hpp"
 #include "track.hpp"
+#include "weather.hpp"
 
 namespace rr {
 
@@ -222,13 +223,22 @@ public:
     const RaceConfig& config() const { return cfg_; }
     const std::vector<Contact>& contacts() const { return contacts_; }
     // Two different compounds must be used (cfg.twoCompounds; automatic: races over 20 laps).
-    bool twoCompoundRule() const { return twoCompoundRuleFor(cfg_); }
+    bool twoCompoundRule() const { return twoCompoundRuleFor(cfg_) && !wetRace_; }
+    // The weather (weather.hpp): rain 0..1, water on the road in mm, and whether the race was declared wet.
+    const Weather& weather() const { return weather_; }
+    bool wetRace() const { return wetRace_; }
+    bool wetTrack() const { return weather_.water() >= RR_WET_WATER; }  // wet right now: no DRS
     static bool twoCompoundRuleFor(const RaceConfig& c) { return c.twoCompounds > 0 || (c.twoCompounds < 0 && c.laps > 20); }
 
     // Virtual safety car and flags (neutral.cpp)
     int vscState() const { return vscState_; }  // RR_VSC_*
     const std::vector<Incident>& incidents() const { return incidents_; }
     const std::vector<VscPeriod>& vscPeriods() const { return vscPeriods_; }
+
+    // The weather every kWeatherLogStep s, for the race log.
+    struct WeatherSample { double time; float rain, water; };
+    static constexpr double kWeatherLogStep = 15;
+    const std::vector<WeatherSample>& weatherLog() const { return weatherLog_; }
 
     void printResults(FILE* out) const;
     bool writeJson(const std::string& path, double wallSeconds) const;
@@ -261,10 +271,14 @@ private:
     static constexpr float kCoolDownFuel = 2.0f;       // litres a finished car is topped up to for its cool-down lap
     void wake(Car& c) const;  // slipstream and dirty air behind other cars
     void finishService(Car& c);
+    int wetWeatherTyre() const;
     float wrapDs(float ds) const;
 
     RaceConfig cfg_;
     Track track_;
+    Weather weather_;
+    bool wetRace_ = false;
+    std::vector<WeatherSample> weatherLog_;
     std::vector<Car> cars_;
     std::vector<int> order_;
     double time_ = 0;

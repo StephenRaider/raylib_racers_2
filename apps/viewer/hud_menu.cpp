@@ -24,7 +24,7 @@ void edge(Rectangle r, bool focus) {
 
 // Tabs in display order: quick race, weekend, championship, testing.
 const int kTabSession[] = {0, 1, 3, 2};
-const char* kTyre[] = {"Auto", "Soft", "Medium", "Hard"};
+const char* kTyre[] = {"Auto", "Soft", "Medium", "Hard", "Inter", "Wet"};
 const char* kTabName[] = {"Quick race", "Race weekend", "Championship", "Testing"};
 
 std::string driverLabel(int slot, const std::string& name) {
@@ -267,7 +267,7 @@ void Hud::drawGridCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangle
 
 void Hud::drawSetup(const MenuState& m, std::vector<MenuHit>& hits, Rectangle a) {
     const bool test = m.testing();
-    const float gap = 22, need = test ? 424 : m.weekend() ? 500 : 436;   // what the settings card holds
+    const float gap = 22, need = test ? 424 : m.weekend() ? 564 : 500;   // what the settings card holds
     auto settings = [&](Rectangle r) { test ? drawRunCard(m, hits, r) : drawRulesCard(m, hits, r); };
     auto right = [&](Rectangle r) { test ? drawStatsCard(m, hits, r) : drawGridCard(m, hits, r, true); };
     if (a.width >= 1500 && a.height >= need + gap + 270) {   // the car stands free between two columns
@@ -306,6 +306,13 @@ void Hud::drawRulesCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
     if (row >= 0) stepper({r.x + r.width - 20 - ctl, y, ctl, 44}, val, m.row == row, row, hits);
     else textRight(val, r.x + r.width - 24, y + 10, 22, kText, true);
     y += 64;
+    row = m.rowOf(Row::Weather);
+    {
+        const rr::WeatherInfo& w = rr::weatherList()[std::clamp(m.weather, 0, (int)rr::weatherList().size() - 1)];
+        field(r.x + 20, y + 2, lw, "Weather", w.about, m.row == row);
+        stepper({r.x + r.width - 20 - ctl, y, ctl, 44}, w.title, m.row == row, row, hits);
+    }
+    y += 64;
     row = m.rowOf(Row::TyreLife);
     const float life = m.tyreLifeLaps();
     if (life == 0) std::snprintf(note, sizeof note, "tyres never wear out");
@@ -321,7 +328,8 @@ void Hud::drawRulesCard(const MenuState& m, std::vector<MenuHit>& hits, Rectangl
     y += 64;
     row = m.rowOf(Row::TyreRule);
     field(r.x + 20, y, r.width - 40, "Tyre rule",
-          m.twoCompoundRule() ? "two different compounds or +30 s"
+          m.weather && m.twoCompoundRule() ? "two compounds, unless the race turns wet"
+          : m.twoCompoundRule() ? "two different compounds or +30 s"
           : m.tyreRule == 0   ? "two compounds only in races over 20 laps"
                               : "any tyres, any number of stops",
           m.row == row);
@@ -806,7 +814,7 @@ void Hud::drawGridPage(const MenuState& m, std::vector<MenuHit>& hits) {
     const float colW = (sw - 2 * mx - (cols - 1) * gap) / cols;
     const float top = 112, rowH = std::min(52.0f, (sh - top - 120) / std::max(1, perCol));
     const auto& table = liveryTable();
-    static const char* tyreNames[] = {"Auto", "Soft", "Medium", "Hard"};
+    static const char* tyreNames[] = {"Auto", "Soft", "Medium", "Hard", "Inter", "Wet"};
     const int K = MenuState::kGridCols;
     for (int c = 0; c < cols; ++c) {
         Rectangle cr = {mx + c * (colW + gap), top, colW, perCol * rowH + 50};
@@ -836,7 +844,7 @@ void Hud::drawGridPage(const MenuState& m, std::vector<MenuHit>& hits) {
             dropdown({x0 + 48 + liveryW, y, algoW, bh}, a < (int)m.algos.size() ? m.algos[a].label.c_str() : "?",
                      selRow && m.gridCol == 1, 100 + car * K + 1, hits);
             const int tyre = car < (int)m.carTires.size() ? m.carTires[car] : 0;
-            dropdown({x0 + 56 + liveryW + algoW, y, tyreW, bh}, tyreNames[tyre & 3], selRow && m.gridCol == 2,
+            dropdown({x0 + 56 + liveryW + algoW, y, tyreW, bh}, tyreNames[std::clamp(tyre, 0, RR_NUM_TIRES - 1)], selRow && m.gridCol == 2,
                      100 + car * K + 2, hits, tyre ? compoundColor(tyre) : BLANK);
         }
     }

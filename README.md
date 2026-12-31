@@ -139,6 +139,11 @@ robot rate, time limit, `--fuel-rate` and `--wear-rate` multipliers,
 `--ambient` temperature, `--rubber on|off`, `--two-compounds on|off|auto`, `--cool-down` to run on
 until the cars have parked after the flag).
 
+**Rain.** `--weather damp|wet|storm|rain_later|drying|changeable` (or Weather in the race setup) puts water on the
+road. It takes grip away, slicks most of all; intermediate and wet tyres give it back. The seed decides when it rains,
+the picture follows the water, DRS is off while the track is wet and a wet race drops the two-compound rule. Without
+it a race is dry, exactly as before.
+
 **Two-compound rule.** By default a race longer than 20 laps requires every car
 to use two different compounds; a car that finishes without doing so gets 30 s
 added. `--two-compounds on|off` forces it either way. Qualifying runs never

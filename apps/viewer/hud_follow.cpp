@@ -272,7 +272,7 @@ void Hud::drawFigures(const rr::Race& race, const HudState& st) {
         std::snprintf(buf, sizeof buf, "%.1f L", c.state.fuel);
         line("fuel", buf, 2, fuel < 0.08f ? kSignal : kWhite);
         // the compound and the laps on it
-        const char* l = c.state.compound == RR_TIRE_SOFT ? "soft" : c.state.compound == RR_TIRE_HARD ? "hard" : "medium";
+        const char* l = c.state.compound == RR_TIRE_INTER ? "inter" : rr::compoundName(c.state.compound);
         std::snprintf(buf, sizeof buf, "%d %s", c.lapsOnTires, c.lapsOnTires == 1 ? "lap" : "laps");
         line(l, buf, 3, kWhite);
     }
@@ -495,7 +495,16 @@ void Hud::drawFollowTower(const rr::Race& race, const HudState& st) {
         else if (c.gap < 0) std::snprintf(buf, sizeof buf, "-");
         else std::snprintf(buf, sizeof buf, "+%.2f", c.gap);
         put(buf, x + w - 28, word ? 17 : 19, best ? kSignal : word ? dim : ink, 1, word);
-        put(c.state.compound == RR_TIRE_SOFT ? "S" : c.state.compound == RR_TIRE_HARD ? "H" : "M", x + w - 13, 18, dim, 0, false);
+        std::snprintf(buf, sizeof buf, "%c", rr::compoundLetter(c.state.compound));
+        put(buf, x + w - 13, 18, dim, 0, false);
+    }
+    // the weather, when the race has any: what falls and what lies on the road
+    if (race.weather().on()) {
+        const float y = top + order.size() * rowH, rain = race.weather().rain(), water = race.weather().water();
+        DrawRectangleGradientH((int)x, (int)y, (int)w, (int)rowH, Fade(kBlack, 0.85f), Fade(kBlack, 0.72f));
+        const char* sky = rain > 0.65f ? "heavy rain" : rain > 0.3f ? "rain" : rain > 0 ? "drizzle" : water > 0 ? "drying" : "dry";
+        fig(sky, x + 10, y + 5, 17, kWhite, -1, true);
+        if (water > 0.005f) std::snprintf(buf, sizeof buf, "%.1f mm", water), fig(buf, x + w - 10, y + 4, 19, kSoft, 1, false);
     }
 }
 

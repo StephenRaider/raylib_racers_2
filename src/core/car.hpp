@@ -169,6 +169,7 @@ struct Surface {
     // The road's 3D shape under the car (0 on a flat track):
     float slopeX = 0, slopeY = 0;  // height gained per metre along the car's x (forward) and y (left)
     float bankY = 0;               // the road's roll about the car's x axis, rad (+ = left side higher)
+    float water = 0;               // mm of water on the road
     float vcurv = 0;               // vertical curvature along the car's path, 1/m (+ = compression)
 };
 
@@ -185,6 +186,9 @@ struct Compound {
     float grip, wear, tempLo, tempHi;
 };
 const Compound& compoundInfo(int compound);
+const char* compoundName(int compound);   // "soft", "medium", "hard", "intermediate", "wet"
+char compoundLetter(int compound);        // S, M, H, I, W
+float blanketTemp(const CarParams& p, int compound);  // C, a set fresh off the tyre warmers
 
 float compoundGrip(int compound);  // grip multiplier of a new tyre
 float compoundWear(int compound);  // wear-rate multiplier

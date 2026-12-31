@@ -314,6 +314,7 @@ int main(int argc, char** argv) {
         menu.teamStats.assign(menu.teamSlots.size(), menu.statRules.parse(""));
         menu.testStats = menu.statRules.parse(menu.algos.empty() ? "" : menu.algos[0].stats);
     }
+    menu.weather = std::max(0, rr::weatherIndex(cfg.weather));
     menu.tyreRule = cfg.twoCompounds < 0 ? 0 : cfg.twoCompounds ? 1 : 2;
     menu.cars = cliEntries.empty() ? (int)std::min<size_t>(menu.maxCars, liveryTable().empty() ? 7 : liveryCount)
                                    : (int)cliEntries.size();
@@ -532,6 +533,7 @@ int main(int argc, char** argv) {
         cfg.laps = menu.laps;
         cfg.wearRate = menu.wearRate();
         cfg.twoCompounds = menu.twoCompoundsArg();
+        cfg.weather = rr::weatherList()[menu.weather].name;
         cfg.entries = gridEntries();
         auto fresh = makeRace(cfg, paths);
         if (!fresh) return false;
@@ -956,6 +958,7 @@ int main(int argc, char** argv) {
         t.fuelRate = su.fuelRate;
         t.ambient = su.ambient;
         t.twoCompounds = 0;
+        t.weather.clear();  // test runs compare cars on a dry road
         t.pitsClosed = true;
         t.session = RR_SESSION_TEST;
         t.fuelLimit = 0;

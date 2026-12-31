@@ -17,6 +17,7 @@
 #include "../common/rr_safety.h"
 #include "../common/rr_params.h"
 #include "../common/rr_recovery.h"
+#include "../common/rr_weather.h"
 #include "rr/robot_api.h"
 
 typedef struct {
@@ -28,7 +29,8 @@ typedef struct {
 
 static void* create(const RRTrackInfo* track, const RRCarSpec* car, int car_index, const char* params,
                     RRRobotConfig* config) {
-    (void)track; (void)car_index; (void)config;
+    (void)track; (void)car_index;
+    if (config->track_water >= RR_WET_WATER) config->tire_compound = rr_best_tire(config->track_water, 0);
     Simple* s = (Simple*)calloc(1, sizeof(Simple));
     s->speed_scale = rr_param(params, "speed", 1.0f);
     s->max_steer = car->max_steer;

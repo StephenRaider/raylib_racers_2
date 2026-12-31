@@ -27,6 +27,9 @@
 //     20 m, pace, fuel use, wear per compound and pit loss are kept in the
 //     weekend memory: qualifying runs the fastest compound, the race plans
 //     with the measured numbers.
+//   - rain (ABI 15): plans the speeds for the grip the water leaves, and stops for the tyres
+//     that are fastest to the flag if the rain goes on as it is: to intermediates or wets when
+//     it rains, back to slicks when the road dries.
 //   - brakes and tyres: cold or faded discs move the braking points, hot
 //     discs bring lift and coast, and the hottest single tyre sets how much
 //     to back off.
@@ -64,6 +67,7 @@
 #include "../common/rr_safety.h"
 #include "../common/rr_params.h"
 #include "../common/rr_recovery.h"
+#include "../common/rr_weather.h"
 #include "rr/robot_api.h"
 #include "strategist.hpp"
 
@@ -88,6 +92,14 @@ constexpr float kCoastDist = 250.0f;  // m of lift and coast before a braking zo
 struct P2 { float x, y; };
 
 enum Mode { RACE, PIT_IN, PIT_OUT };
+
+// The grip of our tyres on the road as it is: compound, wear and the water on it.
+float tyreGrip(const RRSensors* in) {
+    if (in->track_grip <= 0) return in->tire_grip;  // an older host
+    // Slicks on a wet road let go without warning: keep a margin that grows as the grip goes.
+    const float margin = in->track_grip < 0.9f ? 1.0f - 0.2f * (0.9f - in->track_grip) : 1.0f;
+    return in->tire_grip * in->track_grip * margin;
+}
 
 float smooth01(float u) { u = std::clamp(u, 0.0f, 1.0f); return u * u * (3 - 2 * u); }
 
@@ -185,6 +197,8 @@ struct RacingLine {
     float fuelRef = 0, fuelDistRef = 0;   // since the last refuel
     float wearRef = 0, wearDistRef = 0;   // since the last tyre change
     int stopsSeen = 0;
+    double wetReplanAt = 0;               // the speeds are planned afresh as the water changes, at most this often
+    float dryWear = 0;                    // model.wearPerLapMed as measured on slicks, kept while it is wet
     int index = 0;                        // our car index
     RRControl order{};                    // what we ask the crew for
     char plan[48] = "";
@@ -641,6 +655,11 @@ void initStrategy(RacingLine& r, const char* params, RRRobotConfig* cfg) {
             if (m.compoundPace(c) < m.compoundPace(fastest) - 1e-4f) fastest = c;
         cfg->tire_compound = fastest;
     }
+    // A wet road at the start: the tyres for the water there is.
+    if (cfg->track_water >= RR_WET_WATER && !cfg->starting_compound_set && !start) {
+        cfg->tire_compound = rr_best_tire(cfg->track_water, 1);
+        best.valid = false;  // fuel to the flag: when to stop is up to the weather
+    }
     // Fuel: the first stint (the start lap plus firstStint laps) and a lap spare.
     const float need = (best.valid ? best.firstStint + 2.0f : (float)laps + 1.0f) * m.fuelPerLap * 1.04f;
     if (cfg->starting_fuel_set) return;  // the team chose it
@@ -679,6 +698,57 @@ bool rejoinBlocked(const RRSensors* in, float loss) {
     return false;
 }
 
+// Lap time against a dry road on new mediums, for that much grip: corners and braking follow it, straights do not.
+float gripTime(float grip) { return std::pow(std::max(0.1f, grip), -0.45f); }
+
+// Rain: seconds from here to the flag on compound c, changing to it now (stop), or after one more lap on
+// what we have (later). The rain is taken to go on as it is.
+float wetCost(const RacingLine& r, const RRSensors* in, int c, bool stop, bool later, int laps) {
+    const float ref = r.model.lapRef;
+    float t = 0, sec = 0;
+    for (int k = 0; k < laps; ++k) {
+        const bool old = !stop || (later && k == 0);
+        const int on = old ? in->tire_compound : c;
+        const float w = rr_water_ahead(in->track_water, in->rain, sec + 0.5f * ref);
+        float g = rr_water_grip(on, w) * (old ? in->tire_grip / rr_water_grip(on, 0) : 1.0f);
+        // wet weather tyres on a drying road overheat and wear away
+        if (on >= RR_TIRE_INTER && w < 0.1f) g *= 0.95f;
+        const float lap = ref * gripTime(g);
+        t += lap;
+        sec += lap;
+    }
+    return t + (stop ? r.model.pitLoss + r.model.serviceTime(0, true) + r.model.stopRisk : 0.0f);
+}
+
+// The tyres to stop for now because of the weather, 0 to stay out.
+int wetStop(const RacingLine& r, const RRSensors* in, int laps) {
+    if (laps <= 0) return 0;
+    const float stay = wetCost(r, in, 0, false, false, laps);
+    int best = 0;
+    float cost = stay - 1.0f;
+    for (int c = RR_TIRE_SOFT; c < RR_NUM_TIRES; ++c) {
+        if (c == in->tire_compound) continue;
+        if (c <= RR_TIRE_HARD && r.model.wearRate(c, 0) * laps > r.wearLimit && c != RR_TIRE_HARD) continue;  // would not last
+        const float now = wetCost(r, in, c, true, false, laps);
+        if (now < cost) { cost = now; best = c; }
+    }
+    // Drying or getting wetter: not yet, if a lap later is cheaper still.
+    if (best && laps > 1 && wetCost(r, in, best, true, true, laps) < cost) return 0;
+    return best;
+}
+
+// The tyres for a stop that happens anyway, in the wet.
+int wetTyres(const RacingLine& r, const RRSensors* in, int laps) {
+    int best = 0;
+    float cost = 1e30f;
+    for (int c = RR_TIRE_SOFT; c < RR_NUM_TIRES; ++c) {
+        if (c < RR_TIRE_HARD && r.model.wearRate(c, 0) * laps > r.wearLimit) continue;
+        const float t = wetCost(r, in, c, true, false, std::max(1, laps));
+        if (t < cost) { cost = t; best = c; }
+    }
+    return best;
+}
+
 // Once a lap, shortly before the pit entry: update what the car knows about
 // itself, re-plan the race and decide whether to stop now.
 void strategy(RacingLine& r, const RRSensors* in) {
@@ -692,6 +762,11 @@ void strategy(RacingLine& r, const RRSensors* in) {
     if (r.decidedThisLap) return;
     r.decidedThisLap = true;
     strat::Model& m = r.model;
+
+    // Rain on the road, falling, or its tyres still on: the plan for a dry race does not hold.
+    const bool wet = in->track_water > 0.02f || in->rain > 0 || in->tire_compound > RR_TIRE_HARD;
+    if (!wet && r.dryWear > 0) { m.wearPerLapMed = r.dryWear; r.dryWear = 0; }
+    if (wet && r.dryWear == 0) r.dryWear = m.wearPerLapMed;
 
     // Measured rates since the last refuel / tyre change replace the priors
     // once there is most of a lap of data.
@@ -726,7 +801,7 @@ void strategy(RacingLine& r, const RRSensors* in) {
     const bool must = toGo > 0.3f * r.L && (fuelShort || tyresGone || broken);
 
     // The plan.
-    strat::Plan pl = lapsLeft > 0 ? strat::plan(m, lapsLeft, in->tire_compound, wearAtEntry, fuelAtEntry, lapFrac,
+    strat::Plan pl = lapsLeft > 0 && !wet ? strat::plan(m, lapsLeft, in->tire_compound, wearAtEntry, fuelAtEntry, lapFrac,
                                                 in->compounds_used, in->two_compound_rule != 0)
                                   : strat::Plan{};
     r.planNow = pl;
@@ -743,6 +818,12 @@ void strategy(RacingLine& r, const RRSensors* in) {
     const bool planned = pl.valid && pl.stops > 0 && pl.firstStint == 0;
     bool now = must || planned;
     const char* why = planned ? "plan" : fuelShort ? "fuel" : tyresGone ? "tyres" : "damage";
+    int rainTyres = 0;
+    if (wet) {
+        rainTyres = wetStop(r, in, lapsLeft);
+        if (rainTyres && !must) { now = true; why = rainTyres > RR_TIRE_HARD ? "rain" : "drying"; }
+        if (now && !rainTyres) rainTyres = wetTyres(r, in, lapsLeft);
+    }
     if (!must && pl.valid && pl.stops > 0 && pl.windowLo == 0 && pl.firstStint <= 3) {  // racecraft moves a stop by a few laps at most
         const bool canWait = pl.windowHi > 0;
         if (tr.behindPitted && tr.behind > -3.0f) { now = true; why = "cover"; }               // they undercut us: answer now
@@ -766,7 +847,7 @@ void strategy(RacingLine& r, const RRSensors* in) {
         const bool ruleMet = !in->two_compound_rule || strat::popcount(in->compounds_used) >= 2;
         if (shortBy > 0 && shortBy < 0.13f * need && tyresLast && ruleMet && !broken) {
             r.fuelSave = std::max(r.fuelSaveParam, std::clamp(shortBy / need / 0.33f, 0.1f, 0.4f));
-            if (now) {
+            if (now && !rainTyres) {
                 now = false;
                 why = "save";
                 if (std::getenv("RL_DEBUG"))
@@ -797,6 +878,11 @@ void strategy(RacingLine& r, const RRSensors* in) {
             if (m.wearRate(c, 0) * toGo / r.L < r.wearLimit || c == RR_TIRE_HARD) { o.pit_tires = c; break; }
         }
         if (!o.pit_tires) o.pit_tires = RR_TIRE_MEDIUM;
+        if (rainTyres) {
+            o.pit_tires = rainTyres;
+            o.pit_fuel = std::min(o.pit_fuel, m.fuelCap - fuelAtEntry);
+            if (fuelAtEntry > fuelPerM * toGo + reserve) o.pit_fuel = 0;
+        }
     }
     // A repair adds only RR_PIT_REPAIR_PER_1000 s per 1000 damage to a stop that is
     // happening anyway: fix whatever would cost more than that by the flag, so the
@@ -811,6 +897,8 @@ void strategy(RacingLine& r, const RRSensors* in) {
                   o.pit_tires == RR_TIRE_SOFT     ? " +soft"
                   : o.pit_tires == RR_TIRE_MEDIUM ? " +medium"
                   : o.pit_tires == RR_TIRE_HARD   ? " +hard"
+                  : o.pit_tires == RR_TIRE_INTER  ? " +inter"
+                  : o.pit_tires == RR_TIRE_WET    ? " +wet"
                                                   : "",
                   o.pit_repair ? " +repair" : "");
 }
@@ -859,7 +947,7 @@ void learnTiming(RacingLine& r, const RRSensors* in, bool newLap) {
         }
         r.cleanLap = true;
     }
-    if (r.mode != RACE || in->pit_state != RR_PIT_NONE) r.cleanLap = false;
+    if (r.mode != RACE || in->pit_state != RR_PIT_NONE || in->track_water > 0.02f || in->tire_compound > RR_TIRE_HARD) r.cleanLap = false;
 }
 
 // Lateral offset (from the centreline) of the pit path at track sample i.
@@ -964,9 +1052,10 @@ float racecraft(RacingLine& r, const RRSensors* in, int idx, float v, float* spe
         if (!inPath) continue;
         // Gap that grows with speed; close it gently, and if they are
         // braking hard (or stopped) brake for their speed in time.
-        float gap = o.ds - 4.8f, want = (1.5f + 0.07f * v) / r.attack;
+        const float wetK = in->track_grip > 0 ? in->track_grip : 1.0f;  // on a wet road the brakes need more room
+        float gap = o.ds - 4.8f, want = (1.5f + 0.07f * v) / (r.attack * wetK);
         float cap = o.speed + 0.6f * (gap - want);
-        if (gap > want) cap = std::min(cap, std::sqrt(o.speed * std::max(0.0f, o.speed) + 2.0f * 9.0f * (gap - want)) + 3.0f);
+        if (gap > want) cap = std::min(cap, std::sqrt(o.speed * std::max(0.0f, o.speed) + 2.0f * 9.0f * wetK * (gap - want)) + 3.0f);
         *speedCap = std::min(*speedCap, std::max(0.0f, cap));
     }
 
@@ -978,7 +1067,9 @@ float racecraft(RacingLine& r, const RRSensors* in, int idx, float v, float* spe
     // car ahead may move to defend).
     if (r.pass && !in->blue_flag) {  // no attacking while being lapped
         const RROpponent* a = carAhead(in, (8.0f + 0.15f * v) * r.attack);
-        if (a && (v > a->speed + 0.5f || a->ds < 12.0f)) {
+        // on slicks in the rain only a car that crawls is worth leaving the line for
+        const bool slippery = in->track_grip > 0 && in->track_grip < 0.65f;
+        if (a && (!slippery || a->speed < 0.6f * v || a->ds < 7.0f) && (v > a->speed + 0.5f || a->ds < 12.0f)) {
             float roomLeft = hw - a->lateral, roomRight = hw + a->lateral;
             bool alongside = a->ds < 7.0f && r.passCar == a->car_index;
             if (!alongside || r.passSide == 0) {
@@ -990,7 +1081,7 @@ float racecraft(RacingLine& r, const RRSensors* in, int idx, float v, float* spe
                     float room = side > 0 ? roomLeft : roomRight;
                     if (room < 2.8f) continue;
                     float lat = std::clamp(a->lateral + side * 3.4f, -hw, hw);
-                    float vs = offLineSpeed(r, idx, lat, mass, in->tire_grip);
+                    float vs = offLineSpeed(r, idx, lat, mass, tyreGrip(in));
                     if (side == r.passSide && r.passCar == a->car_index) vs *= 1.03f;  // hysteresis
                     if (vs > bestV) { bestV = vs; best = side; }
                 }
@@ -1009,7 +1100,7 @@ float racecraft(RacingLine& r, const RRSensors* in, int idx, float v, float* spe
     }
 
     // Defending: a car within 25 m behind, on the same lap, and closing.
-    if (!busy && r.defend && in->time >= r.defendCooldown) {
+    if (!busy && r.defend && !(in->track_grip > 0 && in->track_grip < 0.65f) && in->time >= r.defendCooldown) {
         const RROpponent* threat = nullptr;
         for (int k = 0; k < in->num_nearby; ++k) {
             const RROpponent& o = in->nearby[k];
@@ -1077,7 +1168,7 @@ float racecraft(RacingLine& r, const RRSensors* in, int idx, float v, float* spe
     if (std::fabs(target - line) > 0.5f || std::fabs(myPath - line) > 0.5f) {
         const float mass = r.car.mass + in->fuel * r.car.fuel_density;
         float lat = std::fabs(target - line) > std::fabs(myPath - line) ? target : myPath;
-        *speedCap = std::min(*speedCap, 0.96f * offLineSpeed(r, idx, lat, mass, in->tire_grip));
+        *speedCap = std::min(*speedCap, 0.96f * offLineSpeed(r, idx, lat, mass, tyreGrip(in)));
     }
     return target - line;
 }
@@ -1183,12 +1274,12 @@ void drive(void* self, const RRSensors* in, RRControl* out) {
     const float dmg = std::min(1.0f, in->damage / 8000.0f);
     if (std::fabs(dmg - r->damage) > 0.03f) {
         r->damage = dmg;
-        planSpeed(*r, mass, in->tire_grip);
+        planSpeed(*r, mass, tyreGrip(in));
     }
     if (r->cautionStartLap < 0) {
         r->cautionStartLap = in->lap;
         r->cautionLap = r->learn && !r->haveNotes && r->firstCaution > 0;
-        if (r->cautionLap) planSpeed(*r, mass, in->tire_grip);
+        if (r->cautionLap) planSpeed(*r, mass, tyreGrip(in));
     } else if (r->cautionLap && in->lap != r->cautionStartLap) {
         r->cautionLap = false;  // the lap has shown what the track and tyres have
         r->adjDirty = true;
@@ -1196,10 +1287,16 @@ void drive(void* self, const RRSensors* in, RRControl* out) {
     learnTiming(*r, in, in->lap != r->plannedLap);
     if (in->lap != r->plannedLap) {
         r->plannedLap = in->lap;
-        if (r->adjDirty || std::fabs(mass - r->plannedMass) > 3.0f || std::fabs(in->tire_grip - r->plannedGrip) > 0.003f) {
-            planSpeed(*r, mass, in->tire_grip);
+        if (r->adjDirty || std::fabs(mass - r->plannedMass) > 3.0f || std::fabs(tyreGrip(in) - r->plannedGrip) > 0.003f) {
+            planSpeed(*r, mass, tyreGrip(in));
             r->adjDirty = false;
         }
+    }
+
+    // The water changes the grip within a lap.
+    if (std::fabs(tyreGrip(in) - r->plannedGrip) > 0.02f && in->time >= r->wetReplanAt && (in->track_water > 0 || in->track_grip < 1.0f || r->wetReplanAt > 0)) {
+        planSpeed(*r, mass, tyreGrip(in));
+        r->wetReplanAt = in->time + 1.0;
     }
 
     if (r->progStints > 0) practiceStops(*r, in);
@@ -1313,7 +1410,7 @@ void drive(void* self, const RRSensors* in, RRControl* out) {
         r->brakeNow += (f - r->brakeNow) * std::min(1.0f, dt / 1.0f);
         if (std::fabs(r->brakeNow - r->brakePlanned) > 0.03f && in->time >= r->brakeReplanAt) {
             r->brakePlanned = r->brakeNow;
-            planSpeed(*r, mass, in->tire_grip);
+            planSpeed(*r, mass, tyreGrip(in));
             r->brakeReplanAt = in->time + 2.0;
         }
         r->brakesHot = hottest > hi - (r->brakesHot ? 60.0f : 30.0f);
@@ -1364,6 +1461,17 @@ void drive(void* self, const RRSensors* in, RRControl* out) {
     else if (coast && err > -2.0f) out->accel = 0;
     else if (err > 0) out->accel = std::clamp(0.5f + 0.5f * err, 0.0f, 1.0f);
     else out->brake = std::clamp(-0.25f * err, 0.0f, 1.0f);
+    // Slicks on a wet road: ask for no more than the tyres have, rather than spin or lock them and then react.
+    if (in->track_water > 0 && in->track_grip < 0.75f && !pitting) {
+        const float D = r->car.downforce_coeff * (1 - 0.35f * r->damage);
+        const float load = mass * 9.81f + D * v * v;
+        const float have = r->car.tire_mu * std::min(in->axle_grip[0], in->axle_grip[1]) * in->track_grip * load;
+        const float lat = mass * std::fabs(in->accel_y);
+        const float left = std::sqrt(std::max(0.05f * have * have, have * have - lat * lat));
+        out->brake = std::min(out->brake, 0.95f * left / r->car.max_brake_force);
+        // rather more than half the load is on the driven wheels; full throttle pushes with about max_power / speed
+        if (v > 20.0f) out->accel = std::min(out->accel, 0.6f * left * std::max(v, 35.0f) / r->car.max_power);
+    }
     // Traction control: cut quickly when the rear is past its grip, restore slowly.
     // Traction, oversteer catches and understeer (see rr_awareness.h).
     rr_grip_guard(in, out, &r->tc, r->car.max_steer);

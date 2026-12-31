@@ -14,6 +14,7 @@
 #include "../common/rr_safety.h"
 #include "../common/rr_params.h"
 #include "../common/rr_recovery.h"
+#include "../common/rr_weather.h"
 #include "rr/robot_api.h"
 
 namespace {
@@ -36,6 +37,7 @@ void* create(const RRTrackInfo*, const RRCarSpec* car, int, const char* params, 
     g->gain = rr_param(params, "gain", 1.3f);
     g->dodge = rr_param(params, "dodge", 1.0f) != 0.0f;
     g->maxSteer = car->max_steer;
+    if (cfg->track_water >= RR_WET_WATER) cfg->tire_compound = rr_best_tire(cfg->track_water, 0);
     // Denser beams around the nose than the SCR default.
     const float a[RR_NUM_TRACK_SENSORS] = {-90, -60, -40, -25, -15, -10, -6, -3, -1, 0,
                                            1,   3,   6,   10,  15,  25,  40, 60, 90};

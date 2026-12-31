@@ -103,6 +103,12 @@ bool Race::setup(const RaceConfig& cfg, const std::vector<std::string>& botDirs,
         return false;
     }
     if (!track_.load(trackPath, err)) return false;
+    if (weatherIndex(cfg.weather) < 0) {
+        if (err) *err = "unknown weather '" + cfg.weather + "'";
+        return false;
+    }
+    weather_.setup(cfg.weather, cfg.seed, cfg.laps * track_.length() / 58.0f, cfg.session != RR_SESSION_RACE);
+    wetRace_ = wetTrack();
     if (cfg_.rubber) {
         if (!cfg_.rubberMap) cfg_.rubberMap = std::make_shared<TrackRubber>();
         if (cfg_.rubberMap->empty() || std::fabs(cfg_.rubberMap->length() - track_.length()) > 1.0f)
@@ -173,7 +179,9 @@ bool Race::setup(const RaceConfig& cfg, const std::vector<std::string>& botDirs,
         c.robotCfg.initial_fuel = c.phys.fuelCapacity;
         c.robotCfg.tire_compound = e.tires ? e.tires : RR_TIRE_MEDIUM;
         c.robotCfg.race_laps = cfg.laps;
-        c.robotCfg.two_compound_rule = twoCompoundRuleFor(cfg);
+        c.robotCfg.two_compound_rule = twoCompoundRule();
+        c.robotCfg.track_water = weather_.water();
+        c.robotCfg.rain = weather_.rain();
         c.robotCfg.fuel_rate = cfg.fuelRate;
         c.robotCfg.wear_rate = cfg.wearRate;
         c.robotCfg.ambient_temp = cfg.ambient;
@@ -198,8 +206,9 @@ bool Race::setup(const RaceConfig& cfg, const std::vector<std::string>& botDirs,
         c.robotCfg.initial_fuel = clampf(c.robotCfg.initial_fuel, 0.0f, c.phys.fuelCapacity);
         if (c.phys.noRefuel > 0.5f) c.robotCfg.initial_fuel = c.phys.fuelCapacity;
         if (cfg.fuelLimit > 0) c.robotCfg.initial_fuel = std::min(c.robotCfg.initial_fuel, cfg.fuelLimit);
-        if (c.robotCfg.tire_compound < RR_TIRE_SOFT || c.robotCfg.tire_compound > RR_TIRE_HARD)
+        if (c.robotCfg.tire_compound < RR_TIRE_SOFT || c.robotCfg.tire_compound > (c.abi >= 15 ? RR_TIRE_WET : RR_TIRE_HARD))
             c.robotCfg.tire_compound = RR_TIRE_MEDIUM;
+        if (c.abi < 15 && wetTrack()) c.robotCfg.tire_compound = wetWeatherTyre();  // it knows nothing of rain: the crew does
         if (e.tires) c.robotCfg.tire_compound = e.tires;  // the team's call wins
         if (e.fuel > 0) c.robotCfg.initial_fuel = std::min(e.fuel, c.phys.fuelCapacity);
         c.startTiresSet = e.tires != 0;
@@ -252,8 +261,8 @@ void Race::placeOnGrid() {
         c.state.compound = c.robotCfg.tire_compound;
         c.state.kersCharge = std::min(c.phys.kersEnergy, c.phys.kersStore);  // a lap's worth from the formation lap
         c.compoundsUsed = 1 << c.state.compound;
-        for (float& t : c.state.wheelTemp) t = c.phys.blanketTemp;
-        c.state.tireTemp[0] = c.state.tireTemp[1] = c.phys.blanketTemp;
+        for (float& t : c.state.wheelTemp) t = blanketTemp(c.phys, c.state.compound);
+        c.state.tireTemp[0] = c.state.tireTemp[1] = blanketTemp(c.phys, c.state.compound);
         TrackLoc loc = track_.locateGlobal(c.state.pos);
         c.trackIdx = loc.idx;
         c.trackS = loc.s;
@@ -372,6 +381,11 @@ void Race::computeSensors(Car& c) {
     }
     s.two_compound_rule = twoCompoundRule();
     s.compounds_used = c.compoundsUsed;
+    s.rain = weather_.rain();
+    s.track_water = weather_.water();
+    s.track_grip = waterGrip(st.compound, weather_.water());
+    for (int k = 1; k < RR_NUM_TIRES; ++k) s.compound_grip[k] = compoundGrip(k) * waterGrip(k, weather_.water());
+    s.wet_race = wetRace_;
     s.starting_compound_set = c.startTiresSet;
     s.pits_closed = cfg_.pitsClosed;
     s.session = cfg_.session;
@@ -938,7 +952,7 @@ void Race::updateDrs(Car& c) {
     const float L = track_.length(), s = c.trackS;
     auto fwdDist = [&](float to, float from) { float d = std::fmod(to - from, L); return d < 0 ? d + L : d; };
     const bool race = cfg_.session == RR_SESSION_RACE;
-    const bool rules = !cfg_.wet && (!race || c.lapsDone + 1 >= RR_DRS_FIRST_LAP);
+    const bool rules = !wetTrack() && (!race || c.lapsDone + 1 >= RR_DRS_FIRST_LAP);
 
     // detection points crossed since the last step
     const float moved = c.drsPrevS < 0 ? 0.0f : fwdDist(s, c.drsPrevS);
@@ -1033,8 +1047,9 @@ void Race::updatePit(Car& c) {
             c.pitOrder = c.control;
             float fuel = c.phys.noRefuel > 0.5f ? 0.0f : clampf(c.pitOrder.pit_fuel, 0.0f, c.phys.fuelCapacity - c.state.fuel);
             c.pitOrder.pit_fuel = fuel;
-            bool tyres = c.pitOrder.pit_tires >= RR_TIRE_SOFT && c.pitOrder.pit_tires <= RR_TIRE_HARD;
+            bool tyres = c.pitOrder.pit_tires >= RR_TIRE_SOFT && c.pitOrder.pit_tires <= (c.abi >= 15 ? RR_TIRE_WET : RR_TIRE_HARD);
             if (!tyres) c.pitOrder.pit_tires = 0;
+            else if (c.abi < 15 && wetTrack()) c.pitOrder.pit_tires = wetWeatherTyre();
             const bool repair = c.pitOrder.pit_repair && c.state.damage > 0;
             const bool work = fuel > 0 || tyres || repair;
             // Penalties first: the car stands still with the crew's hands off it.
@@ -1084,14 +1099,21 @@ void Race::updatePit(Car& c) {
     }
 }
 
+// The wet weather tyre with the most grip on the road as it is.
+int Race::wetWeatherTyre() const {
+    const float w = weather_.water();
+    return compoundGrip(RR_TIRE_INTER) * waterGrip(RR_TIRE_INTER, w) >= compoundGrip(RR_TIRE_WET) * waterGrip(RR_TIRE_WET, w)
+               ? RR_TIRE_INTER : RR_TIRE_WET;
+}
+
 void Race::finishService(Car& c) {
     c.state.fuel = std::min(c.phys.fuelCapacity, c.state.fuel + c.pitOrder.pit_fuel);
     if (c.pitOrder.pit_tires) {
         c.state.compound = c.pitOrder.pit_tires;
         c.compoundsUsed |= 1 << c.state.compound;
         c.state.tireWear[0] = c.state.tireWear[1] = 0;
-        for (float& t : c.state.wheelTemp) t = c.phys.blanketTemp;
-        c.state.tireTemp[0] = c.state.tireTemp[1] = c.phys.blanketTemp;
+        for (float& t : c.state.wheelTemp) t = blanketTemp(c.phys, c.state.compound);
+        c.state.tireTemp[0] = c.state.tireTemp[1] = blanketTemp(c.phys, c.state.compound);
         c.lapsOnTires = 0;
     }
     if (c.pitOrder.pit_repair) c.state.damage = 0;
@@ -1224,17 +1246,18 @@ RRControl Race::coolDownControl(Car& c) {
     // then stop at the parking spot.
     // (Racing pace until the pit lane while the others are still racing.)
     float vT = over_ ? kCoolSpeed : 1e9f;
-    const float lat = over_ ? 1.1f : 2.5f;
+    const float wetK = waterGrip(c.state.compound, weather_.water());  // less grip in the wet
+    const float lat = (over_ ? 1.1f : 2.5f) * wetK;
     for (float a = 0; a < (over_ ? 120.0f : 250.0f); a += 4.0f) {
         float kap = std::fabs(track_.at(track_.indexAt(c.trackS + a)).curvature);
         float vc = kap > 1e-4f ? std::sqrt(lat * 9.81f / kap) : 1e9f;
-        vT = std::min(vT, std::sqrt(vc * vc + 2 * 6.0f * a));
+        vT = std::min(vT, std::sqrt(vc * vc + 2 * 6.0f * wetK * a));
     }
     if (pit) {
         const bool inLane = track_.inSpan(c.trackS, p.lane_start_s, p.lane_end_s);
         float toLane = inLane ? 0.0f : fwd(c.trackS, p.lane_start_s);
         if (c.parkSlot >= 0 || toLane < 300.0f)
-            vT = std::min(vT, std::sqrt(p.speed_limit * 0.9f * p.speed_limit * 0.9f + 2 * 5.0f * toLane));
+            vT = std::min(vT, std::sqrt(p.speed_limit * 0.9f * p.speed_limit * 0.9f + 2 * 5.0f * wetK * toLane));
         if (inLane && c.parkSlot >= 0) {
             float toPark = fwd(c.trackS, parkS);
             if (toPark > laneLen) toPark = 0;  // overshot: stop here
@@ -1255,6 +1278,12 @@ void Race::step() {
     if (steps_ % robotPeriod_ == 0) callRobots();
 
     const float dt = cfg_.dt;
+    if (weather_.on() && !over_) {
+        weather_.step(time_, dt);
+        wetRace_ = wetRace_ || wetTrack();
+        if (weatherLog_.empty() || time_ >= weatherLog_.back().time + kWeatherLogStep)
+            weatherLog_.push_back({time_, weather_.rain(), weather_.water()});
+    }
     const WearRates rates{cfg_.fuelRate, cfg_.wearRate, cfg_.ambient};
     TrackRubber* rubber = cfg_.rubber ? cfg_.rubberMap.get() : nullptr;
     for (Car& c : cars_) {
@@ -1263,6 +1292,7 @@ void Race::step() {
         surf.type = c.surface;
         // each tyre runs on its own surface (as of the last step)
         surf.perWheel = true;
+        surf.water = weather_.water();
         for (int w = 0; w < 4; ++w) {
             surf.wheelMu[w] = surfaceProps(c.wheelSurf[w]).mu;
             if (rubber && c.wheelSurf[w] == RR_SURF_TARMAC) surf.wheelMu[w] *= rubber->grip(c.trackS, c.wheelLat[w]);
@@ -1385,7 +1415,14 @@ void Race::printResults(FILE* out) const {
     if (anyDrs && !track_.drsZones().empty()) {
         std::fprintf(out, "DRS zones (detection, start-end):");
         for (const RRDrsZone& z : track_.drsZones()) std::fprintf(out, " %.0f, %.0f-%.0f m;", z.detect_s, z.start_s, z.end_s);
-        std::fprintf(out, "%s\n", cfg_.wet ? " wet: DRS off" : "");
+        std::fprintf(out, "%s\n", wetRace() ? " no DRS while the track is wet" : "");
+    }
+    if (weather_.on()) {
+        float most = 0;
+        for (const WeatherSample& w : weatherLog_) most = std::max(most, w.water);
+        std::fprintf(out, "Weather: %s. Water on the road: %.2f mm at the start, %.2f mm at most, %.2f mm at the end\n",
+                     weatherList()[weatherIndex(cfg_.weather)].title, weatherLog_.empty() ? weather_.water() : weatherLog_.front().water,
+                     most, weather_.water());
     }
     std::fprintf(out, " Pos  %-22s %-12s %10s %10s %6s %6s %s\n", "Driver", "Robot", "Time", "Best lap", "Laps",
                  "Hits", "Stops");
@@ -1418,6 +1455,14 @@ bool Race::writeJson(const std::string& path, double wallSeconds) const {
     std::fprintf(f, "{\n  \"track\": \"%s\",\n  \"track_length\": %.2f,\n  \"laps\": %d,\n  \"seed\": %llu,\n",
                  jsonEscape(track_.name()).c_str(), track_.length(), cfg_.laps, (unsigned long long)cfg_.seed);
     if (rubber()) std::fprintf(f, "  \"rubber_on_line\": %.3f,\n", rubber()->meanLine());
+    if (weather_.on()) {
+        std::fprintf(f, "  \"weather\": \"%s\",\n  \"wet_race\": %s,\n  \"weather_log\": [", weatherList()[weatherIndex(cfg_.weather)].name,
+                     wetRace_ ? "true" : "false");
+        for (size_t k = 0; k < weatherLog_.size(); ++k)
+            std::fprintf(f, "%s{\"time\": %.0f, \"rain\": %.2f, \"water\": %.2f}", k ? ", " : "", weatherLog_[k].time,
+                         weatherLog_[k].rain, weatherLog_[k].water);
+        std::fprintf(f, "],\n");
+    }
     std::fprintf(f, "  \"sim_time\": %.3f,\n  \"wall_time\": %.3f,\n  \"cars\": [\n", time_, wallSeconds);
     for (size_t p = 0; p < order_.size(); ++p) {
         const Car& c = cars_[order_[p]];
@@ -1455,15 +1500,15 @@ bool Race::writeJson(const std::string& path, double wallSeconds) const {
                          pl.lap, pl.seconds, jsonEscape(pl.reason).c_str());
         }
         std::fprintf(f, "], \"stops\": [");
-        static const char* tyre[] = {"", "soft", "medium", "hard"};
+        auto tyre = [](int k) { return k ? compoundName(k) : ""; };
         for (size_t k = 0; k < c.stopLog.size(); ++k) {
             const Car::StopLog& s = c.stopLog[k];
             std::fprintf(f,
                          "%s\n      {\"lap\": %d, \"time\": %.2f, \"fuel_before\": %.2f, \"fuel_added\": %.2f, "
                          "\"tires_before\": \"%s\", \"tires_fitted\": \"%s\", \"wear\": [%.3f, %.3f], \"damage\": %.0f, "
                          "\"repair\": %s, \"service\": %.2f, \"penalty_served\": %.1f, \"reason\": \"%s\"}",
-                         k ? "," : "", s.lap, s.time, s.fuelBefore, s.fuelAdded, tyre[s.tiresBefore & 3],
-                         tyre[s.tiresFitted & 3], s.wear[0], s.wear[1], s.damage, s.repair ? "true" : "false", s.service, s.penaltyServed,
+                         k ? "," : "", s.lap, s.time, s.fuelBefore, s.fuelAdded, tyre(s.tiresBefore),
+                         tyre(s.tiresFitted), s.wear[0], s.wear[1], s.damage, s.repair ? "true" : "false", s.service, s.penaltyServed,
                          jsonEscape(s.reason).c_str());
         }
         std::fprintf(f, "]}%s\n", p + 1 < order_.size() ? "," : "");

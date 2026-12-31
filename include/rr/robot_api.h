@@ -29,8 +29,8 @@
 extern "C" {
 #endif
 
-#define RR_ABI_VERSION 14
-/* Robots built for ABI 2 to 13 still load: later versions only appended
+#define RR_ABI_VERSION 15
+/* Robots built for ABI 2 to 14 still load: later versions only appended
  * fields to RRTrackInfo, RRCarSpec, RRRobotConfig, RRSensors and RRControl. */
 #define RR_ABI_MIN_VERSION 2
 
@@ -63,6 +63,30 @@ extern "C" {
 #define RR_TIRE_SOFT 1
 #define RR_TIRE_MEDIUM 2
 #define RR_TIRE_HARD 3
+/* --- ABI 15 --- wet weather tyres, grooved: they keep gripping in water, and on a dry road they overheat
+ * and wear out fast. Working windows: intermediate 60-90 C, full wet 45-75 C. */
+#define RR_TIRE_INTER 4
+#define RR_TIRE_WET 5
+#define RR_NUM_TIRES 6           /* size of a table indexed by RR_TIRE_* */
+
+/* Rain (ABI 15). The whole track has one water level, RRSensors.track_water, in mm. New-tyre grip against
+ * that water, one row per RR_TIRE_* and one column per depth of RR_WATER_DEPTHS, straight lines between
+ * (row 0 is unused). RRSensors.compound_grip has it worked out for the water there is now. */
+#define RR_WATER_DEPTHS {0.0f, 0.25f, 1.0f, 3.0f}
+#define RR_WATER_GRIP {{1.0f, 1.0f, 1.0f, 1.0f},      \
+                       {1.05f, 0.75f, 0.45f, 0.25f},  \
+                       {1.0f, 0.72f, 0.42f, 0.22f},   \
+                       {0.965f, 0.70f, 0.40f, 0.20f}, \
+                       {0.92f, 0.95f, 0.85f, 0.55f},  \
+                       {0.85f, 0.90f, 0.95f, 0.80f}}
+/* How the water follows the rain (0..1): it rises towards RR_WATER_FULL * rain^RR_WATER_RAIN_POWER with the
+ * time constant RR_WATER_RISE_TIME; above that it runs off with RR_WATER_DRAIN_TIME and dries RR_WATER_DRY_RATE. */
+#define RR_WATER_FULL 3.0f          /* mm in the heaviest rain */
+#define RR_WATER_RAIN_POWER 1.6f
+#define RR_WATER_RISE_TIME 60.0f    /* s */
+#define RR_WATER_DRAIN_TIME 150.0f  /* s */
+#define RR_WATER_DRY_RATE 0.0006f   /* mm/s */
+#define RR_WET_WATER 0.1f           /* mm: from here the race counts as wet (no DRS, no two-compound rule) */
 
 /* Pit service time: RR_PIT_SERVICE_BASE + max(fuel / RR_PIT_FUEL_RATE, RR_PIT_TIRE_CHANGE if
  * changing tyres) + RR_PIT_REPAIR_PER_1000 per 1000 damage if repairing, all
@@ -284,6 +308,10 @@ typedef struct RRRobotConfig {
      * may not keep files of their own. */
     unsigned char* memory;
     int memory_size;
+
+    /* --- ABI 15 --- the weather at the start (see RRSensors) */
+    float track_water;      /* mm of water on the road */
+    float rain;             /* 0 none .. 1 heavy */
 } RRRobotConfig;
 
 typedef struct RRSensors {
@@ -444,6 +472,14 @@ typedef struct RRSensors {
     float speed_cap;           /* m/s, 0 if none: the speed the host holds this car to now (yellow, VSC, rejoin) */
     float incident_ds;         /* m ahead to the nearest flagged incident (the car in trouble), -1 if none */
     int held;                  /* 1: the host holds this car after an incident; controls are ignored until released */
+
+    /* --- ABI 15 --- rain (see RR_WATER_GRIP). axle_grip and tire_grip leave the water out: multiply them
+     * by track_grip for the grip there really is. */
+    float rain;                /* falling now: 0 none .. 1 heavy */
+    float track_water;         /* mm of water on the road, the same all round the track */
+    float track_grip;          /* grip multiplier of that water for the tyres we are on, 1 = dry */
+    float compound_grip[RR_NUM_TIRES]; /* by RR_TIRE_*: grip of a new, warm set on the road as it is now */
+    int wet_race;              /* 1: the race has been declared wet: the two-compound rule is off */
 } RRSensors;
 
 #define RR_TRACK_LIMIT_WARNINGS 2

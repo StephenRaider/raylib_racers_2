@@ -50,7 +50,7 @@ struct RaceConfig {
     // The track's rubber, shared by the sessions of a weekend (whoever runs the weekend makes it once;
     // a Race given none makes its own, empty or of another length means it starts green).
     std::shared_ptr<TrackRubber> rubberMap;
-    bool wet = false;          // a wet track: DRS is not allowed (there is no rain model yet)
+    std::string weather;       // rain during the race (weather.hpp: dry, damp, wet, storm, rain_later, ...), "" = dry
     int session = 0;           // RR_SESSION_*: race, practice (laps is the lap limit), qualifying, test
     // Competition rules: each robot in its own locked-down process (rr_bothost, found
     // at botHost), and a cap on the CPU one drive() call may use, ms (0 = none).
