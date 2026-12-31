@@ -338,6 +338,9 @@ void TrackScene::findOccluders() {
                 if (nearest({at.x, -at.z}, reach + 30.0f, &d) < 0) continue;
                 occluders_.tree(at, M.m5, treeTypes_[k].radius * M.m5, treeTypes_[k].bush, ground);
             }
+#if defined(RR_ES3)
+    packTrees();
+#endif
 }
 
 void TrackScene::finishPart(Part& p) {
@@ -381,6 +384,11 @@ void TrackScene::unload() {
         for (auto& pass : tt.vbo)
             for (unsigned v : pass)
                 if (v) rlUnloadVertexBuffer(v);
+#if defined(RR_ES3)
+        for (auto& pass : tt.small)
+            for (unsigned v : pass)
+                if (v) rlUnloadVertexBuffer(v);
+#endif
     }
     treeTypes_.clear();
     treeTiles_.clear();
@@ -1335,31 +1343,55 @@ bool loadTreeMesh(const std::string& path, TreeMesh* out) {
 }
 
 #if defined(RR_ES3)
-// The near tree with a third of its leaf cards, each as much larger, for the middle distance.
-// (every 0: none of the cards, only the upright picture; a bush has none: two of its cards, then)
-Mesh fewerLeaves(const TreeMesh::Part& q, int every) {
+constexpr float kTreeHalf = 0.55f, kTreeFew = 0.30f;  // the leaf cards of the second and third level
+// A tree with only this share of its leaf cards (0: only the upright picture), each somewhat larger. How much a card grows
+// or shrinks on the way to the next level, which has the share `next`, is in its colour's green (128: stays as it is), so the
+// shader can make the one into the other little by little (the colour itself is a grey, in red).
+Mesh treeLevel(const TreeMesh::Part& q, float share, float next) {
+    auto grown = [](float part, bool branch) { return part > 0 ? std::pow(part, branch ? -0.5f : -0.32f) : 1.0f; };  // (a branch only gets wider)
     std::vector<int> set(q.v.size());
     for (size_t i = 0; i < set.size(); ++i) set[i] = (int)i;
     auto root = [&](int i) { while (set[i] != i) i = set[i] = set[set[i]]; return i; };
     for (size_t f = 0; f + 2 < q.f.size(); f += 3) set[root(q.f[f + 1])] = root(q.f[f]), set[root(q.f[f + 2])] = root(q.f[f]);
-    std::vector<char> keep(q.v.size(), 0);
-    int card = 0;
-    bool upright = false;
-    for (const Vertex& v : q.v) upright |= v.t.w > 2.5f && v.t.w < 3.5f;
-    if (!every && !upright) every = 3;
+    std::vector<int> number(q.v.size(), -1);  // of the card, at its root (-1: bark, or the upright picture)
+    int cards = 0;
     for (size_t i = 0; i < q.v.size(); ++i)
-        if (root((int)i) == (int)i) keep[i] = q.v[i].t.w < 1.5f || (q.v[i].t.w > 2.5f && q.v[i].t.w < 3.5f) || (every && card++ % every == 0);
+        if (const float w = q.v[i].t.w; root((int)i) == (int)i && w > 1.5f && !(w > 2.5f && w < 3.5f)) number[i] = cards++;
+    // the order they are left out in, the last first: each is the one furthest from all before it, from the top down, so
+    // that the first few already have the outline of the crown
+    std::vector<Vector3> mid(cards, Vector3{});
+    std::vector<int> of(cards, 0), rank(cards, -1);
+    for (size_t i = 0; i < q.v.size(); ++i)
+        if (const int n = number[root((int)i)]; n >= 0) mid[n] = Vector3Add(mid[n], q.v[i].p), ++of[n];
+    std::vector<float> gap(cards, 1e9f);
+    int pick = 0;
+    for (int n = 0; n < cards; ++n)
+        if (mid[n] = Vector3Scale(mid[n], 1.0f / of[n]); mid[n].y > mid[pick].y) pick = n;
+    for (int k = 0; k < cards; ++k) {
+        rank[pick] = k, gap[pick] = -1;
+        const Vector3 at = mid[pick];
+        for (int n = 0; n < cards; ++n) {
+            if (rank[n] < 0) gap[n] = std::min(gap[n], Vector3Distance(mid[n], at));
+            if (gap[n] > gap[pick]) pick = n;
+        }
+    }
     gfx::MeshBuilder mb;
     std::vector<int> to(q.v.size(), -1);
     for (size_t f = 0; f + 2 < q.f.size(); f += 3) {
-        if (!keep[root(q.f[f])]) continue;
+        const int n = number[root(q.f[f])];
+        if (n >= 0 && rank[n] >= share * cards) continue;
         int c[3];
         for (int j = 0; j < 3; ++j) {
             const int i = q.f[f + j];
             if (to[i] < 0) {
                 Vertex v = q.v[i];
-                const float grow = v.t.w > 3.5f ? 1.9f : v.t.w > 1.5f && v.t.w < 2.5f ? 1.55f : 1.0f;  // (a branch only gets wider)
-                v.t.x *= grow, v.t.y *= grow, v.t.z *= grow;
+                v.c[1] = v.c[2] = 128;
+                if (n >= 0) {
+                    const bool branch = v.t.w > 3.5f;
+                    const float grow = grown(share, branch);
+                    v.t.x *= grow, v.t.y *= grow, v.t.z *= grow;
+                    v.c[1] = rank[n] >= next * cards ? 0 : (unsigned char)(128 * grown(next, branch) / grow + 0.5f);
+                }
                 to[i] = mb.add(v);
             }
             c[j] = to[i];
@@ -1680,8 +1712,14 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
             treeTypes_[k].lod[part] = built.empty() ? Mesh{} : built[0];
         }
 #if defined(RR_ES3)
-        treeTypes_[k].lod[3] = fewerLeaves(kinds[k].mesh.part[0], 3);
-        treeTypes_[k].lod[4] = fewerLeaves(kinds[k].mesh.part[1], 0);
+        for (int i : {0, 1})
+            if (treeTypes_[k].lod[i].vaoId) UnloadMesh(treeTypes_[k].lod[i]);
+        const TreeMesh::Part &near = kinds[k].mesh.part[0], &far = kinds[k].mesh.part[1];
+        treeTypes_[k].lod[0] = treeLevel(near, 1, kTreeHalf);
+        treeTypes_[k].lod[3] = treeLevel(near, kTreeHalf, kTreeFew);
+        treeTypes_[k].lod[5] = treeLevel(near, kTreeFew, kTreeFew);
+        treeTypes_[k].lod[1] = treeLevel(far, 1, 0);
+        treeTypes_[k].lod[4] = treeLevel(far, 0, 0);
 #endif
     }
     // tiles: instance matrices (yaw, uniform scale, position; the tint in the bottom row)
@@ -1725,9 +1763,11 @@ void TrackScene::buildTrees(const std::string& assetsDir, unsigned seed) {
         for (const auto& o : order) sorted.push_back(std::move(treeTiles_[o.second]));
         treeTiles_ = std::move(sorted);
     }
+#if !defined(RR_ES3)
     for (TreeType& tt : treeTypes_)
         for (auto& pass : tt.vbo)
             for (unsigned& v : pass) v = tt.total ? rlLoadVertexBuffer(nullptr, tt.total * (int)sizeof(Matrix), true) : 0;
+#endif
     treeMat_.layer[0] = &foliage_;
     treeMat_.alphaCut = 0.45f;
     treeMat_.doubleSided = true;
@@ -1890,16 +1930,152 @@ void TrackScene::draw(gfx::Renderer& r) const {
     }
 }
 
+#if defined(RR_ES3)
+// The instance buffers of the phone game. Each tree has its level of detail by its own distance: all the leaf cards, about
+// half, a third, a few lumps, one flat picture. The shader turns each into the next by degrees, but for the step from the third
+// to the lumps, which are other cards.
+namespace {
+constexpr float kNearMove = 4.0f, kNearTurn = 0.06f;    // m and radians the camera may move and turn before the trees up close are gathered again
+constexpr float kWideMove = 24.0f, kWideTurn = 0.14f;   // ... and the flat ones, which are most of them
+}  // namespace
+
+void TrackScene::packTrees() {
+    auto small = [](float v) { return (short)std::lround(std::clamp(v * 512.0f, -32767.0f, 32767.0f)); };
+    auto byte = [](float v) { return (unsigned char)std::lround(std::clamp(v * 102.0f, 0.0f, 255.0f)); };
+    for (TreeTile& t : treeTiles_) {
+        t.small.resize(t.inst.size());
+        for (size_t k = 0; k < t.inst.size(); ++k)
+            for (const Matrix& T : t.inst[k]) {
+                const Matrix M = MatrixTranspose(T);  // (see buildTrees)
+                t.small[k].push_back({{M.m12, M.m13, M.m14}, small(M.m0), small(M.m8), small(M.m5), 0, {byte(M.m3), byte(M.m7), byte(M.m11), 255}});
+            }
+        t.inst = {};
+    }
+}
+
+void TrackScene::fillTrees(const TreeType& tt, int pass, int level, const std::vector<gfx::SmallInstance>& v) const {
+    const int n = tt.count[pass][level] = (int)v.size(), size = (int)sizeof(gfx::SmallInstance);
+    if (!n) return;
+    unsigned& vbo = tt.small[pass][level];
+    int& room = tt.room[pass][level];
+    if (n > room) room = std::min(n + n / 4 + 64, std::max(tt.total, n));
+    if (!vbo) vbo = rlLoadVertexBuffer(nullptr, room * size, true);
+    gfx::streamBuffer(vbo, v.data(), n * size, room * size);
+}
+
+void TrackScene::drawTreesNear(gfx::Renderer& r) const {
+    const float f = std::pow(nearReach_, 0.6f), kEnd[4] = {98.0f * f, 164.0f * f, 253.0f * f, 365.0f * f}, kZone = kEnd[3] + kWideMove;
+    const float kFar = 3200.0f * farReach_, kBush = 500.0f * std::sqrt(nearReach_);
+    TreeType::Look now{true, r.cameraPosition(), r.viewMatrix(), r.viewAngles(), nearReach_, farReach_};
+    // how much of its margin a gathering has used up (1: all)
+    auto used = [&](const TreeType::Look& l, float move, float turn) {
+        if (!l.valid || l.near != now.near || l.far != now.far) return 1e9f;
+        const Matrix &a = l.view, &b = now.view;
+        const float trace = a.m0 * b.m0 + a.m1 * b.m1 + a.m2 * b.m2 + a.m4 * b.m4 + a.m5 * b.m5 + a.m6 * b.m6 + a.m8 * b.m8 + a.m9 * b.m9 + a.m10 * b.m10;
+        const float angle = std::acos(std::clamp(0.5f * (trace - 1), -1.0f, 1.0f)) + std::max(std::fabs(l.angles.x - now.angles.x), std::fabs(l.angles.y - now.angles.y));
+        return std::max(Vector3Distance(l.at, now.at) / move, angle / turn);
+    };
+    // the tiles in view, with the margin round it, nearest first (they hide the others)
+    auto look = [&](std::vector<std::pair<float, int>>& out, float move, float turn, float from, float to) {
+        out.clear();
+        for (size_t i = 0; i < treeTiles_.size(); ++i) {
+            const BoundingBox& b = treeTiles_[i].box;
+            const float d = boxDistance(b, now.at);
+            if (d < from || d > to) continue;
+            const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), h = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
+            const float m = move + turn * Vector3Distance(c, now.at);
+            if (r.inView(c, {h.x + m, h.y + m, h.z + m})) out.push_back({d, (int)i});
+        }
+        std::sort(out.begin(), out.end());
+    };
+    bool haveClose = false, haveWide = false;
+    // the wide gatherings are spread over the frames: besides those that must be, the one most in need of it
+    int next = -1;
+    float most = 0.5f;
+    for (size_t k = 0; k < treeTypes_.size(); ++k)
+        if (treeTypes_[k].total)
+            if (const float u = used(treeTypes_[k].look[1], kWideMove, kWideTurn); u > most && u < 1) most = u, next = (int)k;
+    for (size_t k = 0; k < treeTypes_.size(); ++k) {
+        const TreeType& tt = treeTypes_[k];
+        if (!tt.total) continue;
+        const bool wide = (int)k == next || used(tt.look[1], kWideMove, kWideTurn) >= 1;
+        if (wide) {
+            if (!haveWide) haveWide = true, look(wide_, kWideMove, kWideTurn, kZone, kFar);
+            tt.look[1] = now;
+            pick_[4].clear();
+            for (const auto& [d, i] : wide_) {
+                const auto& list = treeTiles_[i].small[k];
+                if (d > kZone && !(tt.bush && d > kBush)) pick_[4].insert(pick_[4].end(), list.begin(), list.end());
+            }
+            fillTrees(tt, 0, 4, pick_[4]);
+        }
+        if (wide || used(tt.look[0], kNearMove, kNearTurn) >= 1) {
+            if (!haveClose) haveClose = true, look(close_, kNearMove, kNearTurn, 0, kZone + kWideMove);
+            tt.look[0] = now;
+            for (int l = 0; l < 4; ++l) pick_[l].clear();
+            for (const auto& [d, i] : close_) {
+                const TreeTile& t = treeTiles_[i];
+                if (t.small[k].empty() || boxDistance(t.box, tt.look[1].at) > kZone) continue;  // (that tile is among the flat ones)
+                for (const gfx::SmallInstance& in : t.small[k]) {
+                    const float away = std::hypot(in.at.x - now.at.x, in.at.z - now.at.z), h = in.h / 1024.0f, m = kNearMove + kNearTurn * away;
+                    if (!r.inView({in.at.x, in.at.y + h, in.at.z}, {1.3f * h + m, h + m, 1.3f * h + m})) continue;
+                    // (the third step can be seen: not all of a wood at once)
+                    const float jitter = 0.9f + 0.2f / 31 * (in.tint[0] & 31);
+                    pick_[away < kEnd[0] ? 0 : away < kEnd[1] ? 1 : away < kEnd[2] * jitter ? 2 : 3].push_back(in);
+                }
+            }
+            for (int l = 0; l < 4; ++l) fillTrees(tt, 0, l, pick_[l]);
+        }
+    }
+    // level by level, so that the near ones hide the others
+    static const int kMesh[5] = {0, 3, 5, 1, 4};
+    for (int l = 0; l < 5; ++l) {
+        // (a level must have become the next before the first tree can go over to that)
+        const float end = l < 2 ? kEnd[l] - kNearMove : kEnd[3], start = l == 3 ? kEnd[2] * 1.1f + kNearMove : 0.62f * end;
+        const Vector2 morph = l == 2 || l == 4 ? Vector2{1e6f, 1.0f} : Vector2{start, 1.0f / std::max(end - start, 1.0f)};
+        for (const TreeType& tt : treeTypes_)
+            if (tt.count[0][l]) r.drawInstanced(tt.lod[kMesh[l]], treeMat_, tt.small[0][l], tt.count[0][l], morph);
+    }
+}
+
+// pass 0: the camera's view; 1: the near shadow cascade; 2: the far one.
+void TrackScene::drawTrees(gfx::Renderer& r, int pass, int slice, int slices) const {
+    if (noTrees_) return;
+    if (!pass) return drawTreesNear(r);
+    const Vector3 cam = r.cameraPosition(), sun = r.sun().dir;
+    const float kFar = 3200.0f * farReach_, kBush = 160.0f * std::sqrt(nearReach_);
+    seen_.clear();
+    for (size_t i = 0; i < treeTiles_.size(); ++i) {
+        const TreeTile& t = treeTiles_[i];
+        if (!r.inShadowView(t.box)) continue;
+        const float d = boxDistance(t.box, cam);
+        if (pass == 2 || d <= kFar) seen_.push_back({pass == 2 || d > kBush ? 2 : 0, (int)i});  // 2: no bushes
+    }
+    for (size_t k = 0; k < treeTypes_.size(); ++k) {
+        const TreeType& tt = treeTypes_[k];
+        if (!tt.total || (int)(k % slices) != slice) continue;
+        unsigned long long key = 1469598103934665603ull;
+        auto has = [&](const std::pair<int, int>& s) { return !treeTiles_[s.second].small[k].empty() && !(tt.bush && s.first); };
+        for (const auto& s : seen_)
+            if (has(s)) key = (key ^ (unsigned long long)(s.second + 1)) * 1099511628211ull;
+        if (tt.key[pass] != key) {
+            tt.key[pass] = key;
+            pick_[0].clear();
+            for (const auto& s : seen_)
+                if (has(s)) pick_[0].insert(pick_[0].end(), treeTiles_[s.second].small[k].begin(), treeTiles_[s.second].small[k].end());
+            fillTrees(tt, pass, 0, pick_[0]);
+        }
+        // the caster is pushed back along the light by most of the crown's radius: its shadow on the ground stays where it
+        // is, but the crossed cards no longer stripe the very tree they stand for
+        r.drawShadowInstanced(tt.lod[2], tt.small[pass][0], tt.count[pass][0], treeAtlas_.id, treeMat_.alphaCut, Vector3Scale(sun, (tt.bush ? -0.4f : -0.75f) * tt.radius));
+    }
+}
+#else
 // pass 0: the camera's view; 1: the near shadow cascade; 2: the far one.
 void TrackScene::drawTrees(gfx::Renderer& r, int pass, int slice, int slices) const {
     if (noTrees_) return;
     const Vector3 cam = r.cameraPosition();
-#if defined(RR_ES3)
-    // (four levels, and each quarter tile by its own distance)
-    const float kFull = 28.0f * std::sqrt(nearReach_), kMid = 100.0f * nearReach_, kFlat = 260.0f * nearReach_;
-#else
     const float kFull = 105.0f * nearReach_, kMid = 0, kFlat = 1e9f;
-#endif
     const float kFar = 3200.0f * farReach_, kBush = (pass ? 160.0f : 500.0f) * std::sqrt(nearReach_);
     // the tiles that matter
     seen_.clear();
@@ -1961,3 +2137,4 @@ void TrackScene::drawTrees(gfx::Renderer& r, int pass, int slice, int slices) co
         }
     }
 }
+#endif
