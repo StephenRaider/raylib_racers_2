@@ -1,22 +1,26 @@
 # Raylib Racers GO (Android practice game)
 
-A phone-first practice game built on the Raylib Racers 2 car and track code. One track (the Ardennes Ring), the 11 2013 cars, four cameras
-(dynamic follow, follow, T-cam, nose), a steering-wheel and a button control scheme, switchable driver aids, and weather, time of day and tyre choices.
-No race mode yet: just drive.
+A practice game for phones, drawn by RR2's own renderer (`apps/viewer2`, `apps/trackview`) on OpenGL ES 3. One track (the Ardennes Ring), the
+11 cars of 2013, four cameras (dynamic follow, follow, T-cam, nose), a steering-wheel and a button control scheme, adjustable driver aids, and
+weather, time of day and tyre choices. No race mode: just drive.
 
 ## Run on a desktop (for testing)
     cmake -S mobile -B build-mobile && cmake --build build-mobile -j
     ./build-mobile/rr_mobile
-Mouse works as a finger. Keys: A/D or arrows steer, W/S gas and brake, C camera, R reset to track, P pause.
-Test flags: `--screen drive --autopilot --headless --fixed --laps 2 --nosave` runs a lap test without drawing; `--shot out.png --frames N`
-saves a screenshot (`--cam`, `--weather`, `--time`, `--car`, `--preset`, `--tab`, `--size WxH`).
+This needs OpenGL ES 3 on the desktop (Mesa has it). The mouse works as a finger.
+Test flags: `--shot out.png --frames N --size WxH` saves a screenshot. `--screen N --item N` opens a menu; `--drive` starts on the track, with
+`--intro` for the start sequence (`--phase-ms` skips into it) and `--pause` for the pause menu. Conditions: `--cam 0-3 --weather 0-5 --time 0-2
+--tyre 1-5 --car 0-10 --control 0/1 --preset 0-4 --quality 0-2 --start-s METRES --speed M_PER_S`. `--autopilot --laps N` drives laps without
+drawing, `--touch "x0,y0,x1,y1,t0,t1;..."` plays fingers.
 
 ## Android
-The APK is built by the "Android APK" GitHub Action (`.github/workflows/android-apk.yml`): download `raylib-racers-go-apk` from the run, unzip,
-and install `app-release.apk` (debug-signed). Locally: `gradle -p mobile/android assembleRelease` with the Android SDK, NDK 26 and CMake 3.22.
+The "Android APK" GitHub Action (`.github/workflows/android-apk.yml`) builds `raylib-racers-go-apk` (debug-signed), then starts an emulator build of
+it. Locally: `gradle -p mobile/android assembleRelease` with the Android SDK, NDK 26, CMake 3.22 and Python 3.
+`tools/collect_assets.py` decides which of the repository's files go into the APK.
 
 ## Layout
-- `src/world.cpp` track, kerbs, walls, trees and sky as meshes; `src/gfx.cpp` the one lit shader (sun, fog, wet shine, headlights)
-- `src/drive.cpp` session: physics step, controls (wheel / buttons / pedals), cameras, HUD; `src/assist.cpp` ABS, traction, stability, steering help, corner braking, racing line
-- `src/menu.cpp` tabs: Drive, Car, Conditions, Controls, Assists
-- Handling is the Raylib Racers 2 car model (`src/core/car.cpp`) with a 2013 F1 spec; engine power can be lowered to 60% or 80%.
+- `src/view.cpp` RR2's renderer set up for a phone: quality levels, automatic resolution, weather and time mixes, the menu's studio
+- `src/drive.cpp` a session: start sequence, controls, physics steps, racing line, HUD
+- `src/assist.cpp` driver aids; `src/menu.cpp` the menus; `src/ui.cpp` drawing helpers; `src/settings.cpp` saved settings
+- `docs/GRID_MOBILE_UI_REFERENCE.md` what was seen of GRID Autosport mobile in public videos, used as the layout reference
+- `RR_ES3` in the shared renderer marks what differs on phones; the desktop game does not define it.

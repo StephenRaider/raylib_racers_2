@@ -1,9 +1,87 @@
 #include "platform.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
 #if defined(RR_ANDROID)
 #include <android_native_app_glue.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <sstream>
 extern "C" struct android_app* GetAndroidApp(void);
 const char* rrDataDir() { return GetAndroidApp()->activity->internalDataPath; }
+
+namespace {
+bool readAsset(const std::string& name, std::string* out) {
+    AAsset* a = AAssetManager_open(GetAndroidApp()->activity->assetManager, name.c_str(), AASSET_MODE_STREAMING);
+    if (!a) return false;
+    out->resize((size_t)AAsset_getLength64(a));
+    size_t at = 0;
+    while (at < out->size()) {
+        const int n = AAsset_read(a, &(*out)[at], out->size() - at);
+        if (n <= 0) break;
+        at += (size_t)n;
+    }
+    AAsset_close(a);
+    return at == out->size();
+}
+bool writeFile(const std::string& path, const std::string& data) {
+    for (size_t i = 1; i < path.size(); ++i)
+        if (path[i] == '/') mkdir(path.substr(0, i).c_str(), 0700);
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    return std::fclose(f) == 0 && ok;
+}
+std::string readFile(const std::string& path) {
+    std::string s;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) s.append(buf, n);
+        std::fclose(f);
+    }
+    return s;
+}
+}  // namespace
+
+bool prepareData(const std::function<void(float)>& progress, std::string* err) {
+    const std::string dir = std::string(rrDataDir()) + "/";
+    mkdir(rrDataDir(), 0700);
+    std::string manifest;  // the first line is the version, then one file a line
+    if (!readAsset("manifest.txt", &manifest)) { *err = "the APK has no manifest.txt"; return false; }
+    if (chdir(rrDataDir()) != 0) { *err = "no private folder"; return false; }
+    if (readFile(dir + "manifest.done") == manifest) return true;
+    std::remove((dir + "manifest.done").c_str());
+    std::vector<std::string> files;
+    std::istringstream in(manifest);
+    std::string line;
+    std::getline(in, line);
+    while (std::getline(in, line))
+        if (!line.empty()) files.push_back(line);
+    std::string data;
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (!readAsset(files[i], &data) || !writeFile(dir + files[i], data)) { *err = "cannot unpack " + files[i]; return false; }
+        if (i % 4 == 0) progress((float)i / files.size());
+    }
+    return writeFile(dir + "manifest.done", manifest);
+}
 #else
-const char* rrDataDir() { return "."; }
+#include <unistd.h>
+const char* rrDataDir() {
+    static std::string dir;  // (where the program was started, before prepareData moves away)
+    if (dir.empty()) {
+        char b[4096];
+        dir = getcwd(b, sizeof b) ? b : ".";
+    }
+    return dir.c_str();
+}
+bool prepareData(const std::function<void(float)>&, std::string* err) {
+    rrDataDir();
+    const char* other = std::getenv("RR_DATA");  // (a folder made by tools/collect_assets.py, to try what the APK holds)
+    if (chdir(other ? other : RR_ROOT_DIR) == 0) return true;
+    *err = "cannot go to " RR_ROOT_DIR;
+    return false;
+}
 #endif

@@ -10,13 +10,16 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 get_filename_component(RR_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
-# The simulation: the same track and car code as the desktop game, no graphics.
+# The simulation: the same track and car code as the desktop game, no graphics; practice.cpp in place of the race.
 add_library(rr_core STATIC
   ${RR_ROOT}/src/core/track.cpp
   ${RR_ROOT}/src/core/car.cpp
+  ${RR_ROOT}/src/core/practice.cpp
   ${RR_ROOT}/src/core/spec.cpp)
 target_include_directories(rr_core PUBLIC ${RR_ROOT}/include ${RR_ROOT}/src/core)
 
+# OpenGL ES 3, on the desktop too: what is tested there is what the phone runs.
+set(OPENGL_VERSION "ES 3.0" CACHE STRING "" FORCE)
 include(FetchContent)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
@@ -33,16 +36,31 @@ if(NOT raylib_FOUND)
   FetchContent_MakeAvailable(raylib)
 endif()
 
+if(ANDROID)
+  # raylib asks for an OpenGL ES 2 context even in its ES 3 build; most phones answer with 3.x, but it is not promised.
+  file(GLOB RL_ANDROID "${raylib_SOURCE_DIR}/src/platforms/rcore_android.c")
+  file(READ ${RL_ANDROID} RL_TEXT)
+  string(REPLACE "EGL_CONTEXT_CLIENT_VERSION, 2" "EGL_CONTEXT_CLIENT_VERSION, 3" RL_TEXT "${RL_TEXT}")
+  file(WRITE ${RL_ANDROID} "${RL_TEXT}")
+endif()
+
 set(RR_MOBILE_SRC
-  src/main.cpp src/env.cpp src/gfx.cpp src/world.cpp src/cars.cpp
-  src/platform.cpp src/assist.cpp src/drive.cpp src/menu.cpp src/settings.cpp src/ui.cpp)
+  src/main.cpp src/view.cpp src/platform.cpp src/assist.cpp src/drive.cpp src/menu.cpp src/settings.cpp src/ui.cpp)
+# RR2's renderer and sound, as the desktop has them (RR_ES3: their few differences on phones)
+set(A ${RR_ROOT}/apps)
+list(APPEND RR_MOBILE_SRC
+  ${A}/trackview/gfx.cpp ${A}/trackview/track_scene.cpp ${A}/trackview/track_features.cpp ${A}/trackview/venue.cpp
+  ${A}/trackview/venue_a.cpp ${A}/trackview/venue_b.cpp ${A}/trackview/atmosphere.cpp
+  ${A}/viewer2/renderer2.cpp ${A}/viewer2/car_render.cpp ${A}/viewer2/decals.cpp ${A}/viewer2/presets.cpp
+  ${A}/viewer/effects.cpp ${A}/viewer/liveries.cpp
+  ${A}/viewer/engine_sound.cpp ${A}/viewer/surface_sound.cpp ${A}/viewer/race_audio.cpp)
 
 if(ANDROID)
   add_library(rr_mobile SHARED ${RR_MOBILE_SRC})
   set_target_properties(rr_mobile PROPERTIES OUTPUT_NAME main)
   target_compile_definitions(rr_mobile PRIVATE RR_ANDROID=1)
   target_include_directories(rr_mobile PRIVATE ${ANDROID_NDK}/sources/android/native_app_glue)
-  target_link_libraries(rr_mobile PRIVATE rr_core raylib log android EGL GLESv2 OpenSLES)
+  target_link_libraries(rr_mobile PRIVATE rr_core raylib log android EGL GLESv3 OpenSLES dl)
   set_target_properties(rr_mobile PROPERTIES LINK_FLAGS "-u ANativeActivity_onCreate")
 else()
   add_executable(rr_mobile ${RR_MOBILE_SRC})
@@ -50,5 +68,6 @@ else()
   target_compile_definitions(rr_mobile PRIVATE RR_ROOT_DIR="${RR_ROOT}")
   set_target_properties(rr_mobile PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 endif()
-target_include_directories(rr_mobile PRIVATE src)
+target_include_directories(rr_mobile PRIVATE src ${A}/trackview ${A}/viewer2 ${A}/viewer)
+target_compile_definitions(rr_mobile PRIVATE RR_ES3=1)
 target_compile_options(rr_mobile PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)

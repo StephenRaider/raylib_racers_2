@@ -1,21 +1,20 @@
 #include "settings.hpp"
 
+#include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
-#include "raylib.h"
 #include "platform.hpp"
 
-const char* presetName(int p) {
+const char* aidsName(int p) {
     static const char* n[] = {"Rookie", "Amateur", "Pro", "Expert", "Custom"};
-    return n[p < 0 ? 0 : p > 4 ? 4 : p];
+    return n[std::clamp(p, 0, 4)];
 }
 
 void applyPreset(Settings& s, int p) {
     AssistSettings& a = s.assists;
     switch (p) {
-        case 0: a = {3, 3, 3, 3, 3, true, true}; break;
+        case 0: a = {3, 3, 3, 3, 3, false, true}; break;
         case 1: a = {2, 2, 2, 2, 1, false, true}; break;
         case 2: a = {1, 1, 1, 1, 0, false, true}; break;
         case 3: a = {0, 0, 0, 0, 0, false, false}; break;
@@ -24,58 +23,45 @@ void applyPreset(Settings& s, int p) {
     s.preset = p;
 }
 
-std::string settingsPath() {
-return std::string(rrDataDir()) + "/rr_mobile_settings.txt";
+namespace {
+struct Item { const char* key; int* i; bool* b; int lo, hi; };
+// Every setting with its name in the file.
+template <class F> void each(Settings& s, const F& f) {
+    AssistSettings& a = s.assists;
+    const Item all[] = {
+        {"car", &s.car, nullptr, 0, 10}, {"weather", &s.weather, nullptr, 0, 5}, {"tod", &s.tod, nullptr, 0, 2},
+        {"tyre", &s.tyre, nullptr, 1, 5}, {"tyreWear", nullptr, &s.tyreWear, 0, 1}, {"power", &s.power, nullptr, 0, 2},
+        {"quality", &s.quality, nullptr, 0, 2}, {"showFps", nullptr, &s.showFps, 0, 1}, {"volume", &s.volume, nullptr, 0, 4},
+        {"control", &s.control, nullptr, 0, 1}, {"wheelTurn", &s.wheelTurn, nullptr, 0, 4}, {"wheelBack", &s.wheelReturn, nullptr, 0, 4},
+        {"wheelSize", &s.wheelSize, nullptr, 0, 4}, {"linearity", &s.linearity, nullptr, 0, 4}, {"arrowSpeed", &s.arrowSpeed, nullptr, 0, 4},
+        {"mirrored", nullptr, &s.mirrored, 0, 1}, {"underThumb", nullptr, &s.underThumb, 0, 1}, {"slider", nullptr, &s.slider, 0, 1},
+        {"camera", &s.camera, nullptr, 0, 3}, {"preset", &s.preset, nullptr, 0, 4}, {"abs", &a.abs, nullptr, 0, 3},
+        {"tc", &a.tc, nullptr, 0, 3}, {"stability", &a.stability, nullptr, 0, 3}, {"handling", &a.steering, nullptr, 0, 3},
+        {"autoBrake", &a.autoBrake, nullptr, 0, 3}, {"autoThrottle", nullptr, &a.autoThrottle, 0, 1}, {"line", nullptr, &a.line, 0, 1}};
+    for (const Item& it : all) f(it);
 }
+std::string path() { return std::string(rrDataDir()) + "/settings2.txt"; }
+}  // namespace
 
 void saveSettings(const Settings& s) {
-    FILE* f = std::fopen(settingsPath().c_str(), "w");
+    FILE* f = std::fopen(path().c_str(), "w");
     if (!f) return;
-    std::fprintf(f, "car %d\nweather %d\ntod %d\ntyre %d\ntyreWear %d\npower %d\nquality %d\ncontrol %d\n", s.car, s.weather, s.tod,
-                 s.tyre, s.tyreWear, s.power, s.quality, s.control);
-    std::fprintf(f, "wheelLock %.3f\nwheelReturn %.3f\nbuttonSpeed %.3f\nleftHanded %d\nfloatingWheel %d\ncamera %d\npreset %d\n",
-                 s.wheelLock, s.wheelReturn, s.buttonSpeed, s.leftHanded, s.floatingWheel, s.camera, s.preset);
-    const AssistSettings& a = s.assists;
-    std::fprintf(f, "abs %d\ntc %d\nstability %d\nsteering %d\nautoBrake %d\nautoThrottle %d\nline %d\n", a.abs, a.tc, a.stability,
-                 a.steering, a.autoBrake, a.autoThrottle, a.line);
+    Settings c = s;
+    each(c, [&](const Item& it) { std::fprintf(f, "%s %d\n", it.key, it.i ? *it.i : (int)*it.b); });
     std::fclose(f);
 }
 
 void loadSettings(Settings& s) {
-    FILE* f = std::fopen(settingsPath().c_str(), "r");
+    FILE* f = std::fopen(path().c_str(), "r");
     if (!f) return;
     char key[64];
-    float v;
-    while (std::fscanf(f, "%63s %f", key, &v) == 2) {
-        const int i = (int)v;
-        AssistSettings& a = s.assists;
-        if (!std::strcmp(key, "car")) s.car = i;
-        else if (!std::strcmp(key, "weather")) s.weather = i;
-        else if (!std::strcmp(key, "tod")) s.tod = i;
-        else if (!std::strcmp(key, "tyre")) s.tyre = i;
-        else if (!std::strcmp(key, "tyreWear")) s.tyreWear = i != 0;
-        else if (!std::strcmp(key, "power")) s.power = i;
-        else if (!std::strcmp(key, "quality")) s.quality = i;
-        else if (!std::strcmp(key, "control")) s.control = i;
-        else if (!std::strcmp(key, "wheelLock")) s.wheelLock = v;
-        else if (!std::strcmp(key, "wheelReturn")) s.wheelReturn = v;
-        else if (!std::strcmp(key, "buttonSpeed")) s.buttonSpeed = v;
-        else if (!std::strcmp(key, "leftHanded")) s.leftHanded = i != 0;
-        else if (!std::strcmp(key, "floatingWheel")) s.floatingWheel = i != 0;
-        else if (!std::strcmp(key, "camera")) s.camera = i;
-        else if (!std::strcmp(key, "preset")) s.preset = i;
-        else if (!std::strcmp(key, "abs")) a.abs = i;
-        else if (!std::strcmp(key, "tc")) a.tc = i;
-        else if (!std::strcmp(key, "stability")) a.stability = i;
-        else if (!std::strcmp(key, "steering")) a.steering = i;
-        else if (!std::strcmp(key, "autoBrake")) a.autoBrake = i;
-        else if (!std::strcmp(key, "autoThrottle")) a.autoThrottle = i != 0;
-        else if (!std::strcmp(key, "line")) a.line = i != 0;
-    }
+    int v;
+    while (std::fscanf(f, "%63s %d", key, &v) == 2)
+        each(s, [&](const Item& it) {
+            if (std::strcmp(it.key, key)) return;
+            v = std::clamp(v, it.lo, it.hi);
+            if (it.i) *it.i = v;
+            else *it.b = v != 0;
+        });
     std::fclose(f);
-    auto cl = [](int& x, int lo, int hi) { x = x < lo ? lo : x > hi ? hi : x; };
-    cl(s.car, 0, 10); cl(s.weather, 0, 3); cl(s.tod, 0, 3); cl(s.tyre, 1, 3); cl(s.power, 0, 2); cl(s.quality, 0, 2);
-    cl(s.control, 0, 1); cl(s.camera, 0, 3); cl(s.preset, 0, 4);
-    cl(s.assists.abs, 0, 3); cl(s.assists.tc, 0, 3); cl(s.assists.stability, 0, 3); cl(s.assists.steering, 0, 3);
-    cl(s.assists.autoBrake, 0, 3);
 }

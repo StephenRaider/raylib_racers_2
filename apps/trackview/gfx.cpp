@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -16,8 +17,28 @@
 
 // A few OpenGL calls rlgl does not wrap (multisampled targets), from the GLFW
 // that raylib links.
+// (RR_ES3: OpenGL ES 3, the phones; the Android game in mobile/ builds this file with it)
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#include <EGL/egl.h>
+static void* glfwGetProcAddress(const char* name) {
+    static void* lib = dlopen("libGLESv3.so", RTLD_NOW);
+    void* f = lib ? dlsym(lib, name) : nullptr;
+    return f ? f : (void*)eglGetProcAddress(name);
+}
+static int glfwExtensionSupported(const char*) { return 0; }
+#else
 extern "C" void* glfwGetProcAddress(const char* name);
 extern "C" int glfwExtensionSupported(const char* name);
+#endif
+
+#if defined(RR_ES3)
+// raylib asks for the OpenGL ES 2 extension by this name; it is core in ES 3.
+extern "C" void glDrawBuffersEXT(int n, const unsigned* bufs) {
+    static auto f = (void (*)(int, const unsigned*))glfwGetProcAddress("glDrawBuffers");
+    if (f) f(n, bufs);
+}
+#endif
 
 namespace gfx {
 
@@ -53,6 +74,14 @@ BindFn beginQuery;
 CapFn endQuery;
 typedef void (*MultiDrawFn)(unsigned, const int*, unsigned, const void* const*, int, const int*);
 MultiDrawFn multiDrawElementsBaseVertex;  // (core in 3.2)
+#if defined(RR_ES3)
+typedef void (*DrawElementsFn)(unsigned, int, unsigned, const void*);
+DrawElementsFn drawElements;
+typedef void (*InvalidateFn)(unsigned, int, const unsigned*);
+typedef void (*TexMsFn)(unsigned, unsigned, unsigned, unsigned, int, int);
+TexMsFn framebufferTexture2DMultisample;  // (EXT_multisampled_render_to_texture; null without it)
+InvalidateFn invalidateFramebuffer;  // (a tile renderer need not write out what nobody reads)
+#endif
 typedef void (*BufferDataFn)(unsigned, ptrdiff_t, const void*, unsigned);
 typedef void (*BufferSubDataFn)(unsigned, ptrdiff_t, ptrdiff_t, const void*);
 BufferDataFn bufferData;
@@ -80,7 +109,26 @@ bool load() {
     bufferData = (BufferDataFn)glfwGetProcAddress("glBufferData");
     bufferSubData = (BufferSubDataFn)glfwGetProcAddress("glBufferSubData");
     bindBuffer = (BindFn)glfwGetProcAddress("glBindBuffer");
+#if defined(RR_ES3)
+    drawElements = (DrawElementsFn)glfwGetProcAddress("glDrawElements");
+    invalidateFramebuffer = (InvalidateFn)glfwGetProcAddress("glInvalidateFramebuffer");
+    typedef const unsigned char* (*GetStringFn)(unsigned, unsigned);
+    typedef void (*GetIntFn)(unsigned, int*);
+    const GetStringFn getStringi = (GetStringFn)glfwGetProcAddress("glGetStringi");
+    const GetIntFn getInteger = (GetIntFn)glfwGetProcAddress("glGetIntegerv");
+    int n = 0;
+    bool one = false, two = false;
+    if (getStringi && getInteger) getInteger(0x821D /* NUM_EXTENSIONS */, &n);
+    for (int i = 0; i < n; ++i) {
+        const char* e = (const char*)getStringi(0x1F03 /* EXTENSIONS */, (unsigned)i);
+        if (e && !std::strcmp(e, "GL_EXT_multisampled_render_to_texture")) one = true;
+        if (e && !std::strcmp(e, "GL_EXT_multisampled_render_to_texture2")) two = true;  // (depth textures too)
+    }
+    framebufferTexture2DMultisample = one && two ? (TexMsFn)glfwGetProcAddress("glFramebufferTexture2DMultisampleEXT") : nullptr;
+    if (!drawElements || !invalidateFramebuffer || !bufferData || !bufferSubData || !bindBuffer) return false;
+#else
     if (!multiDrawElementsBaseVertex || !bufferData || !bufferSubData || !bindBuffer) return false;
+#endif
     return texImage2D && genTextures && bindTexture && genRenderbuffers && deleteRenderbuffers && bindRenderbuffer && bindFramebuffer && renderbufferStorageMultisample &&
            framebufferRenderbuffer && blitFramebuffer && enable && disable && texParameteri;
 }
@@ -1544,6 +1592,44 @@ void main() {
 }
 )";
 
+#if defined(RR_ES3)
+int gDetail = 2;  // what the scene shader leaves out (setDetail)
+// The shaders are written for desktop OpenGL 3.3, which is close to OpenGL ES 3: another first line and default precisions.
+std::string forPhone(const char* src, bool fragment) {
+    std::string s = src;
+    const size_t eol = s.find('\n');
+    s.replace(0, eol + 1, std::string("#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DShadow;\n") +
+                              "#define PHONE " + std::to_string(3 - gDetail) + "\n");
+    (void)fragment;
+    return s;
+}
+const char* kPassVS = R"(#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec4 vertexColor;
+out vec2 fragTexCoord;
+out vec4 fragColor;
+uniform mat4 mvp;
+void main() {
+    fragTexCoord = vertexTexCoord;
+    fragColor = vertexColor;
+    gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)";
+Shader loadProgram(const char* vs, const char* fs) {
+#if !defined(__ANDROID__)
+    if (const char* dir = std::getenv("RR_DUMP_SHADERS")) {  // for an offline check with glslangValidator, stricter than most drivers
+        static int n = 0;
+        std::ofstream(std::string(dir) + "/" + std::to_string(n) + ".vert") << forPhone(vs ? vs : kPassVS, false);
+        std::ofstream(std::string(dir) + "/" + std::to_string(n++) + ".frag") << forPhone(fs, true);
+    }
+#endif
+    return LoadShaderFromMemory(forPhone(vs ? vs : kPassVS, false).c_str(), forPhone(fs, true).c_str());
+}
+#else
+Shader loadProgram(const char* vs, const char* fs) { return LoadShaderFromMemory(vs, fs); }
+#endif
+
 // Uniform locations by name, asked for once: a driver that runs on a thread of its own must stop for each question.
 // (names are string literals, compared by address)
 std::map<std::pair<unsigned, const char*>, int> locCache;
@@ -1582,9 +1668,27 @@ bool loadRGBE(const std::string& path, std::vector<float>* rgb, int* w, int* h) 
     return true;
 }
 
+#if defined(RR_ES3)
+unsigned short toHalf(float v) {
+    if (!(v > 5.97e-8f)) return 0;  // (no negative light)
+    if (v >= 65504.0f) return 0x7bff;
+    int e;
+    const float m = std::frexp(v, &e);  // v = m * 2^e, m in [0.5, 1)
+    if (e < -13) return (unsigned short)(v * 16777216.0f);  // subnormal
+    return (unsigned short)(((e + 14) << 10) + (int)((m * 2 - 1) * 1024.0f));
+}
+#endif
+
 Texture2D floatTexture(const std::vector<float>& rgb, int w, int h, bool repeatU) {
     Texture2D t{};
+#if defined(RR_ES3)
+    // (32-bit floats are not filtered on phones)
+    std::vector<unsigned short> half(rgb.size());
+    for (size_t i = 0; i < rgb.size(); ++i) half[i] = toHalf(rgb[i]);
+    t.id = rlLoadTexture(half.data(), w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16, 1);
+#else
     t.id = rlLoadTexture(rgb.data(), w, h, PIXELFORMAT_UNCOMPRESSED_R32G32B32, 1);
+#endif
     t.width = w;
     t.height = h;
     t.mipmaps = 1;
@@ -1922,6 +2026,21 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     rlDisableShader();
 }
 
+namespace {
+unsigned depthTexture24(int w, int h) {
+    unsigned id = 0;
+    gl::genTextures(1, &id);
+    gl::bindTexture(gl::TEXTURE_2D, id);
+    gl::texImage2D(gl::TEXTURE_2D, 0, (int)gl::DEPTH_COMPONENT24, w, h, 0, gl::DEPTH_COMPONENT, gl::UNSIGNED_INT, nullptr);
+    gl::bindTexture(gl::TEXTURE_2D, 0);
+    rlTextureParameters(id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
+    rlTextureParameters(id, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
+    rlTextureParameters(id, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
+    rlTextureParameters(id, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+    return id;
+}
+}  // namespace
+
 int Renderer::checkShaders() {
     const std::string post = std::string("#version 330\n") + kPostCommon;
     auto withPost = [&](const char* fs) { return std::string(fs).replace(0, 13, post); };
@@ -1953,7 +2072,7 @@ int Renderer::checkShaders() {
     int bad = 0;
     for (const Program& p : all) {
         // (raylib puts its own default program in the place of one that does not compile)
-        Shader s = LoadShaderFromMemory(p.vs, p.fs.c_str());
+        Shader s = loadProgram(p.vs, p.fs.c_str());
         const bool ok = s.id != 0 && s.id != rlGetShaderIdDefault() && GetShaderLocation(s, p.needs) >= 0;
         std::printf("%-6s %s\n", ok ? "ok" : "FAILED", p.name);
         bad += !ok;
@@ -1962,27 +2081,42 @@ int Renderer::checkShaders() {
     return bad;
 }
 
+void Renderer::setBudget(int detail, int nearMap, int farMap, int carMap) {
+#if defined(RR_ES3)
+    gDetail = std::clamp(detail, 0, 2);
+#else
+    (void)detail;
+#endif
+    shadowRes_[0] = nearMap, shadowRes_[1] = shadowRes_[kCascades] = farMap, shadowRes_[kCarCascade] = carMap;
+}
+
 bool Renderer::init(int width, int height, std::string* err, int msaa) {
     msaa_ = gl::load() ? std::max(1, msaa) : 1;
+#if defined(RR_ES3)
+    if (!gl::drawElements) {
+        if (err) *err = "OpenGL ES 3.0 is needed";
+        return false;
+    }
+#endif
     locCache.clear();
-    pbr_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(false, false).c_str());
-    pbrCut_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(false, true).c_str());
-    pbrInst_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrInstVS).c_str(), sceneShader(false, true).c_str());
-    depthInst_ = LoadShaderFromMemory(kDepthInstVS, kDepthCutFS);
-    depth_s_ = LoadShaderFromMemory(kDepthVS, kDepthFS);
-    depthCut_ = LoadShaderFromMemory(kDepthCutVS, kDepthCutFS);
-    sky_ = LoadShaderFromMemory(kSkyVS, withSkyCommon(kSkyFS).c_str());
-    tonemap_ = LoadShaderFromMemory(nullptr, kTonemapFS);
-    tvCam_ = LoadShaderFromMemory(nullptr, kTvFS);
+    pbr_ = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(false, false).c_str());
+    pbrCut_ = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(false, true).c_str());
+    pbrInst_ = loadProgram((std::string(kCardVS) + kPbrInstVS).c_str(), sceneShader(false, true).c_str());
+    depthInst_ = loadProgram(kDepthInstVS, kDepthCutFS);
+    depth_s_ = loadProgram(kDepthVS, kDepthFS);
+    depthCut_ = loadProgram(kDepthCutVS, kDepthCutFS);
+    sky_ = loadProgram(kSkyVS, withSkyCommon(kSkyFS).c_str());
+    tonemap_ = loadProgram(nullptr, kTonemapFS);
+    tvCam_ = loadProgram(nullptr, kTvFS);
     const std::string common = std::string("#version 330\n") + kPostCommon;
     auto withPost = [&](const char* fs) { return std::string(fs).replace(0, 13, common); };  // (swaps the "#version 330\n" line)
-    dof_ = LoadShaderFromMemory(nullptr, withPost(kDofFS).c_str());
-    mblur_ = LoadShaderFromMemory(nullptr, withPost(kMotionFS).c_str());
-    bloomDownS_ = LoadShaderFromMemory(nullptr, kBloomDownFS);
-    bloomUpS_ = LoadShaderFromMemory(nullptr, kBloomUpFS);
-    puff_ = LoadShaderFromMemory(kPuffVS, kPuffFS);
-    ssao_ = LoadShaderFromMemory(nullptr, withPost(kSsaoFS).c_str());
-    aoApply_ = LoadShaderFromMemory(nullptr, withPost(kAoApplyFS).c_str());
+    dof_ = loadProgram(nullptr, withPost(kDofFS).c_str());
+    mblur_ = loadProgram(nullptr, withPost(kMotionFS).c_str());
+    bloomDownS_ = loadProgram(nullptr, kBloomDownFS);
+    bloomUpS_ = loadProgram(nullptr, kBloomUpFS);
+    puff_ = loadProgram(kPuffVS, kPuffFS);
+    ssao_ = loadProgram(nullptr, withPost(kSsaoFS).c_str());
+    aoApply_ = loadProgram(nullptr, withPost(kAoApplyFS).c_str());
     for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_})
         if (s->id == 0 || s->id == rlGetShaderIdDefault()) {
             if (err) *err = "shader compilation failed (OpenGL 3.3 required); see the log above";
@@ -2000,7 +2134,11 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
     // Sun shadow map: a depth texture.
     for (int c = 0; c < kMaps; ++c) {
         shadowFbo_[c] = rlLoadFramebuffer();
+#if defined(RR_ES3)
+        shadowTex_[c] = depthTexture24(shadowRes_[c], shadowRes_[c]);
+#else
         shadowTex_[c] = rlLoadTextureDepth(shadowRes_[c], shadowRes_[c], false);
+#endif
         rlFramebufferAttach(shadowFbo_[c], shadowTex_[c], RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
         if (!rlFramebufferComplete(shadowFbo_[c])) {
             if (err) *err = "could not create the shadow-map framebuffers";
@@ -2045,9 +2183,9 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
         UnloadImage(img);
     }
     // (made now: compiled at the first puff of smoke, they stop the picture in the middle of a race)
-    soft_ = LoadShaderFromMemory(kSoftVS, std::string(kSoftFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
-    rain_ = LoadShaderFromMemory(kSoftVS, std::string(kRainFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
-    softMix_ = LoadShaderFromMemory(nullptr, kSoftMixFS);
+    soft_ = loadProgram(kSoftVS, std::string(kSoftFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
+    rain_ = loadProgram(kSoftVS, std::string(kRainFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
+    softMix_ = loadProgram(nullptr, kSoftMixFS);
     w_ = width;
     h_ = height;
     createTargets();
@@ -2065,14 +2203,7 @@ void Renderer::createTargets() {
     rlTextureParameters(color_, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
     // the depth is a texture of its own (24 bits, the multisampled target's format) so that the post
     // passes can read it
-    gl::genTextures(1, &depth_);
-    gl::bindTexture(gl::TEXTURE_2D, depth_);
-    gl::texImage2D(gl::TEXTURE_2D, 0, (int)gl::DEPTH_COMPONENT24, w_, h_, 0, gl::DEPTH_COMPONENT, gl::UNSIGNED_INT, nullptr);
-    gl::bindTexture(gl::TEXTURE_2D, 0);
-    rlTextureParameters(depth_, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
-    rlTextureParameters(depth_, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
-    rlTextureParameters(depth_, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
-    rlTextureParameters(depth_, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+    depth_ = depthTexture24(w_, h_);
     rlFramebufferAttach(fbo_, color_, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
     rlFramebufferAttach(fbo_, depth_, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
     makeTarget(ppA_, w_, h_);
@@ -2085,7 +2216,22 @@ void Renderer::createTargets() {
         makeTarget(bloomUp_[i], bw, bh);
         bloomLevels_ = i + 1;
     }
-    if (msaa_ > 1) {
+    tileMs_ = false;
+#if defined(RR_ES3)
+    if (msaa_ > 1 && gl::framebufferTexture2DMultisample) {
+        msFbo_ = rlLoadFramebuffer();
+        gl::bindFramebuffer(gl::FRAMEBUFFER, msFbo_);
+        gl::framebufferTexture2DMultisample(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, color_, 0, msaa_);
+        gl::framebufferTexture2DMultisample(gl::FRAMEBUFFER, gl::DEPTH_ATTACHMENT, gl::TEXTURE_2D, depth_, 0, msaa_);
+        tileMs_ = rlFramebufferComplete(msFbo_);
+        gl::bindFramebuffer(gl::FRAMEBUFFER, 0);
+        if (!tileMs_) {
+            ((gl::DelFn)glfwGetProcAddress("glDeleteFramebuffers"))(1, &msFbo_);
+            msFbo_ = 0;
+        }
+    }
+#endif
+    if (msaa_ > 1 && !tileMs_) {
         // the scene renders here, multisampled, then resolves into fbo_'s colour texture
         msFbo_ = rlLoadFramebuffer();
         gl::genRenderbuffers(1, &msColor_);
@@ -2136,6 +2282,12 @@ void Renderer::freeTargets() {
     fbo_ = color_ = depth_ = 0;
     freeTarget(softT_);
     softLive_ = false;
+#if defined(RR_ES3)
+    if (msFbo_ && tileMs_) {  // (its attachments were fbo_'s)
+        ((gl::DelFn)glfwGetProcAddress("glDeleteFramebuffers"))(1, &msFbo_);
+        msFbo_ = 0;
+    }
+#endif
     if (msFbo_) {
         gl::deleteRenderbuffers(1, &msColor_);
         gl::deleteRenderbuffers(1, &msDepth_);
@@ -2385,6 +2537,17 @@ void Renderer::openShadowMap(int map, Vector3 focus, float radius, bool clear) {
     rlEnableDepthTest();
 }
 
+namespace {
+void drawRanges(const Ranges& w) {
+#if defined(RR_ES3)
+    // (no multi draw with a base vertex: StaticMesh::build has made the indices 32 bits, with the base in them)
+    for (size_t i = 0; i < w.count.size(); ++i) gl::drawElements(4, w.count[i], 0x1405 /* UNSIGNED_INT */, (const void*)(2 * (size_t)w.offset[i]));
+#else
+    gl::multiDrawElementsBaseVertex(4 /* TRIANGLES */, w.count.data(), 0x1403 /* UNSIGNED_SHORT */, w.offset.data(), (int)w.count.size(), w.base.data());
+#endif
+}
+}  // namespace
+
 void Renderer::drawShadow(const Mesh& m, Matrix model, unsigned alphaTex, float alphaCut, float uvScale) {
     prof::draw(m.triangleCount);
     Matrix mvp = MatrixMultiply(model, passVP_);
@@ -2427,7 +2590,7 @@ void Renderer::drawShadow(const StaticMesh& m, const Ranges& w, Matrix model, un
         rlSetUniformMatrix(dl_.mvp, mvp);
     }
     rlEnableVertexArray(m.vao);
-    gl::multiDrawElementsBaseVertex(4 /* TRIANGLES */, w.count.data(), 0x1403 /* UNSIGNED_SHORT */, w.offset.data(), (int)w.count.size(), w.base.data());
+    drawRanges(w);
     rlDisableVertexArray();
     if (alphaTex) {
         rlDisableTexture();
@@ -2467,9 +2630,9 @@ void Renderer::beginScene(const Camera3D& cam) {
     viewPlanes_.from(vp);
     sweep_ = false;
     if (weather.on && !pbrW_.id) {
-        pbrW_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(true, false).c_str());
-        pbrCutW_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(true, true).c_str());
-        pbrInstW_ = LoadShaderFromMemory((std::string(kCardVS) + kPbrInstVS).c_str(), sceneShader(true, true).c_str());
+        pbrW_ = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(true, false).c_str());
+        pbrCutW_ = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(true, true).c_str());
+        pbrInstW_ = loadProgram((std::string(kCardVS) + kPbrInstVS).c_str(), sceneShader(true, true).c_str());
         lookUp(pbrW_, Lw_[kSolid]);
         lookUp(pbrCutW_, Lw_[kCut]);
         lookUp(pbrInstW_, Lw_[kInstanced]);
@@ -2652,7 +2815,7 @@ void Renderer::draw(const StaticMesh& m, const Ranges& w, const Material& mat) {
     prof::draw(w.indices / 3);
     bindMaterial(mat, kSolid, MatrixIdentity(), viewProj_);
     rlEnableVertexArray(m.vao);
-    gl::multiDrawElementsBaseVertex(4 /* TRIANGLES */, w.count.data(), 0x1403 /* UNSIGNED_SHORT */, w.offset.data(), (int)w.count.size(), w.base.data());
+    drawRanges(w);
     rlDisableVertexArray();
     unbindMaterial(mat);
 }
@@ -2740,10 +2903,14 @@ void Renderer::drawSky() {
 
 void Renderer::endScene() {
     carCascadeLive_ = false;  // drawn again for the next frame, or not used
-    if (msFbo_) {
+    if (msFbo_ && !tileMs_) {
         gl::bindFramebuffer(gl::READ_FRAMEBUFFER, msFbo_);
         gl::bindFramebuffer(gl::DRAW_FRAMEBUFFER, fbo_);
         gl::blitFramebuffer(0, 0, w_, h_, 0, 0, w_, h_, gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT, gl::NEAREST);
+#if defined(RR_ES3)
+        const unsigned done[2] = {gl::COLOR_ATTACHMENT0, gl::DEPTH_ATTACHMENT};
+        gl::invalidateFramebuffer(gl::READ_FRAMEBUFFER, 2, done);
+#endif
     }
     rlDisableFramebuffer();
 }
@@ -3001,6 +3168,23 @@ void Renderer::drawRain(float amount, Vector3 light, Vector3 velocity, float sec
 }
 
 Vector3 Renderer::ambientColor() const { return Vector3Scale(fogColor_, skyIntensity); }
+
+void Renderer::openImmediate() {
+    rlDrawRenderBatchActive();
+    wasProj_ = rlGetMatrixProjection(), wasView_ = rlGetMatrixModelview();
+    rlSetMatrixProjection(proj_);
+    rlSetMatrixModelview(view_);
+    rlActiveTextureSlot(0);
+    rlDisableBackfaceCulling();
+    rlDisableDepthMask();
+}
+void Renderer::closeImmediate() {
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+    rlEnableBackfaceCulling();
+    rlSetMatrixProjection(wasProj_);
+    rlSetMatrixModelview(wasView_);
+}
 
 void Renderer::drawPuffs(const std::vector<Puff>& puffs) {
     if (puffs.empty() || !puffTex_.id) return;
@@ -3360,7 +3544,14 @@ void StaticMesh::build(std::vector<Mesh>& meshes, bool keepOrder, int few) {
         rlSetVertexAttribute(1 + k, size[k], k == 2 ? RL_UNSIGNED_BYTE : RL_FLOAT, k == 2, sizeof(Rest), at[k]);
         rlEnableVertexAttribute(1 + k);
     }
+#if defined(RR_ES3)
+    std::vector<unsigned> wide(idx.size());
+    for (const Cluster& c : clusters)
+        for (int i = c.first; i < c.first + c.count; ++i) wide[i] = (unsigned)idx[i] + (unsigned)c.base;
+    ebo = rlLoadVertexBufferElement(wide.data(), (int)(wide.size() * 4), false);
+#else
     ebo = rlLoadVertexBufferElement(idx.data(), (int)(idx.size() * 2), false);
+#endif
     rlDisableVertexArray();
     rlDisableVertexBuffer();
 }

@@ -101,19 +101,23 @@ float RacingLine::latAt(float s) const {
 
 void Assist::reset() { absF_ = tcF_ = 1; steerSmooth_ = escSteer_ = 0; }
 
-RRControl Assist::apply(const DriverInput& in, const rr::CarState& c, const rr::CarParams& p, const RacingLine& line,
+float Assist::reach(const rr::CarState& c, const rr::CarParams& p, int level, float grip) {
+    if (level <= 0) return 1;
+    static const float slip[4] = {0, 0.19f, 0.135f, 0.10f};  // rad the front tyres may be asked to slip
+    const float v = std::max(c.vx, 6.0f);
+    const float a = p.tireMu * grip * (9.81f + p.downforceCoeff * v * v / p.mass);  // m/s2 the tyres can give
+    return clampf((std::atan(p.wheelbase() * a / (v * v)) + slip[level]) / p.maxSteer, 0.1f, 1.0f);
+}
+
+RRControl Assist::apply(const DriverInput& in, const rr::CarState& c, const rr::CarParams& p, float grip, const RacingLine& line,
                         float trackS, float lateral, const AssistSettings& a, float dt, AssistReport* rep) {
     RRControl out{};
     AssistReport r{};
     const float v = std::fabs(c.vx);
     float steer = in.steer, thr = in.throttle, brk = in.brake;
 
-    // --- steering help: less lock the faster you go
-    if (a.steering > 0) {
-        static const float k[4] = {0, 0.35f, 0.8f, 1.5f};
-        const float x = v / 45.0f;
-        steer *= 1.0f / (1.0f + k[a.steering] * x * x);
-    }
+    // --- handling assist: full lock on the wheel is the tightest line the front tyres can hold at this speed, and no more
+    steer *= reach(c, p, a.steering, grip);
 
     // --- corner speed: brakes for you (and lifts) when you carry too much speed into a corner
     const float vTarget = line.built ? line.speedAt(trackS) : 95.0f;

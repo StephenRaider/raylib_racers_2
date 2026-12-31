@@ -9,6 +9,7 @@
 
 #include "raylib.h"
 #include "gfx.hpp"
+#include "presets.hpp"
 #include "race.hpp"
 
 // Follow, cinematic, trackside TV, helicopter, top-down, free orbit, dynamic follow (dynamic_cam.hpp).
@@ -60,6 +61,26 @@ public:
     bool setPreset(const std::string& name);
     std::string defaultPreset() const;  // what assets/presets/tracks.json names for this track, or ""
 
+    // For phones (mobile/): what the picture may cost. init() reads msaa, detail and the shadow maps, the rest can change
+    // at any time. As it stands, this is the desktop's.
+    struct Budget {
+        float scale = 1;                                  // the 3D picture's size, a fraction of the screen's
+        int msaa = 4, detail = 2;                         // detail: see gfx::Renderer::setBudget
+        int nearMap = 4096, farMap = 2048, carMap = 2048;
+        bool ao = true, motionBlur = true, hazeBlur = true;
+        bool tvCameras = true;                            // place the trackside cameras
+    } budget;
+    // A preset of one's own making (a wet night), and those in assets/presets to make it from.
+    void setPreset(const Preset& p);
+    const std::vector<Preset>& presets() const;
+    // Car `focus` on its own in a dark room (sky: a file of its own), from `camera`; for menus.
+    bool enterStudio(const std::string& skyDir, const std::string& sky);  // (setPreset() leaves it)
+    void drawStudio(const rr::Race& race, int focus);
+    Vector3 carOrigin(int focus) const;
+    float groundHeight(float x, float z) const;
+
+    std::function<void()> overlay3d;  // drawn in the scene with rlgl's own shader, depth tested (the racing line)
+
     Camera3D camera{};
 
     Renderer();
@@ -68,5 +89,6 @@ public:
     struct Impl;  // (public so the sound's car-height hook can see it)
 
 private:
+    void fitTargets();
     std::unique_ptr<Impl> p_;
 };

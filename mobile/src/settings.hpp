@@ -4,25 +4,30 @@
 #include "assist.hpp"
 
 struct Settings {
-    int car = 1;                 // index into the 11 cars (0..10)
-    int weather = 0, tod = 1;    // env.hpp
-    int tyre = 2;                // RR_TIRE_SOFT 1, MEDIUM 2, HARD 3
+    int car = 7;                 // index into the 11 cars (0..10)
+    int weather = 1, tod = 0;    // view.hpp
+    int tyre = 2;                // soft 1, medium 2, hard 3, intermediate 4, wet 5
     bool tyreWear = false;
     int power = 2;               // 0 60%, 1 80%, 2 100% engine power
     int quality = 1;             // 0 low, 1 medium, 2 high
-    int control = 0;             // 0 steering wheel, 1 buttons
-    float wheelLock = 0.5f;      // 0..1 -> wheel turns 120..360 degrees from the centre to full steering
-    float wheelReturn = 0.6f;    // 0..1 how fast the wheel springs back when you let go
-    float buttonSpeed = 0.5f;    // 0..1 how fast the steering moves while a button is held
-    bool leftHanded = false;     // pedals on the left, wheel on the right
-    bool floatingWheel = false;  // the wheel appears under your thumb
-    int camera = 0;              // 0 dynamic follow, 1 follow, 2 t-cam, 3 nose
+    bool showFps = false;
+    int volume = 3;              // 0..4
+    int control = 0;             // 0 wheel touch, 1 arrow touch
+    // each 0..4, 2 is the middle
+    int wheelTurn = 2;           // how far the wheel turns from the centre to full lock: 70..190 degrees
+    int wheelReturn = 3;         // how fast the wheel springs back when let go
+    int wheelSize = 2;
+    int linearity = 2;           // 0: the wheel's angle as it is .. 4: much gentler about the centre
+    int arrowSpeed = 2;          // how fast the steering moves while an arrow is held
+    bool mirrored = false;       // pedals on the left, wheel on the right
+    bool underThumb = false;     // the wheel comes to where the thumb lands
+    bool slider = false;         // the pedals go by how far up they are pressed
+    int camera = 0;              // 0 dynamic follow, 1 follow, 2 T-cam, 3 nose
     int preset = 1;              // 0 rookie, 1 amateur, 2 pro, 3 expert, 4 custom
     AssistSettings assists;
 };
 
 void applyPreset(Settings& s, int preset);
-const char* presetName(int p);
-std::string settingsPath();
+const char* aidsName(int p);
 void saveSettings(const Settings& s);
 void loadSettings(Settings& s);

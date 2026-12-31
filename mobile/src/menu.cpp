@@ -1,250 +1,466 @@
 #include "menu.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
-#include "rlgl.h"
+#include "raymath.h"
 
 namespace {
-const char* kTabs[5] = {"DRIVE", "CAR", "CONDITIONS", "CONTROLS", "ASSISTS"};
-std::string carName(const CarLibrary& c, int i) {
-    char b[48];
-    std::snprintf(b, sizeof b, "TEAM %02d", i + 1);
-    (void)c;
-    return b;
+float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+const char* kLevel[4] = {"OFF", "LOW", "MEDIUM", "HIGH"};
+const Color kRed = {215, 30, 38, 255};
+std::string upper(std::string s) {
+    for (char& c : s) c = (char)std::toupper((unsigned char)c);
+    return s;
 }
-const char* kColourNames[11] = {"Red", "Silver", "Navy", "Orange", "Black", "Blue", "Green", "Papaya", "Scarlet", "Blue", "Maroon"};
+
+// ---- small line drawings, k is half their size
+void sun(Vector2 c, float k, Color w) {
+    DrawRing(c, k * 0.42f, k * 0.5f, 0, 360, 40, w);
+    for (int i = 0; i < 8; ++i) {
+        const float a = i * PI / 4;
+        DrawLineEx({c.x + std::cos(a) * k * 0.68f, c.y + std::sin(a) * k * 0.68f}, {c.x + std::cos(a) * k * 0.95f, c.y + std::sin(a) * k * 0.95f}, 4, w);
+    }
+}
+void cloud(Vector2 c, float k, Color w, bool solid = true) {
+    const Vector2 p[4] = {{-0.48f, 0.10f}, {-0.12f, -0.18f}, {0.32f, -0.02f}, {0.58f, 0.18f}};
+    const float r[4] = {0.30f, 0.42f, 0.34f, 0.22f};
+    if (solid) {  // an outline: the shape in white, then a smaller one in black
+        for (int pass = 0; pass < 2; ++pass) {
+            const float in = pass ? 5.0f : 0.0f;
+            for (int i = 0; i < 4; ++i) DrawCircleV({c.x + p[i].x * k, c.y + p[i].y * k}, r[i] * k - in, pass ? BLACK : w);
+            DrawRectangleRec({c.x - 0.48f * k, c.y + 0.1f * k, 1.06f * k, 0.30f * k - in}, pass ? BLACK : w);
+        }
+    }
+}
+void drops(Vector2 c, float k, Color w, int n) {
+    for (int i = 0; i < n; ++i) {
+        const float x = c.x + ((i + 0.5f) / n - 0.5f) * 1.1f * k, y = c.y + k * (0.56f + 0.12f * (i % 2));
+        DrawLineEx({x + 6, y}, {x - 6, y + k * 0.30f}, 4, w);
+    }
+}
+void tyreIcon(Vector2 c, float k, Color w, Color band, const char* letter, UI& ui) {
+    DrawRing(c, k * 0.86f, k * 0.92f, 0, 360, 60, w);
+    DrawRing(c, k * 0.60f, k * 0.74f, 20, 160, 40, band);
+    DrawRing(c, k * 0.60f, k * 0.74f, 200, 340, 40, band);
+    DrawRing(c, k * 0.44f, k * 0.48f, 0, 360, 48, w);
+    ui.text(letter, c.x, c.y, k * 0.62f, w, 1, 0);
+}
+void wheelIcon(Vector2 c, float k, Color w) {
+    DrawRing(c, k * 0.78f, k * 0.92f, 0, 360, 60, w);
+    DrawCircleV(c, k * 0.22f, w);
+    for (float a : {0.0f, 90.0f, 180.0f}) DrawLineEx(c, {c.x + std::cos(a * DEG2RAD) * k * 0.8f, c.y + std::sin(a * DEG2RAD) * k * 0.8f}, k * 0.13f, w);
+}
+void arrowsIcon(Vector2 c, float k, Color w) {
+    for (float d : {-1.0f, 1.0f}) {
+        const Vector2 m = {c.x + d * k * 0.55f, c.y};
+        DrawRing(m, k * 0.40f, k * 0.45f, 0, 360, 40, w);
+        DrawLineEx({m.x + d * k * 0.16f, m.y}, {m.x - d * k * 0.10f, m.y - k * 0.2f}, 5, w);
+        DrawLineEx({m.x + d * k * 0.16f, m.y}, {m.x - d * k * 0.10f, m.y + k * 0.2f}, 5, w);
+    }
+}
+void shield(Vector2 c, float k, Color w) {
+    const Vector2 p[] = {{0, -0.9f}, {0.7f, -0.62f}, {0.66f, 0.1f}, {0.4f, 0.58f}, {0, 0.9f}, {-0.4f, 0.58f}, {-0.66f, 0.1f}, {-0.7f, -0.62f}, {0, -0.9f}};
+    for (int i = 0; i < 8; ++i) DrawLineEx({c.x + p[i].x * k, c.y + p[i].y * k}, {c.x + p[i + 1].x * k, c.y + p[i + 1].y * k}, 5, w), DrawCircleV({c.x + p[i].x * k, c.y + p[i].y * k}, 2.5f, w);
+}
+void bars(Vector2 c, float k, Color w, int have, int of) {  // a level: so many of so many bars
+    const float gap = k * 0.10f, bw = (1.5f * k - gap * (of - 1)) / of;
+    for (int i = 0; i < of; ++i) {
+        const float h = k * (0.5f + 1.1f * (i + 1) / of);
+        const Rectangle r = {c.x - 0.75f * k + i * (bw + gap), c.y + 0.8f * k - h, bw, h};
+        if (i < have) DrawRectangleRec(r, w);
+        else DrawRectangleLinesEx(r, 2.5f, w);
+    }
+}
+void gear(Vector2 c, float k, Color w) {
+    DrawRing(c, k * 0.45f, k * 0.62f, 0, 360, 48, w);
+    for (int i = 0; i < 8; ++i) {
+        const float a = (i * 45 + 22.5f) * DEG2RAD;
+        DrawLineEx({c.x + std::cos(a) * k * 0.6f, c.y + std::sin(a) * k * 0.6f}, {c.x + std::cos(a) * k * 0.88f, c.y + std::sin(a) * k * 0.88f}, k * 0.2f, w);
+    }
+}
+void flag(Vector2 c, float k, Color w) {
+    DrawLineEx({c.x - k * 0.75f, c.y - k * 0.85f}, {c.x - k * 0.75f, c.y + k * 0.9f}, 5, w);
+    const float s = k * 0.36f;
+    for (int y = 0; y < 3; ++y)
+        for (int x = 0; x < 4; ++x)
+            if ((x + y) % 2 == 0) DrawRectangleRec({c.x - k * 0.72f + x * s, c.y - k * 0.82f + y * s, s, s}, w);
+    DrawRectangleLinesEx({c.x - k * 0.72f, c.y - k * 0.82f, 4 * s, 3 * s}, 2.5f, w);
+}
 }  // namespace
 
-void Menu::init(LitShader* sh, CarLibrary* cars) {
-    sh_ = sh;
-    cars_ = cars;
-    studio_ = makeEnv(W_CLEAR, T_NOON);
-    studio_.sunDir = Vector3Normalize({0.5f, 0.75f, 0.65f});
-    studio_.sunColor = {1.15f, 1.1f, 1.0f};
-    studio_.skyAmbient = {0.62f, 0.64f, 0.70f};
-    studio_.groundAmbient = {0.22f, 0.20f, 0.20f};
-    studio_.fog = {14, 14, 18, 255};
-    studio_.fogStart = 40;
-    studio_.fogEnd = 90;
-    studio_.exposure = 1.0f;
+void Menu::open(Screen s) {
+    inRace_ = s == PAUSED;
+    trail_.clear();
+    screen_ = s;
+    if (s == PAUSED) at_[PAUSED] = 0;
+    pos_ = (float)current();
+    t_ = 0, grab_ = -1000;
 }
 
-void Menu::drawScene(UI& ui, Settings& s, float dt) {
-    angle_ += dt * 0.35f;
-    ClearBackground({14, 14, 18, 255});
-    Camera3D cam{};
-    const float aspect = ui.W() / ui.H();
-    // car sits right of centre: shift the view target sideways
-    cam.fovy = 34;
-    cam.projection = CAMERA_PERSPECTIVE;
-    cam.up = {0, 1, 0};
-    const float shift = 0.36f * (aspect / 1.78f);
-    const float r = 8.6f;
-    const Vector3 c = {std::sin(angle_) * r, 1.7f, std::cos(angle_) * r};
-    const Vector3 right = {std::cos(angle_), 0, -std::sin(angle_)};
-    cam.position = Vector3Add(c, Vector3Scale(right, -shift * 6.0f));
-    cam.target = Vector3Add({0, 0.5f, 0}, Vector3Scale(right, -shift * 6.0f));
-    rlSetClipPlanes(0.3, 200.0);
-    BeginMode3D(cam);
-    sh_->setEnv(studio_);
-    sh_->setCamera(cam.position);
-    sh_->setHeadlights({0, 0, 0}, {0, 0, 1}, 0);
-    // floor: a dark disc with a red ring
-    DrawCylinder({0, -0.05f, 0}, 5.2f, 5.2f, 0.05f, 64, {26, 26, 32, 255});
-    DrawCylinder({0, -0.04f, 0}, 5.25f, 5.25f, 0.03f, 64, {226, 30, 38, 255});
-    DrawCylinder({0, -0.035f, 0}, 5.1f, 5.1f, 0.035f, 64, {22, 22, 28, 255});
-    Matrix m = MatrixIdentity();  // model frame: +Z forward, +X left, +Y up, so the model's frame is the world frame
-    sh_->setSpecular(0.5f);
-    cars_->draw(s.car, m, 0.0f, 0.0f, *sh_);
-    sh_->setSpecular(0.0f);
-    EndMode3D();
+void Menu::go(Screen s, bool back) {
+    if (!back) trail_.push_back(screen_);
+    screen_ = s;
+    pos_ = (float)current();
+    t_ = 0, grab_ = -1000;
 }
 
-bool Menu::frame(UI& ui, Settings& s, float dt) {
-    if (shownCar_ != s.car) {
-        cars_->trim(s.car);
-        shownCar_ = s.car;
+int Menu::current() const {
+    switch (screen_) {
+        case CAR: return s_->car;
+        case WEATHER: return s_->weather;
+        case TIME: return s_->tod;
+        case TYRES: return s_->tyre - 1;
+        case AIDS: return s_->preset;
+        case CONTROLS: return s_->control;
+        default: return at_[screen_];
     }
-    BeginDrawing();
-    drawScene(ui, s, dt);
-    ui.begin2D();
-    const float W = ui.W(), H = ui.H();
-    const Palette& P = ui.pal();
-    // title block
-    DrawRectangle(0, 0, 14, 150, P.red);
-    ui.text("RAYLIB RACERS", 44, 34, 46, P.white);
-    ui.text("PRACTICE", 48, 92, 30, P.grey);
-    drawTabs(ui, s);
-    const Rectangle content = {470, 40, 880, H - 80};
-    switch (tab) {
-        case 0: tabDrive(ui, s, content); break;
-        case 1: tabCar(ui, s, content); break;
-        case 2: tabConditions(ui, s, content); break;
-        case 3: tabControls(ui, s, content); break;
-        default: tabAssists(ui, s, content); break;
+}
+
+void Menu::chosen(int i) {
+    at_[screen_] = i;
+    switch (screen_) {
+        case CAR: s_->car = i; break;
+        case WEATHER: s_->weather = i; break;
+        case TIME: s_->tod = i; break;
+        case TYRES: s_->tyre = i + 1; break;
+        case AIDS:
+            if (s_->preset != i) applyPreset(*s_, i);
+            break;
+        case CONTROLS: s_->control = i; break;
+        default: break;
     }
-    // swipe on the car to change it
-    const Rectangle showArea = {1380, 120, W - 1380, H - 360};
-    for (const Pointer& p : ui.pointers())
-        if (p.released && CheckCollisionPointRec(p.start, showArea) && std::fabs(p.pos.x - p.start.x) > 120 && std::fabs(p.pos.y - p.start.y) < 160) {
-            s.car = (s.car + (p.pos.x < p.start.x ? 1 : 10)) % 11;
+}
+
+std::vector<Menu::Item> Menu::items(std::string* title) {
+    UI& ui = *ui_;
+    Settings& s = *s_;
+    AssistSettings& a = s.assists;
+    std::vector<Item> v;
+    auto level = [&](const std::string& name, int l, const char* about) {
+        v.push_back({name + " - " + kLevel[l], about, [l](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l, 3); }});
+    };
+    auto onoff = [&](const std::string& name, bool on, const char* about, std::function<void(Vector2, float, Color)> icon) {
+        v.push_back({name + (on ? " - ON" : " - OFF"), about, icon});
+    };
+    auto five = [&](const std::string& name, int l, const char* const (&words)[5], const char* about) {
+        v.push_back({name + " - " + words[l], about, [l](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l + 1, 5); }});
+    };
+    switch (screen_) {
+        case MAIN:
+            *title = "RAYLIB RACERS GO";
+            v = {{"PRACTICE", "Drive alone, for as long as you like. Choose the car, the weather, the hour and the tyres.", flag},
+                 {"DRIVING AIDS", "How much the car helps you.", shield},
+                 {"CONTROLS", "The steering wheel on the glass or two arrows, and how they feel.", wheelIcon},
+                 {"OPTIONS", "Picture and sound.", gear}};
+            break;
+        case CAR:
+            *title = "CHOOSE YOUR CAR";
+            for (int i = 0; i < (int)view_->cars().size(); ++i) {
+                const CarInfo& c = view_->cars()[i];
+                const std::string no = std::to_string(i + 1);
+                v.push_back({upper(c.team), "2013 Formula One car, 2.4 litre V8", [&ui, no, col = c.colour](Vector2 p, float k, Color w) {
+                    // a slanted plate in the car's colour
+                    const float x = k * 0.95f, y = k * 0.55f, sl = k * 0.3f;
+                    const Color f = {(unsigned char)(col.r * w.a / 255), (unsigned char)(col.g * w.a / 255), (unsigned char)(col.b * w.a / 255), 255};
+                    DrawTriangle({p.x - x + sl, p.y - y}, {p.x - x - sl, p.y + y}, {p.x + x - sl, p.y + y}, f);
+                    DrawTriangle({p.x - x + sl, p.y - y}, {p.x + x - sl, p.y + y}, {p.x + x + sl, p.y - y}, f);
+                    const bool light = f.r * 0.3f + f.g * 0.6f + f.b * 0.1f > 150;
+                    ui.text(no, p.x, p.y, k * 0.9f, light ? Fade(BLACK, 0.85f) : Color{255, 255, 255, w.a}, 1, 0);
+                }});
+            }
+            break;
+        case WEATHER:
+            *title = "WEATHER";
+            v = {{"CLEAR", "Dry road, blue sky.", sun},
+                 {"PARTLY CLOUDY", "Dry road, sun and clouds.", [](Vector2 c, float k, Color w) { sun({c.x + k * 0.3f, c.y - k * 0.3f}, k * 0.8f, w); cloud({c.x - k * 0.1f, c.y + k * 0.25f}, k * 0.95f, w); }},
+                 {"OVERCAST", "Dry road, soft light.", [](Vector2 c, float k, Color w) { cloud(c, k * 1.15f, w); }},
+                 {"DAMP", "The rain has stopped; a dry line is showing.", [](Vector2 c, float k, Color w) { cloud({c.x, c.y - k * 0.1f}, k, w); drops(c, k, w, 2); }},
+                 {"RAIN", "A wet road. Intermediates or wets.", [](Vector2 c, float k, Color w) { cloud({c.x, c.y - k * 0.2f}, k, w); drops(c, k, w, 4); }},
+                 {"HEAVY RAIN", "Standing water and spray. Wets.", [](Vector2 c, float k, Color w) { cloud({c.x, c.y - k * 0.3f}, k, w); drops({c.x, c.y - k * 0.1f}, k, w, 6); drops({c.x + 8, c.y + k * 0.25f}, k, w, 5); }}};
+            break;
+        case TIME:
+            *title = "TIME OF DAY";
+            v = {{"DAY", "The sun is high.", sun},
+                 {"DUSK", "The sun is low and the lamps are on.", [](Vector2 c, float k, Color w) {
+                      DrawLineEx({c.x - k * 0.95f, c.y + k * 0.35f}, {c.x + k * 0.95f, c.y + k * 0.35f}, 4, w);
+                      DrawRing({c.x, c.y + k * 0.35f}, k * 0.45f, k * 0.53f, 180, 360, 30, w);
+                      for (float a : {200.0f, 235.0f, 270.0f, 305.0f, 340.0f}) DrawLineEx({c.x + std::cos(a * DEG2RAD) * k * 0.7f, c.y + k * 0.35f + std::sin(a * DEG2RAD) * k * 0.7f}, {c.x + std::cos(a * DEG2RAD) * k * 0.95f, c.y + k * 0.35f + std::sin(a * DEG2RAD) * k * 0.95f}, 4, w);
+                  }},
+                 {"NIGHT", "Floodlights along the whole lap.", [](Vector2 c, float k, Color w) { DrawCircleV(c, k * 0.72f, w); DrawCircleV({c.x + k * 0.34f, c.y - k * 0.18f}, k * 0.62f, BLACK); }}};
+            break;
+        case TYRES: {
+            *title = "TYRES";
+            struct T { const char *name, *letter; Color c; };
+            const T t[5] = {{"SOFT", "S", {225, 45, 45, 255}}, {"MEDIUM", "M", {240, 200, 40, 255}}, {"HARD", "H", {235, 235, 235, 255}}, {"INTERMEDIATE", "I", {50, 185, 80, 255}}, {"WET", "W", {50, 120, 230, 255}}};
+            int best = 1;
+            for (int i = 1; i <= 5; ++i)
+                if (tyreGrip(i, s.weather) > tyreGrip(best, s.weather)) best = i;
+            for (int i = 0; i < 5; ++i) {
+                char b[96];
+                const float g = tyreGrip(i + 1, s.weather), top = tyreGrip(best, s.weather);
+                if (i + 1 == best) std::snprintf(b, sizeof b, "The most grip in this weather.");
+                else std::snprintf(b, sizeof b, "%.0f%% less grip than the best tyre in this weather.", 100 * (1 - g / top));
+                v.push_back({t[i].name, b, [&ui, x = t[i]](Vector2 c, float k, Color w) { tyreIcon(c, k * 0.95f, w, ColorAlpha(x.c, w.a / 255.0f), x.letter, ui); }});
+            }
+            break;
         }
-    bool start = false;
-    const Rectangle bStart = {W - 560, H - 150, 520, 110};
-    if (ui.button(bStart, "START", true, 56)) start = true;
-    ui.text(carName(*cars_, s.car) + "  /  " + kColourNames[s.car], W - 300, H - 200, 32, P.grey, 1);
+        case EVENT: {
+            *title = "NEXT EVENT";
+            static const char* w[W_COUNT] = {"clear", "partly cloudy", "overcast", "damp", "rain", "heavy rain"};
+            static const char* d[3] = {"day", "dusk", "night"};
+            static const char* t[6] = {"", "soft", "medium", "hard", "intermediate", "wet"};
+            v = {{"PRACTICE - ARDENNES RING", view_->cars()[s.car].team + ", " + w[s.weather] + ", " + d[s.tod] + ", " + t[s.tyre] + " tyres", [this](Vector2 c, float k, Color col) {
+                      drive_->drawMap(*ui_, {c.x - 2.2f * k, c.y - 1.15f * k, 4.4f * k, 2.3f * k}, false, 4, col);
+                  }}};
+            break;
+        }
+        case AIDS: {
+            *title = "DRIVING AIDS";
+            const char* about[5] = {"All aids on high. The car brakes for the corners.", "The aids on medium, and a little braking for the corners.", "The aids on low. The braking is yours.", "No aids and no racing line.", "Your own mix: see the details."};
+            for (int i = 0; i < 5; ++i) v.push_back({upper(aidsName(i)), about[i], [i](Vector2 c, float k, Color w) { if (i == 4) gear(c, k * 0.9f, w); else bars(c, k * 0.85f, w, i + 1, 4); }});
+            break;
+        }
+        case AIDS_CUSTOM:
+            *title = "DRIVING AIDS: DETAILS";
+            level("HANDLING ASSIST", a.steering, "Less lock at speed, and the car turns as the steering asks. Tap to change.");
+            level("ABS", a.abs, "Keeps the wheels from locking under braking. Tap to change.");
+            level("TRACTION CONTROL", a.tc, "Eases the throttle when the rear wheels spin. Tap to change.");
+            level("STABILITY CONTROL", a.stability, "Counter-steers a slide. Tap to change.");
+            level("CORNER BRAKING", a.autoBrake, "Brakes when you arrive too fast. Tap to change.");
+            onoff("AUTO THROTTLE", a.autoThrottle, "The car accelerates by itself; you steer and brake. Tap to change.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); DrawLineEx(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); DrawCircleV(c, 7, w); });
+            onoff("RACING LINE", a.line, "Arrows on the road: green, yellow to lift, red to brake. Tap to change.", [](Vector2 c, float k, Color w) {
+                for (int i = 0; i < 3; ++i) { const float y = c.y + k * (0.75f - 0.55f * i), x = k * (0.62f - 0.12f * i); DrawLineEx({c.x - x, y}, {c.x, y - k * 0.42f}, 8, w); DrawLineEx({c.x + x, y}, {c.x, y - k * 0.42f}, 8, w); }
+            });
+            onoff("TYRE WEAR", s.tyreWear, "Worn tyres lose grip. Tap to change.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.6f, k * 0.9f, 0, 360, 60, w); });
+            {
+                static const char* p[3] = {"60%", "80%", "100%"};
+                v.push_back({std::string("ENGINE POWER - ") + p[s.power], "Less power makes the car easier. Tap to change.", [l = s.power](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l + 1, 3); }});
+            }
+            break;
+        case CONTROLS:
+            *title = "CONTROLS";
+            v = {{"WHEEL TOUCH", "Turn the wheel with your left thumb. Accelerate lower right, brake above it.", wheelIcon},
+                 {"ARROW TOUCH", "Two arrows on the left steer. Accelerate lower right, brake above it.", arrowsIcon}};
+            break;
+        case CONTROLS_CUSTOM: {
+            *title = s.control == 0 ? "WHEEL TOUCH: DETAILS" : "ARROW TOUCH: DETAILS";
+            static const char* turn[5] = {"70 DEGREES", "90 DEGREES", "115 DEGREES", "150 DEGREES", "190 DEGREES"};
+            static const char* pace[5] = {"VERY SLOW", "SLOW", "MEDIUM", "QUICK", "VERY QUICK"};
+            static const char* size[5] = {"SMALL", "MEDIUM", "LARGE", "LARGER", "LARGEST"};
+            static const char* lin[5] = {"NONE", "LITTLE", "MEDIUM", "MUCH", "MOST"};
+            if (s.control == 0) {
+                five("WHEEL TURN", s.wheelTurn, turn, "How far the wheel turns from the middle to full lock. Tap to change.");
+                five("CENTRE SOFTNESS", s.linearity, lin, "How gentle the steering is near the middle. Tap to change.");
+                five("SELF CENTRING", s.wheelReturn, pace, "How fast the wheel comes back when you let go. Tap to change.");
+                five("WHEEL SIZE", s.wheelSize, size, "Tap to change.");
+                onoff("WHEEL UNDER THUMB", s.underThumb, "The wheel comes to wherever your thumb lands. Tap to change.", wheelIcon);
+            } else {
+                five("STEERING SPEED", s.arrowSpeed, pace, "How fast the steering moves while an arrow is held. Tap to change.");
+            }
+            onoff("PEDAL SLIDERS", s.slider, "Press higher up for more. Off: a press is the whole pedal. Tap to change.", [](Vector2 c, float k, Color w) {
+                for (float x : {-0.4f, 0.4f}) { DrawRectangleLinesEx({c.x + (x - 0.22f) * k, c.y - 0.85f * k, 0.44f * k, 1.7f * k}, 4, w); DrawRectangleRec({c.x + (x - 0.12f) * k, c.y + (x > 0 ? 0.3f : -0.2f) * k, 0.24f * k, (x > 0 ? 0.45f : 0.95f) * k}, w); }
+            });
+            onoff("MIRRORED", s.mirrored, "Steering on the right, pedals on the left. Tap to change.", [](Vector2 c, float k, Color w) {
+                DrawLineEx({c.x, c.y - k * 0.8f}, {c.x, c.y + k * 0.8f}, 3, w); DrawRing({c.x + k * 0.5f, c.y}, k * 0.28f, k * 0.36f, 0, 360, 30, w); DrawCircleV({c.x - k * 0.5f, c.y - k * 0.3f}, k * 0.17f, w); DrawCircleV({c.x - k * 0.5f, c.y + k * 0.3f}, k * 0.22f, w);
+            });
+            break;
+        }
+        case OPTIONS: {
+            *title = "OPTIONS";
+            static const char* q[3] = {"LOW", "MEDIUM", "HIGH"};
+            static const char* qa[3] = {"For older phones. Shadows and edges change at the next start of the game. Tap to change.", "For phones such as the Pixel 8a. Shadows and edges change at the next start of the game. Tap to change.", "Everything on. Shadows and edges change at the next start of the game. Tap to change."};
+            static const char* vol[5] = {"OFF", "QUIET", "MEDIUM", "LOUD", "FULL"};
+            v.push_back({std::string("GRAPHICS - ") + q[s.quality], qa[s.quality], [l = s.quality](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l + 1, 3); }});
+            v.push_back({std::string("SOUND - ") + vol[s.volume], "Tap to change.", [l = s.volume](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l, 4); }});
+            onoff("SHOW FRAME RATE", s.showFps, "Small figures at the bottom left while driving. Tap to change.", [&ui](Vector2 c, float k, Color w) { ui.text("60", c.x, c.y, k * 1.2f, w, 1, 0); });
+            break;
+        }
+        case PAUSED:
+            *title = "PAUSED";
+            v = {{"CONTINUE", "Back to the car.", [](Vector2 c, float k, Color w) { DrawTriangle({c.x - k * 0.5f, c.y - k * 0.75f}, {c.x - k * 0.5f, c.y + k * 0.75f}, {c.x + k * 0.75f, c.y}, w); }},
+                 {"RESTART", "From the grid, with the clock at zero.", [](Vector2 c, float k, Color w) { DrawRing(c, k * 0.58f, k * 0.70f, -60, 210, 40, w); DrawTriangle({c.x + k * 0.05f, c.y - k * 1.0f}, {c.x + k * 0.05f, c.y - k * 0.28f}, {c.x + k * 0.6f, c.y - k * 0.64f}, w); }},
+                 {"DRIVING AIDS", "How much the car helps you.", shield},
+                 {"CONTROLS", "The steering wheel on the glass or two arrows, and how they feel.", wheelIcon},
+                 {"OPTIONS", "Picture and sound.", gear},
+                 {"QUIT", "Back to the main menu.", [](Vector2 c, float k, Color w) { DrawLineEx({c.x - k * 0.6f, c.y - k * 0.6f}, {c.x + k * 0.6f, c.y + k * 0.6f}, 9, w); DrawLineEx({c.x + k * 0.6f, c.y - k * 0.6f}, {c.x - k * 0.6f, c.y + k * 0.6f}, 9, w); }}};
+            break;
+        default: break;
+    }
+    return v;
+}
+
+Menu::Out Menu::enter(int i) {
+    Settings& s = *s_;
+    AssistSettings& a = s.assists;
+    auto up = [](int& v, int n) { v = (v + 1) % n; };
+    switch (screen_) {
+        case MAIN: go(i == 0 ? CAR : i == 1 ? AIDS : i == 2 ? CONTROLS : OPTIONS); break;
+        case CAR: go(WEATHER); break;
+        case WEATHER: go(TIME); break;
+        case TIME: {
+            // tyres that suit the weather to begin with
+            int best = 1;
+            for (int k = 1; k <= 5; ++k)
+                if (tyreGrip(k, s.weather) > tyreGrip(best, s.weather) + 1e-4f) best = k;
+            if (tyreGrip(s.tyre, s.weather) < 0.93f * tyreGrip(best, s.weather)) s.tyre = best;
+            go(TYRES);
+            break;
+        }
+        case TYRES: go(EVENT); break;
+        case EVENT: return GO;
+        case AIDS:
+            if (i == 4) go(AIDS_CUSTOM);
+            else { Out o = STAY; back(&o); return o; }
+            break;
+        case AIDS_CUSTOM: {
+            int* lv[5] = {&a.steering, &a.abs, &a.tc, &a.stability, &a.autoBrake};
+            if (i < 5) up(*lv[i], 4);
+            else if (i == 5) a.autoThrottle = !a.autoThrottle;
+            else if (i == 6) a.line = !a.line;
+            else if (i == 7) s.tyreWear = !s.tyreWear;
+            else up(s.power, 3);
+            if (i < 7) s.preset = 4;
+            break;
+        }
+        case CONTROLS: { Out o = STAY; back(&o); return o; }
+        case CONTROLS_CUSTOM: {
+            if (s.control == 0) {
+                int* lv[4] = {&s.wheelTurn, &s.linearity, &s.wheelReturn, &s.wheelSize};
+                if (i < 4) { up(*lv[i], 5); break; }
+                if (i == 4) { s.underThumb = !s.underThumb; break; }
+                i -= 5;
+            } else {
+                if (i == 0) { up(s.arrowSpeed, 5); break; }
+                i -= 1;
+            }
+            if (i == 0) s.slider = !s.slider;
+            else s.mirrored = !s.mirrored;
+            break;
+        }
+        case OPTIONS:
+            if (i == 0) up(s.quality, 3), view_->setQuality(s.quality);
+            else if (i == 1) up(s.volume, 5);
+            else s.showFps = !s.showFps;
+            break;
+        case PAUSED:
+            if (i == 0) return CONTINUE;
+            if (i == 1) return RESTART;
+            if (i == 5) return QUIT;
+            go(i == 2 ? AIDS : i == 3 ? CONTROLS : OPTIONS);
+            break;
+        default: break;
+    }
+    return STAY;
+}
+
+void Menu::back(Out* out) {
+    if (!trail_.empty()) {
+        const Screen s = trail_.back();
+        trail_.pop_back();
+        go(s, true);
+    } else if (screen_ == PAUSED) *out = CONTINUE;
+}
+
+Menu::Out Menu::frame(UI& ui, float dt) {
+    ui_ = &ui;
+    t_ += dt;
+    Out out = STAY;
+    const float W = ui.W(), H = ui.H(), mid = W * 0.5f;
+    BeginDrawing();
+    ClearBackground(BLACK);
+    if (inRace_) drive_->still(ui);
+    else {
+        // (a car's model is loaded once the row has come to rest on it)
+        if (shownCar_ < 0 || (shownCar_ != s_->car && std::fabs(pos_ - s_->car) < 0.05f) || screen_ != CAR) shownCar_ = s_->car, view_->setCar(s_->car);
+        view_->studio(dt);
+    }
+    ui.begin2D();
+    const float top = H * 0.40f;
+    if (inRace_) DrawRectangleRec({0, 0, W + 2, top}, Fade(Color{70, 70, 74, 255}, 0.55f));
+    DrawRectangleGradientV(0, (int)(top - H * 0.10f), (int)W + 2, (int)(H * 0.10f) + 1, Fade(BLACK, 0), BLACK);
+    DrawRectangleRec({0, top, W + 2, H - top + 2}, BLACK);
+
+    std::string title;
+    std::vector<Item> v = items(&title);
+    const int n = (int)v.size();
+    const float fade = clampf(t_ / 0.25f, 0, 1);
+    const Color hair = Fade(WHITE, 0.55f);
+    const float gap = 340, row = H * 0.605f, k = 74;
+    int now = std::clamp(at_[screen_] = std::clamp(current(), 0, n - 1), 0, n - 1);
+
+    // the row under the finger
+    const Rectangle band = {0, H * 0.51f, W, H * 0.22f};
+    int hit = -1;
+    for (const Pointer& p : ui.pointers()) {
+        if (p.pressed && grab_ == -1000 && CheckCollisionPointRec(p.pos, band)) grab_ = p.id, grabPos_ = pos_, dragging_ = false;
+        if (p.id != grab_) continue;
+        if (p.down) {
+            if (p.moved > 30) dragging_ = true;
+            if (dragging_) pos_ = clampf(grabPos_ - (p.pos.x - p.start.x) / gap, -0.35f, n - 0.65f);
+        } else {
+            grab_ = -1000;
+            if (dragging_) {
+                const float d = pos_ - grabPos_;
+                const int to = std::clamp((int)std::lround(grabPos_ + (std::fabs(d) < 0.6f ? (d > 0.18f ? 1 : d < -0.18f ? -1 : 0) : d)), 0, n - 1);
+                if (to != now) chosen(to), now = to;
+            } else if (t_ > 0.2f) hit = (int)std::lround(pos_ + (p.pos.x - mid) / gap);
+        }
+    }
+    if (IsKeyPressed(KEY_RIGHT)) hit = now + 1;
+    if (IsKeyPressed(KEY_LEFT)) hit = now - 1;
+    if (IsKeyPressed(KEY_ENTER)) hit = now;
+    if (!(grab_ != -1000 && dragging_)) pos_ += (now - pos_) * (1 - std::exp(-13.0f * dt));
+
+    ui.text(title, mid, H * 0.447f, 40, Fade(WHITE, 0.95f * fade), 1, 11);
+    ui.line({mid - W * 0.30f, H * 0.488f}, {mid + W * 0.30f, H * 0.488f}, 1.5f, hair);
+    for (int i = 0; i < n; ++i) {
+        const float d = i - pos_, x = mid + d * gap;
+        if (x < -gap || x > W + gap) continue;
+        const float near = clampf(1 - std::fabs(d), 0, 1);
+        const float edge = clampf((W * 0.5f - std::fabs(x - mid)) / 260, 0, 1);
+        // (greyed towards black and not see-through, so that shapes laid over each other stay clean)
+        const unsigned char a = (unsigned char)(255 * fade * edge * (0.25f + 0.75f * near));
+        v[i].icon({x, row}, k * (0.78f + 0.22f * near), Color{255, 255, 255, a});
+    }
+    const Item& it = v[now];
+    const float say = fade * clampf(1 - 2.5f * std::fabs(pos_ - now), 0, 1);
+    ui.text(it.name, mid, H * 0.713f, 36, Fade(WHITE, say), 1, 6);
+    ui.line({mid - 90, H * 0.746f}, {mid + 90, H * 0.746f}, 3, kRed);
+    ui.text(it.about, mid, H * 0.777f, 27, Fade(WHITE, 0.62f * say), 1, 1);
+    ui.line({mid - W * 0.30f, H * 0.812f}, {mid + W * 0.30f, H * 0.812f}, 1.5f, hair);
+
+    // small buttons under it
+    const float by = H * 0.852f, bh = 58;
+    auto one = [&](const char* label) { return ui.outlined({mid - 170, by, 340, bh}, label); };
+    if (screen_ == MAIN && one("QUICK START")) go(EVENT);
+    else if (screen_ == AIDS && one("VIEW DETAILS")) go(AIDS_CUSTOM);
+    else if (screen_ == CONTROLS && one("CUSTOMISE")) go(CONTROLS_CUSTOM);
+    else if (screen_ == CAR && one("RANDOM")) chosen(GetRandomValue(0, n - 1));
+    else {
+        if (hit == now) out = enter(now);
+        else if (hit >= 0 && hit < n) chosen(hit);
+        const bool top0 = screen_ == MAIN;
+        if ((!top0 && ui.round({96, H - 92}, 46, S_BACK)) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK)) back(&out);
+        else if ((screen_ == CAR || screen_ == WEATHER || screen_ == TIME || screen_ == TYRES || screen_ == EVENT) && ui.round({W - 96, H - 92}, 46, S_TICK)) out = enter(now);
+    }
+    ui.end2D();
+    return out;
+}
+
+void Menu::loading(UI& ui, Drive& d, const rr::Track& track) {
+    BeginDrawing();
+    ClearBackground(BLACK);
+    ui.begin2D();
+    const float W = ui.W(), H = ui.H(), mid = W * 0.5f;
+    ui.text("ARDENNES RING", mid, H * 0.20f, 60, WHITE, 1, 14);
+    ui.line({mid - W * 0.2f, H * 0.26f}, {mid + W * 0.2f, H * 0.26f}, 1.5f, Fade(WHITE, 0.55f));
+    d.drawMap(ui, {mid - W * 0.2f, H * 0.32f, W * 0.4f, H * 0.42f}, false, 5, WHITE);
+    ui.line({mid - 90, H * 0.80f}, {mid + 90, H * 0.80f}, 3, kRed);
+    char b[64];
+    std::snprintf(b, sizeof b, "GRAND PRIX   %.2f KM", track.length() / 1000);
+    ui.text(b, mid, H * 0.84f, 30, Fade(WHITE, 0.7f), 1, 4);
     ui.end2D();
     EndDrawing();
-    return start || IsKeyPressed(KEY_ENTER);
-}
-
-void Menu::drawTabs(UI& ui, Settings& s) {
-    (void)s;
-    const Palette& P = ui.pal();
-    for (int i = 0; i < 5; ++i) {
-        const Rectangle r = {30, 220.0f + i * 112, 410, 98};
-        const bool sel = tab == i;
-        ui.panel(r, sel ? P.red : P.panel, 0.12f);
-        if (!sel) ui.outline(r, P.line, 2, 0.12f);
-        ui.text(kTabs[i], r.x + 34, r.y + 26, 44, P.white);
-        if (ui.tapped(r)) tab = i;
-    }
-}
-
-static void card(UI& ui, Rectangle r, const char* title, const std::string& value, bool* tap) {
-    const Palette& P = ui.pal();
-    ui.panel(r, P.panel);
-    ui.outline(r, P.line, 2);
-    ui.text(title, r.x + 28, r.y + 14, 28, P.grey);
-    ui.text(value, r.x + 28, r.y + 50, 46, P.white);
-    *tap = ui.tapped(r);
-}
-
-void Menu::tabDrive(UI& ui, Settings& s, Rectangle r) {
-    const Palette& P = ui.pal();
-    ui.text("PRACTICE", r.x, r.y, 56, P.white);
-    ui.text("Free driving, no race. Pick a car, the weather and your aids.", r.x, r.y + 70, 28, P.grey);
-    bool t;
-    float y = r.y + 140;
-    ui.panel({r.x, y, r.width, 170}, P.panel);
-    ui.outline({r.x, y, r.width, 170}, P.line, 2);
-    DrawRectangle((int)r.x, (int)y + 18, 10, 134, P.red);
-    ui.text("ARDENNES RING", r.x + 40, y + 22, 54, P.white);
-    ui.text("6.9 km  -  fast, hilly, forest circuit", r.x + 40, y + 96, 30, P.grey);
-    y += 190;
-    char b[96];
-    card(ui, {r.x, y, 430, 130}, "CAR", carName(*cars_, s.car), &t); if (t) tab = 1;
-    std::snprintf(b, sizeof b, "%s, %s", weatherName(s.weather), timeName(s.tod));
-    card(ui, {r.x + 450, y, 430, 130}, "CONDITIONS", b, &t); if (t) tab = 2;
-    y += 150;
-    card(ui, {r.x, y, 430, 130}, "CONTROLS", s.control == 0 ? "Steering wheel" : "Buttons", &t); if (t) tab = 3;
-    card(ui, {r.x + 450, y, 430, 130}, "ASSISTS", presetName(s.preset), &t); if (t) tab = 4;
-    y += 150;
-    static const char* tn[3] = {"Soft", "Medium", "Hard"};
-    card(ui, {r.x, y, 430, 130}, "TYRES", std::string(tn[s.tyre - 1]) + (s.tyreWear ? ", wear on" : ""), &t); if (t) tab = 2;
-    static const char* pw[3] = {"60%", "80%", "100%"};
-    card(ui, {r.x + 450, y, 430, 130}, "ENGINE POWER", pw[s.power], &t); if (t) tab = 1;
-}
-
-void Menu::tabCar(UI& ui, Settings& s, Rectangle r) {
-    const Palette& P = ui.pal();
-    ui.text("SELECT CAR", r.x, r.y, 56, P.white);
-    ui.text("Swipe the car, or tap a colour.", r.x, r.y + 70, 28, P.grey);
-    // big arrows
-    if (ui.button({r.x, r.y + 140, 200, 120}, "<", false, 70)) s.car = (s.car + 10) % 11;
-    if (ui.button({r.x + 680, r.y + 140, 200, 120}, ">", false, 70)) s.car = (s.car + 1) % 11;
-    ui.text(carName(*cars_, s.car), r.x + 440, r.y + 150, 64, P.white, 1);
-    ui.text(std::to_string(s.car + 1) + " / 11", r.x + 440, r.y + 224, 30, P.grey, 1);
-    // swatches
-    for (int i = 0; i < 11; ++i) {
-        const Rectangle sw = {r.x + (i % 6) * 146.0f, r.y + 300 + (i / 6) * 120.0f, 130, 100};
-        ui.panel(sw, cars_->info(i).colour, 0.15f);
-        if (s.car == i) ui.outline(sw, P.white, 6, 0.15f);
-        else ui.outline(sw, {0, 0, 0, 160}, 2, 0.15f);
-        if (ui.tapped(sw)) s.car = i;
-    }
-    ui.text("ENGINE POWER", r.x, r.y + 570, 30, P.grey);
-    static const char* pw[3] = {"60%", "80%", "100%"};
-    for (int i = 0; i < 3; ++i)
-        if (ui.chip({r.x + i * 292.0f, r.y + 610, 280, 90}, pw[i], s.power == i)) s.power = i;
-    ui.text("Lower power is easier to drive.", r.x, r.y + 716, 26, P.grey);
-}
-
-void Menu::tabConditions(UI& ui, Settings& s, Rectangle r) {
-    const Palette& P = ui.pal();
-    ui.text("CONDITIONS", r.x, r.y, 56, P.white);
-    float y = r.y + 90;
-    ui.text("WEATHER", r.x, y, 28, P.grey);
-    y += 40;
-    for (int i = 0; i < 4; ++i) if (ui.chip({r.x + i * 222.0f, y, 210, 84}, weatherName(i), s.weather == i, 30)) s.weather = i;
-    y += 120;
-    ui.text("TIME OF DAY", r.x, y, 28, P.grey);
-    y += 40;
-    for (int i = 0; i < 4; ++i) if (ui.chip({r.x + i * 222.0f, y, 210, 84}, timeName(i), s.tod == i, 30)) s.tod = i;
-    y += 120;
-    ui.text("TYRES", r.x, y, 28, P.grey);
-    y += 40;
-    static const char* tn[3] = {"Soft", "Medium", "Hard"};
-    for (int i = 0; i < 3; ++i) if (ui.chip({r.x + i * 296.0f, y, 284, 84}, tn[i], s.tyre == i + 1, 30)) s.tyre = i + 1;
-    y += 104;
-    ui.toggle({r.x, y, r.width, 76}, "Tyre wear", &s.tyreWear);
-    y += 100;
-    ui.text("GRAPHICS", r.x, y, 28, P.grey);
-    y += 40;
-    static const char* qn[3] = {"Low", "Medium", "High"};
-    for (int i = 0; i < 3; ++i) if (ui.chip({r.x + i * 296.0f, y, 284, 84}, qn[i], s.quality == i, 30)) s.quality = i;
-}
-
-void Menu::tabControls(UI& ui, Settings& s, Rectangle r) {
-    const Palette& P = ui.pal();
-    ui.text("CONTROLS", r.x, r.y, 56, P.white);
-    float y = r.y + 90;
-    if (ui.chip({r.x, y, 430, 100}, "Steering wheel", s.control == 0, 34)) s.control = 0;
-    if (ui.chip({r.x + 450, y, 430, 100}, "Buttons", s.control == 1, 34)) s.control = 1;
-    y += 130;
-    char b[32];
-    if (s.control == 0) {
-        std::snprintf(b, sizeof b, "%d deg", (int)(90 + 180 * s.wheelLock));
-        ui.slider({r.x, y, r.width, 110}, "Wheel turn to full lock", &s.wheelLock, b);
-        y += 130;
-        std::snprintf(b, sizeof b, "%d%%", (int)(s.wheelReturn * 100));
-        ui.slider({r.x, y, r.width, 110}, "Wheel return speed", &s.wheelReturn, b);
-        y += 130;
-        ui.toggle({r.x, y, r.width, 80}, "Wheel appears under thumb", &s.floatingWheel);
-        y += 100;
-    } else {
-        std::snprintf(b, sizeof b, "%d%%", (int)(s.buttonSpeed * 100));
-        ui.slider({r.x, y, r.width, 110}, "Steering speed", &s.buttonSpeed, b);
-        y += 130;
-    }
-    ui.toggle({r.x, y, r.width, 80}, "Left-handed layout", &s.leftHanded);
-    y += 110;
-    ui.text(s.control == 0 ? "Slide your thumb round the wheel. Let go and it returns to centre." : "Hold a button to steer. Let go and the car straightens.", r.x, y, 26, P.grey);
-}
-
-void Menu::tabAssists(UI& ui, Settings& s, Rectangle r) {
-    const Palette& P = ui.pal();
-    ui.text("DRIVER AIDS", r.x, r.y, 56, P.white);
-    float y = r.y + 84;
-    for (int i = 0; i < 4; ++i)
-        if (ui.chip({r.x + i * 222.0f, y, 210, 80}, presetName(i), s.preset == i, 30)) applyPreset(s, i);
-    y += 100;
-    AssistSettings& a = s.assists;
-    const std::vector<std::string> lv = {"OFF", "LOW", "MED", "HIGH"};
-    bool ch = false;
-    auto row = [&](const char* name, const char* about, int* v) {
-        ui.text(name, r.x, y + 2, 32, P.white);
-        ui.text(about, r.x, y + 38, 22, P.grey);
-        ch |= ui.segmented({r.x + 330, y, 550, 68}, lv, v);
-        y += 84;
-    };
-    row("ABS", "Stops the wheels locking", &a.abs);
-    row("Traction control", "Stops wheelspin", &a.tc);
-    row("Stability control", "Catches slides", &a.stability);
-    row("Steering help", "Less lock at speed", &a.steering);
-    row("Corner braking", "Brakes for corners", &a.autoBrake);
-    ch |= ui.toggle({r.x, y, 430, 70}, "Auto gas", &a.autoThrottle);
-    ch |= ui.toggle({r.x + 450, y, 430, 70}, "Racing line", &a.line);
-    if (ch) s.preset = 4;
 }

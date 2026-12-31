@@ -36,8 +36,10 @@ struct AssistReport {
 class Assist {
 public:
     void reset();
+    // The share of the car's full lock that the wheel's full turn gives at this speed (level: the handling assist).
+    static float reach(const rr::CarState& c, const rr::CarParams& p, int level, float grip);
     // The command to give the car this physics step.
-    RRControl apply(const DriverInput& in, const rr::CarState& c, const rr::CarParams& p, const RacingLine& line,
+    RRControl apply(const DriverInput& in, const rr::CarState& c, const rr::CarParams& p, float grip, const RacingLine& line,
                     float trackS, float lateral, const AssistSettings& a, float dt, AssistReport* rep);
 
 private:

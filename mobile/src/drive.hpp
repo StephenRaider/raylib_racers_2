@@ -1,24 +1,32 @@
 #pragma once
-// A practice session: the car, the physics step, the controls, the cameras and the HUD.
-#include <cmath>
+// A practice session: the start sequence, the car, the physics step, the controls and the driving screen.
+#include <string>
 #include <vector>
 
 #include "assist.hpp"
-#include "cars.hpp"
-#include "env.hpp"
 #include "settings.hpp"
 #include "ui.hpp"
-#include "world.hpp"
+#include "view.hpp"
 
 class Drive {
 public:
-    // The world, car library and shader belong to the app. specPath: specs/f1_2013.json
-    bool init(const std::string& specPath, World* world, CarLibrary* cars, LitShader* sh, std::string* err);
-    void start(Settings* settings);  // puts the car on the grid with the chosen conditions
-    // One frame. Returns true when the player leaves to the menu.
-    bool frame(UI& ui, float dt);
+    bool init(const std::string& specPath, std::string* err);
+    const rr::CarParams& params() const { return params_; }
+    void setView(View* v) { view_ = v; }
+    void setMap(const rr::Track& tr);  // the outline
+    void start(Settings* settings, bool intro = true);  // the car on the grid, in the chosen conditions
+    void applySettings();                               // after a change in the pause menu
+    enum Out { STAY, PAUSE };
+    Out frame(UI& ui, float dt);     // moves, draws the track and the driving screen
+    void still(UI& ui);              // the picture as it is, for the pause menu
+    void resetToTrack();
     void setAutopilot(bool on) { autopilot_ = on; }
-    void setCameraOverride(int cam) { settings_->camera = cam; }
+    void setHeadless(bool h) { headless_ = h; }
+    void skipIntro();
+    void skipTime(float t) { phaseT_ += t; }  // for tests
+    enum Phase { SHOTS, GRID, RUN };
+    Phase phase() const { return phase_; }
+
     // for tests: what the car is doing
     const rr::CarState& car() const { return cs_; }
     float lapTime() const { return lapTimer_; }
@@ -27,37 +35,28 @@ public:
     float offTrackTime() const { return offTime_; }
     int wallHits() const { return wallHits_; }
     int resets() const { return resets_; }
-    void resetToTrack();
-    void setPaused(bool p) { paused_ = p; }
-    void setHeadless(bool h) { headless_ = h; }
-    float speedKmh() const { return std::fabs(cs_.vx) * 3.6f; }
+    float speedKmh() const { return std::hypot(cs_.vx, cs_.vy) * 3.6f; }
     float sOnTrack() const { return loc_.s; }
     float lateral() const { return loc_.lateral; }
-    bool paused() const { return paused_; }
-    float targetKmh() const { return line_.speedAt(loc_.s) * 3.6f; }
-    float inBrake() const { return lastInput_.brake; }
-    float inThr() const { return lastInput_.throttle; }
-    float yawRateDbg() const { return cs_.yawRate; }
+    float steerCmd() const { return steerCmd_; }
+    const DriverInput& input() const { return lastInput_; }
+    void placeAt(float s, float speed = 0);
 
 private:
-    struct Wheel { rr::Vec2 pos; float h = 0; int type = 0; };
-    void applyEnv();
+    struct Touch;  // where the controls are on this screen
+    const rr::Track& track() const { return view_->race.track(); }
     void readControls(UI& ui, float dt, DriverInput* in);
+    Touch layout(const UI& ui) const;
     void autopilotInput(DriverInput* in);
     void physicsStep(const DriverInput& in, float dt);
-    void updatePose();
-    void updateCamera(float dt);
-    void render(UI& ui);
-    void drawHud(UI& ui);
-    void drawControls(UI& ui);
-    void drawPause(UI& ui);
-    void drawRain(float dt);
+    void publish(float ahead);  // the car's state for the renderer and the sound
     void drawLine();
-    Vector3 worldPos(rr::Vec2 p, float lat, float s) const;
+    void introShot(float t);
+    void drawHud(UI& ui, float hints);
+    void drawIntro(UI& ui, float t);
+    void drawMap(UI& ui, Rectangle r, bool car, float thick, Color c);
 
-    World* world_ = nullptr;
-    CarLibrary* cars_ = nullptr;
-    LitShader* sh_ = nullptr;
+    View* view_ = nullptr;
     Settings* settings_ = nullptr;
     rr::CarParams params_;
     rr::CarState cs_;
@@ -65,44 +64,38 @@ private:
     Assist assist_;
     AssistReport report_;
     RacingLine line_;
-    EnvLook env_;
-    bool inited_ = false;
+    int lineKey_ = -1;
+    float grip_ = 1, wet_ = 0;
 
     // session
-    float simAcc_ = 0, time_ = 0;
+    Phase phase_ = RUN;
+    float phaseT_ = 0;
+    double time_ = 0;
+    float simAcc_ = 0;
     int hint_ = 0;
     rr::TrackLoc loc_;
-    float lapTimer_ = 0, lastLap_ = 0, bestLap_ = 0, prevS_ = 0;
+    float lapTimer_ = 0, lastLap_ = 0, bestLap_ = 0, prevS_ = 0, maxS_ = 0;
     int laps_ = 0;
-    float offTime_ = 0;
-    int wallHits_ = 0;
-    int wheelsOff_ = 0;
-    bool paused_ = false, autopilot_ = false;
-    bool reverse_ = false;
-    float reverseTimer_ = 0;
-    Wheel wheels_[4];
+    bool timing_ = false, lapSpoilt_ = false;
+    float offTime_ = 0, odo_ = 0;
+    int wallHits_ = 0, wheelsOff_ = 0, resets_ = 0;
+    int wheelType_[4] = {0, 0, 0, 0};
+    float wheelLat_[4] = {0, 0, 0, 0};
+    bool reverse_ = false, autopilot_ = false, headless_ = false;
+    float reverseTimer_ = 0, stuck_ = 0;
 
-    // controls
+    // controls; steering: + = left, as in the simulation. The wheel's angle: clockwise, rad.
     float wheelAngle_ = 0, steerCmd_ = 0, throttleCmd_ = 0, brakeCmd_ = 0;
-    int wheelPtr_ = -1000, gasPtr_ = -1000, brakePtr_ = -1000, leftPtr_ = -1000, rightPtr_ = -1000;
-    float lastAng_ = 0;
-    Vector2 floatCentre_{};
-    bool floating_ = false;
+    int wheelPtr_ = -1000;
+    Vector2 wheelLast_{}, wheelAt_{};
+    bool wheelMoved_ = false;
     DriverInput lastInput_;
-    Rectangle wheelRect_{}, gasRect_{}, brakeRect_{}, leftRect_{}, rightRect_{};
+    bool arrowL_ = false, arrowR_ = false;
+    float camNote_ = 0;
+    std::vector<Vector2> map_;  // the track's outline, 0..1
+    float mapAspect_ = 1;
+    std::vector<float> fps_;
 
-    // pose and camera
-    Vector3 carPos_{}, fwd_{1, 0, 0}, left_{0, 0, -1}, up_{0, 1, 0};
-    Camera3D cam_{};
-    float camYaw_ = 0;
-    bool camInit_ = false;
-    Vector3 camPos_{};
-    std::vector<Vector3> rain_;
-    float hudFlash_ = 0;
-    float shotTimer_ = 0;
-    int pauseTab_ = 0;
-    bool exit_ = false, headless_ = false;
-    float stuck_ = 0;
-    int resets_ = 0;
-    float rainDt_ = 0;
+    friend class Menu;
 };
+std::string fmtTime(float t);

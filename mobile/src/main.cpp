@@ -1,48 +1,30 @@
-// Raylib Racers GO: practice mode on one track, with all the 2013 cars, for phones.
+// Raylib Racers GO: practice on one track with all the 2013 cars, for phones.
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 
-#include "cars.hpp"
 #include "drive.hpp"
 #include "menu.hpp"
 #include "platform.hpp"
 #include "settings.hpp"
 #include "ui.hpp"
-#include "world.hpp"
+#include "view.hpp"
+#include "rlgl.h"
 
 namespace {
 
-#if defined(RR_ANDROID)
-const std::string kRoot = "";  // the APK's asset folder
-// The track and spec readers use std::ifstream, which cannot see inside the APK: copy them out first.
-std::string readable(const std::string& rel) {
-    const std::string dst = std::string(rrDataDir()) + "/" + rel.substr(rel.find_last_of('/') + 1);
-    int n = 0;
-    unsigned char* d = LoadFileData(rel.c_str(), &n);
-    if (!d) return rel;
-    if (FILE* f = std::fopen(dst.c_str(), "wb")) { std::fwrite(d, 1, n, f); std::fclose(f); }
-    UnloadFileData(d);
-    return dst;
-}
-#else
-const std::string kRoot = RR_ROOT_DIR;
-std::string readable(const std::string& rel) { return kRoot + "/" + rel; }
-#endif
-
+// For tests on a computer; see mobile/README.md.
 struct Args {
-    std::string shot;         // save a screenshot to this file and quit
-    std::string screen = "menu";
-    int tab = 0, frames = 40;
-    int w = 2400, h = 1080;
-    int cam = -1, weather = -1, tod = -1, car = -1, quality = -1, control = -1, preset = -1, tyre = -1;
-    bool autopilot = false, headless = false, fixed = false;
-    float seconds = 0;        // run the sim this long (with --autopilot) before the screenshot / report
-    int laps = 0;             // run until this many laps are done
-    bool noSave = false;
-    bool pause = false, trace = false;
-    float startS = -1;
+    std::string shot, touch;
+    int screen = -1;          // a Menu::Screen, or 100: straight to the track
+    int frames = 3, w = 1200, h = 540;
+    int cam = -1, weather = -1, tod = -1, car = -1, quality = -1, control = -1, preset = -1, tyre = -1, item = -1, phaseMs = 0;
+    bool autopilot = false, headless = false, intro = false, trace = false, pause = false, trusted = false;
+    float seconds = 0, startS = -1, speed = 0;
+    int laps = 0;
 };
 
 Args parse(int argc, char** argv) {
@@ -50,66 +32,96 @@ Args parse(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         auto is = [&](const char* k) { return !std::strcmp(argv[i], k); };
         auto next = [&]() { return i + 1 < argc ? argv[++i] : ""; };
+        struct { const char* k; int* v; } ints[] = {{"--screen", &a.screen}, {"--frames", &a.frames}, {"--cam", &a.cam}, {"--weather", &a.weather},
+            {"--time", &a.tod}, {"--car", &a.car}, {"--quality", &a.quality}, {"--control", &a.control}, {"--preset", &a.preset}, {"--tyre", &a.tyre}, {"--laps", &a.laps}, {"--item", &a.item}, {"--phase-ms", &a.phaseMs}};
+        bool done = false;
+        for (auto& k : ints)
+            if (is(k.k)) *k.v = std::atoi(next()), done = true;
+        if (done) continue;
         if (is("--shot")) a.shot = next();
-        else if (is("--screen")) a.screen = next();
-        else if (is("--tab")) a.tab = std::atoi(next());
-        else if (is("--frames")) a.frames = std::atoi(next());
-        else if (is("--size")) { std::sscanf(next(), "%dx%d", &a.w, &a.h); }
-        else if (is("--cam")) a.cam = std::atoi(next());
-        else if (is("--weather")) a.weather = std::atoi(next());
-        else if (is("--time")) a.tod = std::atoi(next());
-        else if (is("--car")) a.car = std::atoi(next());
-        else if (is("--quality")) a.quality = std::atoi(next());
-        else if (is("--control")) a.control = std::atoi(next());
-        else if (is("--preset")) a.preset = std::atoi(next());
-        else if (is("--tyre")) a.tyre = std::atoi(next());
+        else if (is("--touch")) a.touch = next();
+        else if (is("--drive")) a.screen = 100;
+        else if (is("--size")) std::sscanf(next(), "%dx%d", &a.w, &a.h);
         else if (is("--autopilot")) a.autopilot = true;
         else if (is("--headless")) a.headless = true;
-        else if (is("--fixed")) a.fixed = true;
-        else if (is("--seconds")) a.seconds = (float)std::atof(next());
-        else if (is("--laps")) a.laps = std::atoi(next());
-        else if (is("--nosave")) a.noSave = true;
-        else if (is("--pause")) a.pause = true;
+        else if (is("--intro")) a.intro = true;
         else if (is("--trace")) a.trace = true;
+        else if (is("--pause")) a.pause = true;
+        else if (is("--seconds")) a.seconds = (float)std::atof(next());
         else if (is("--start-s")) a.startS = (float)std::atof(next());
+        else if (is("--speed")) a.speed = (float)std::atof(next());
     }
     return a;
+}
+
+// "x0,y0,x1,y1,t0,t1;..." in shares of the screen: fingers that go down at t0, slide and lift at t1.
+std::vector<std::pair<int, Vector2>> fingers(const std::string& script, float t) {
+    std::vector<std::pair<int, Vector2>> out;
+    int id = 0;
+    for (size_t at = 0; at < script.size(); ++id) {
+        float v[6] = {};
+        std::sscanf(script.c_str() + at, "%f,%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+        if (t >= v[4] && t <= v[5]) {
+            const float u = (t - v[4]) / std::max(v[5] - v[4], 1e-3f);
+            out.push_back({id, {(v[0] + (v[2] - v[0]) * u) * GetScreenWidth(), (v[1] + (v[3] - v[1]) * u) * GetScreenHeight()}});
+        }
+        const size_t semi = script.find(';', at);
+        if (semi == std::string::npos) break;
+        at = semi + 1;
+    }
+    return out;
+}
+
+void bar(float f, const char* what) {
+    BeginDrawing();
+    ClearBackground(BLACK);
+    const int W = GetScreenWidth(), H = GetScreenHeight();
+    DrawRectangle(W * 3 / 10, H / 2, W * 4 / 10, 2, Fade(WHITE, 0.3f));
+    DrawRectangle(W * 3 / 10, H / 2, (int)(W * 0.4f * f), 2, WHITE);
+    DrawText(what, (W - MeasureText(what, H / 40)) / 2, H / 2 + H / 40, H / 40, GRAY);
+    EndDrawing();
+}
+
+int fail(const std::string& why) {
+    TraceLog(LOG_ERROR, "RRGO: %s", why.c_str());
+    const double until = GetTime() + 12;
+    while (!WindowShouldClose() && GetTime() < until) {
+        BeginDrawing();
+        ClearBackground(BLACK);
+        DrawText("Raylib Racers GO could not start:", 40, 40, GetScreenHeight() / 24, WHITE);
+        DrawText(why.c_str(), 40, 40 + GetScreenHeight() / 14, GetScreenHeight() / 30, GRAY);
+        EndDrawing();
+#if !defined(RR_ANDROID)
+        break;
+#endif
+    }
+    return 1;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
     Args args;
-#if !defined(RR_ANDROID)
+#if defined(RR_ANDROID)
+    (void)argc, (void)argv;
+    SetConfigFlags(FLAG_MSAA_4X_HINT);
+    InitWindow(0, 0, "Raylib Racers GO");
+#else
     args = parse(argc, argv);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(args.w, args.h, "Raylib Racers GO");
-    SetTargetFPS(args.shot.empty() && !args.fixed ? 60 : 0);
-#else
-    SetConfigFlags(FLAG_MSAA_4X_HINT);
-    InitWindow(0, 0, "Raylib Racers GO");
-    SetTargetFPS(60);
 #endif
+    const bool test = !args.shot.empty() || args.headless || args.trace || args.seconds > 0;
+    SetTargetFPS(test ? 0 : 60);
     SetExitKey(KEY_NULL);
-    InitAudioDevice();
+    const auto t0 = std::chrono::steady_clock::now();
+    auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
 
-    const std::string assets = kRoot.empty() ? "assets" : kRoot + "/assets";
-    UI ui;
-    ui.init(assets + "/fonts/DejaVuSans-Bold.ttf");
-    LitShader sh;
-    if (!sh.load()) { std::fprintf(stderr, "shader failed\n"); return 1; }
-    CarLibrary cars;
-    cars.init(assets);
-    World world;
     std::string err;
-    if (!world.load(readable("tracks/spa.trk"), &err)) { std::fprintf(stderr, "track: %s\n", err.c_str()); return 1; }
-    Drive drive;
-    if (!drive.init(readable("specs/f1_2013.json"), &world, &cars, &sh, &err)) { std::fprintf(stderr, "spec: %s\n", err.c_str()); return 1; }
-    Menu menu;
-    menu.init(&sh, &cars);
-
+    if (!prepareData([](float f) { bar(f, "Unpacking the game, only this once"); }, &err)) return fail(err);
+    TraceLog(LOG_INFO, "RRGO: data ready at %.1f s", since());
     Settings settings;
-    if (!args.noSave) loadSettings(settings);
+    if (!test) loadSettings(settings);
     if (args.cam >= 0) settings.camera = args.cam;
     if (args.weather >= 0) settings.weather = args.weather;
     if (args.tod >= 0) settings.tod = args.tod;
@@ -118,57 +130,84 @@ int main(int argc, char** argv) {
     if (args.control >= 0) settings.control = args.control;
     if (args.preset >= 0) applyPreset(settings, args.preset);
     if (args.tyre >= 0) settings.tyre = args.tyre;
-    menu.tab = args.tab;
 
-    bool inDrive = args.screen == "drive";
-    if (inDrive) {
-        drive.start(&settings);
-        drive.setAutopilot(args.autopilot);
-        drive.setHeadless(args.headless);
-        if (args.pause) drive.setPaused(true);
+    auto ui = std::make_unique<UI>();
+    ui->init("assets");
+    rr::Track track;
+    if (!track.load("tracks/spa.trk", &err)) return fail("track: " + err);
+    auto drive = std::make_unique<Drive>();
+    if (!drive->init("specs/f1_2013.json", &err)) return fail("car: " + err);
+    auto view = std::make_unique<View>();
+    drive->setMap(track);
+    for (int i = 0; i < 2; ++i) ui->beginFrame(), Menu::loading(*ui, *drive, track);
+    if (!view->init(track, drive->params(), "assets", FileExists("assets/sky/studio.json") ? "assets" : "mobile/assets", settings.quality, &err)) return fail("graphics: " + err);
+    drive->setView(view.get());
+    TraceLog(LOG_INFO, "RRGO: track ready at %.1f s", since());
+    Menu menu;
+    menu.init(view.get(), drive.get(), &settings);
+    menu.open(args.screen >= 0 && args.screen < Menu::SCREENS ? (Menu::Screen)args.screen : Menu::MAIN);
+    if (args.item >= 0) menu.focus(args.item);
+
+    enum { IN_MENU, IN_DRIVE, IN_PAUSE } state = IN_MENU;
+    if (args.screen == 100) {
+        state = IN_DRIVE;
+        drive->start(&settings, args.intro);
+        drive->setAutopilot(args.autopilot);
+        drive->setHeadless(args.headless);
+        if (!args.intro) drive->skipIntro();
+        drive->skipTime(args.phaseMs * 0.001f);
+        if (args.startS >= 0) drive->placeAt(args.startS, args.speed);
     }
     int frame = 0;
-    float simTime = 0;
-    const char* last = "";
-    (void)last;
+    float t = 0;
     while (!WindowShouldClose()) {
-        ui.beginFrame();
-        const float dt = args.fixed ? 1.0f / 60.0f : GetFrameTime();
-        if (inDrive) {
-            const bool exitToMenu = drive.frame(ui, dt);
-            simTime += dt;
-            if (args.trace && (frame % 30) == 0) std::printf("t=%.0f s=%.0f v=%.0f lat=%.1f lap=%d off=%.1f wall=%d vt=%.0f br=%.2f th=%.2f\n", simTime, drive.sOnTrack(), drive.speedKmh(), drive.lateral(), drive.laps(), drive.offTrackTime(), drive.wallHits(), drive.targetKmh(), drive.inBrake(), drive.inThr());
-            if (exitToMenu) {
-                inDrive = false;
-                if (!args.noSave) saveSettings(settings);
-                cars.trim(settings.car);
+        const float dt = test ? 1.0f / 60.0f : GetFrameTime();
+        if (!args.touch.empty()) ui->setFake(fingers(args.touch, t));
+        ui->beginFrame();
+        if (state == IN_DRIVE) {
+            if (!args.headless) BeginDrawing();
+            const Drive::Out out = drive->frame(*ui, dt);
+            if (args.trace && frame % 15 == 0)
+                std::printf("t %.2f s %.0f v %.0f km/h lat %.1f steer %+.2f thr %.2f brk %.2f slip %.3f %.3f yaw %+.2f lap %d\n", t, drive->sOnTrack(), drive->speedKmh(), drive->lateral(),
+                            drive->input().steer, drive->input().throttle, drive->input().brake, drive->car().slipAngle[0], drive->car().slipAngle[1], drive->car().yawRate, drive->laps());
+            if (!test && drive->phase() == Drive::RUN) view->adapt(GetFrameTime());
+            if (out == Drive::PAUSE || (args.pause && frame == args.frames - 2)) {
+                state = IN_PAUSE;
+                menu.open(Menu::PAUSED);
             }
-            if (args.laps > 0 && drive.laps() >= args.laps + 1) break;
-            if (args.seconds > 0 && simTime >= args.seconds) {
-                if (args.shot.empty()) break;
-            }
+            if (args.laps > 0 && drive->laps() > args.laps) break;
+            if (args.headless && args.seconds > 0 && t >= args.seconds) break;
         } else {
-            if (menu.frame(ui, settings, dt)) {
-                if (!args.noSave) saveSettings(settings);
-                inDrive = true;
-                drive.start(&settings);
-                drive.setAutopilot(args.autopilot);
-                drive.setHeadless(args.headless);
+            const Menu::Out out = menu.frame(*ui, dt);
+            if (out != Menu::STAY && !test) saveSettings(settings);
+            if (out == Menu::GO) {
+                EndDrawing();
+                Menu::loading(*ui, *drive, track);
+                drive->start(&settings);
+                state = IN_DRIVE;
+                TraceLog(LOG_INFO, "RRGO: on the track at %.1f s", since());
+                continue;
             }
+            if (out == Menu::RESTART) drive->start(&settings, false), state = IN_DRIVE;
+            if (out == Menu::CONTINUE) drive->applySettings(), state = IN_DRIVE;
+            if (out == Menu::QUIT) menu.open(Menu::MAIN), state = IN_MENU;
         }
-        ++frame;
-        if (!args.shot.empty() && frame >= args.frames && (args.seconds <= 0 || simTime >= args.seconds)) {
+        ++frame, t += dt;
+        if (!args.shot.empty() && frame >= args.frames && t >= args.seconds) {
+            rlDrawRenderBatchActive();
             Image img = LoadImageFromScreen();
             ExportImage(img, args.shot.c_str());
             UnloadImage(img);
+            if (!args.headless) EndDrawing();
             break;
         }
+        if (!(args.headless && state == IN_DRIVE)) EndDrawing();
     }
-    if (args.autopilot || args.laps > 0) {
-        std::printf("sim %.1fs laps %d best %.3f off %.1fs wall %d resets %d speed %.0f km/h s %.0f lat %.1f\n", simTime, drive.laps(), drive.bestLap(),
-                    drive.offTrackTime(), drive.wallHits(), drive.resets(), drive.speedKmh(), drive.sOnTrack(), drive.lateral());
-    }
-    CloseAudioDevice();
+    if (args.autopilot || args.trace)
+        std::printf("sim %.1f s, laps %d, best %.3f, off %.1f s, wall hits %d, resets %d, %.0f km/h, s %.0f, lat %.1f\n", t, drive->laps(), drive->bestLap(),
+                    drive->offTrackTime(), drive->wallHits(), drive->resets(), drive->speedKmh(), drive->sOnTrack(), drive->lateral());
+    view->shutdown();
+    ui->shutdown();
     CloseWindow();
     return 0;
 }

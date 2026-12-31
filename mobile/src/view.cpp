@@ -1,0 +1,166 @@
+#include "view.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+#include "liveries.hpp"
+#include "mini_json.hpp"
+#include "raymath.h"
+
+namespace {
+// What each quality level pays for. Scale is of a 1080-line picture.
+struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; };
+const Tier kTiers[3] = {
+    {0.60f, 2, 0, 1024, 1024, 512, false, false, false},
+    {0.75f, 4, 1, 2048, 1024, 1024, false, true, false},
+    {0.90f, 4, 2, 2048, 2048, 1024, true, true, true},
+};
+constexpr float kSteps[] = {1.0f, 0.88f, 0.77f, 0.67f};  // how far adapt() may shrink the picture
+}  // namespace
+
+float tyreGrip(int tyre, int weather) {
+    //                       clear  cloudy overc. damp   rain   heavy
+    static const float g[6][W_COUNT] = {{0},
+                                        {1.05f, 1.05f, 1.04f, 0.84f, 0.62f, 0.50f},   // soft
+                                        {1.00f, 1.00f, 1.00f, 0.82f, 0.61f, 0.49f},   // medium
+                                        {0.965f, 0.965f, 0.96f, 0.79f, 0.59f, 0.47f}, // hard
+                                        {0.90f, 0.90f, 0.91f, 0.90f, 0.79f, 0.68f},   // intermediate
+                                        {0.83f, 0.83f, 0.84f, 0.85f, 0.80f, 0.74f}};  // wet
+    return g[std::clamp(tyre, 1, 5)][std::clamp(weather, 0, W_COUNT - 1)];
+}
+
+bool View::init(const rr::Track& track, const rr::CarParams& car, const std::string& assets, const std::string& ownAssets, int quality, std::string* err) {
+    assets_ = assets, own_ = ownAssets;
+    loadStockCars(assets);
+    std::vector<CarLivery> table;
+    for (int m = 1; m <= kStockCars; ++m) {
+        char p[96];
+        std::snprintf(p, sizeof p, "/cars/f1_2013_%02d/car.json", m);
+        std::ifstream in(assets + p);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        CarInfo c;
+        c.team = mjson::parse(ss.str())["livery_of"].str();
+        if (c.team.empty()) c.team = "Car " + std::to_string(m);
+        c.colour = stockColour(m);
+        cars_.push_back(c);
+        CarLivery l;
+        l.team = l.key = c.team, l.number = m, l.color = c.colour, l.model = m;
+        table.push_back(l);
+    }
+    setLiveryTable(table);
+    race.setupPractice(track, car);
+    setCarLiveries({0});
+    car_ = 0;
+
+    const Tier& t = kTiers[std::clamp(quality, 0, 2)];
+    r.budget.msaa = t.msaa, r.budget.detail = t.detail;
+    r.budget.nearMap = t.nearMap, r.budget.farMap = t.farMap, r.budget.carMap = t.carMap;
+    r.budget.tvCameras = false;
+    setQuality(quality);
+    if (!r.init(track, 1, assets, err)) return false;
+    base_ = r.presets();
+
+    audio.engine = EngineSynth::V8;
+    audio.heightOf = carHeightForSound;
+    audio.setReverb(0.22f);
+    audio.setExhaustImpulse(loadExhaustImpulse(assets), 1.5f);
+    audio.setMaster(0.6f);
+    audio.init();
+    return true;
+}
+
+void View::shutdown() {
+    audio.shutdown();
+    r.shutdown();
+}
+
+void View::setQuality(int quality) {
+    quality_ = std::clamp(quality, 0, 2);
+    const Tier& t = kTiers[quality_];
+    r.budget.scale = std::min(1.0f, t.scale * kSteps[step_] * 1080.0f / std::max(1, GetScreenHeight()));
+    r.budget.ao = t.ao, r.budget.motionBlur = t.blur, r.budget.hazeBlur = t.haze;
+}
+
+void View::adapt(float dt) {
+    if (dt <= 0 || dt > 0.25f) return;
+    avg_ += (dt - avg_) * std::min(1.0f, dt * 2.0f);
+    const bool slow = avg_ > 1 / 54.0f;
+    slow_ = slow ? slow_ + dt : 0;
+    good_ = slow ? 0 : good_ + dt;
+    constexpr int kLast = (int)(sizeof kSteps / sizeof kSteps[0]) - 1;
+    if (slow_ > 1.5f && step_ < kLast) {
+        ++step_, slow_ = 0;
+        setQuality(quality_);
+    } else if (good_ > 25.0f && step_ > floorStep_) {
+        --step_, good_ = 0, floorStep_ = step_ + 1;  // (tried once: if it is slow again it stays down)
+        setQuality(quality_);
+    }
+}
+
+void View::setCar(int i) {
+    i = std::clamp(i, 0, (int)cars_.size() - 1);
+    if (i == car_) return;
+    car_ = i;
+    setCarLiveries({i});
+}
+
+void View::setConditions(int weather, int tod) {
+    if (!inStudio_ && weather == weather_ && tod == tod_) return;
+    inStudio_ = false, weather_ = weather, tod_ = tod;
+    auto named = [&](const char* n) {
+        for (const Preset& p : base_)
+            if (p.name == n) return p;
+        return base_.empty() ? Preset{} : base_[0];
+    };
+    static const char* const names[W_COUNT] = {"clear", "partly_cloudy", "overcast", "damp", "rain", "heavy_rain"};
+    const Preset day = named(names[std::clamp(weather, 0, W_COUNT - 1)]);
+    Preset p = day;
+    if (tod != T_DAY) {
+        p = named(tod == T_DUSK ? "dusk" : "night");
+        if (weather >= W_OVERCAST) {
+            if (tod == T_DUSK) {  // the sun is behind the clouds: grey-blue light and the lamps
+                p.skies = {"dusk", "evening"};
+                p.sunIntensity *= weather >= W_DAMP ? 0.05f : 0.12f;
+                p.sunDisc = false;
+                p.skyIntensity *= 0.95f;
+                p.exposure *= 1.15f;
+                p.fogColor = {0.20f, 0.21f, 0.24f};
+                p.saturation = 0.9f;
+            }
+            p.mist = std::max(p.mist, day.mist);
+        }
+        p.fogDensity = std::max(p.fogDensity, tod == T_NIGHT ? 0.4f * day.fogDensity : 0.8f * day.fogDensity);
+        p.wetness = day.wetness, p.dryLine = day.dryLine, p.puddles = day.puddles, p.rain = day.rain, p.spray = day.spray;
+    }
+    p.name = "practice";
+    r.setPreset(p);
+}
+
+void View::studio(float dt) {
+    if (!inStudio_) inStudio_ = r.enterStudio(own_ + "/sky", "studio");
+    r.updateCamera(race, 0, CAM_CHASE, dt);
+    angle_ += dt * 0.16f;
+    const rr::CarState& c = race.cars()[0].state;
+    const float yaw = angle_ - c.yaw, dist = 11.5f, fov = 27.0f;
+    const Vector3 o = Vector3Add(r.carOrigin(0), {0, 0.42f, 0});
+    Camera3D cam{};
+    cam.fovy = fov;
+    cam.projection = CAMERA_PERSPECTIVE;
+    cam.up = {0, 1, 0};
+    cam.position = Vector3Add(o, {std::cos(yaw) * dist, 1.45f, std::sin(yaw) * dist});
+    cam.target = o;
+    cam.target.y -= std::tan(0.285f * fov * DEG2RAD) * dist;  // the car stands in the picture's upper part
+    r.camera = cam;
+    r.drawStudio(race, 0);
+}
+
+void View::frame() {
+    ViewOptions o;
+    o.quality = 2;
+    o.showPaths = false;
+    r.draw(race, 0, o);
+}

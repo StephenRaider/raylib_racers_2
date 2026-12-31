@@ -141,6 +141,9 @@ class Renderer {
 public:
     // msaa: samples per pixel for the scene (1 = off); 4 smooths edges, leaves and fences.
     bool init(int width, int height, std::string* err, int msaa = 4);
+    // Before init(): what a phone can afford (RR_ES3 builds). detail 2: everything the desktop has, 1 and 0 leave more out
+    // of the scene shader; the sides of the near, far and car shadow maps.
+    void setBudget(int detail, int nearMap, int farMap, int carMap);
     void shutdown();
     static int checkShaders();  // compiles every program, those for rain and floodlights too; how many failed (tests/shaders)
     void resize(int width, int height);
@@ -284,6 +287,8 @@ public:
     // Soft camera-facing puffs of smoke, drawn into the scene after the sky (depth tested, not written).
     struct Puff { Vector3 p; float size; float alpha; float rot; };
     void drawPuffs(const std::vector<Puff>& puffs);
+    // Between beginScene and endScene: whatever f draws with rlgl, in world coordinates, without depth writes.
+    template <class F> void immediate(const F& f) { openImmediate(); f(); closeImmediate(); }
 
     // Spray and light halos: soft-edged billboards drawn into the resolved picture (one sample a pixel) after
     // endScene(), fading where they meet the scene. `screens` caps the total area drawn, in screenfuls: the
@@ -305,6 +310,9 @@ public:
     int height() const { return h_; }
 
 private:
+    void openImmediate();
+    void closeImmediate();
+    Matrix wasProj_{}, wasView_{};
     int w_ = 0, h_ = 0;
     unsigned fbo_ = 0, color_ = 0, depth_ = 0;
     static constexpr int kMaps = kCascades + 1;    // the last: cascade 1's next version, while it is being drawn
@@ -323,6 +331,7 @@ private:
     void openShadowMap(int map, Vector3 focus, float radius, bool clear);
     bool carCascadeLive_ = false;  // cascade 2 was drawn for this frame
     int msaa_ = 4;
+    bool tileMs_ = false;          // (RR_ES3) msFbo_ resolves by itself, inside the chip's tile memory
     unsigned msFbo_ = 0, msColor_ = 0, msDepth_ = 0;  // multisampled scene target, resolved into fbo_ (colour and depth)
     // post-processing: two full-size ping-pong targets and the bloom chain (down and up, half size and smaller)
     struct Target { unsigned fbo = 0, tex = 0; int w = 0, h = 0; };

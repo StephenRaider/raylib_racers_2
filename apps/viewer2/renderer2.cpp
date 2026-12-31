@@ -163,7 +163,8 @@ struct Renderer::Impl {
         const CarRender& c = *cars[i];
         return Vector3Add(c.origin(), Vector3Add(Vector3Scale(c.forward(), -2.40f), Vector3Scale(c.up(), 0.44f)));
     }
-    Mesh lightBox{};
+    Mesh lightBox{}, floor{};
+    gfx::TextureSet floorSet{};
     gfx::TextureSet white{};
     float cineClock = 0;
     Vector3 cineOff{};
@@ -337,9 +338,11 @@ bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& as
     p_->presets = loadPresets(assetsDir);
     p_->fx.setUseHeights(true);
     gImpl = p_.get();
-    if (!p_->gr.init(std::max(2, GetScreenWidth()), std::max(2, GetScreenHeight()), err, 4)) return false;
+    p_->gr.setBudget(budget.detail, budget.nearMap, budget.farMap, budget.carMap);
+    const auto side = [this](int px) { return std::max(2, (int)(px * budget.scale + 0.5f)); };
+    if (!p_->gr.init(side(GetScreenWidth()), side(GetScreenHeight()), err, budget.msaa)) return false;
     if (!p_->gr.loadSky(assetsDir + "/sky", "kloofendal_partly_cloudy", err)) return false;
-    if (!p_->scene.build(track, assetsDir, seed ? seed : 1, err, [this] { p_->findCameras(); })) return false;
+    if (!p_->scene.build(track, assetsDir, seed ? seed : 1, err, [this] { if (budget.tvCameras) p_->findCameras(); })) return false;
     return true;
 }
 
@@ -466,6 +469,8 @@ void Renderer::shutdown() {
     p_->decals.release();
     if (p_->lightBox.vertexCount) UnloadMesh(p_->lightBox);
     if (p_->white.ok()) gfx::unloadTextureSet(p_->white);
+    if (p_->floor.vertexCount) UnloadMesh(p_->floor);
+    if (p_->floorSet.ok()) gfx::unloadTextureSet(p_->floorSet);
     p_->scene.unload();
     p_->gr.shutdown();
 }
@@ -1413,12 +1418,111 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
     }
 }
 
+void Renderer::fitTargets() {
+    const int w = std::max(2, (int)(GetScreenWidth() * budget.scale + 0.5f)), h = std::max(2, (int)(GetScreenHeight() * budget.scale + 0.5f));
+    if (w != p_->gr.width() || h != p_->gr.height()) p_->gr.resize(w, h);
+}
+
+const std::vector<Preset>& Renderer::presets() const { return p_->presets; }
+
+void Renderer::setPreset(const Preset& q) {
+    auto& all = p_->presets;
+    size_t i = 0;
+    while (i < all.size() && all[i].name != q.name) ++i;
+    if (i == all.size()) all.push_back(q);
+    else all[i] = q;
+    p_->applyPreset((int)i);
+}
+
+Vector3 Renderer::carOrigin(int focus) const {
+    CarRender* c = p_->car(focus);
+    return c ? c->origin() : Vector3{};
+}
+float Renderer::groundHeight(float x, float z) const { return p_->scene.groundHeight(x, z); }
+
+bool Renderer::enterStudio(const std::string& skyDir, const std::string& sky) {
+    std::string err;
+    gfx::Renderer& g = p_->gr;
+    if (!g.loadSky(skyDir, sky, &err)) return false;
+    const gfx::Renderer fresh;
+    g.over = fresh.over, g.weather = fresh.weather;
+    g.haze = 0, g.fogDensity = 0, g.shadowDeepen = 0;
+    g.skyIntensity = 1.0f, g.sunIntensity = 1.0f, g.exposure = 1.25f;
+    g.over.sun = true, g.over.disc = false;
+    g.over.irradiance = {2.2f, 2.2f, 2.3f};
+    g.over.elevation = 62 * DEG2RAD, g.over.hasAzimuth = true, g.over.azimuth = 0.7f;
+    g.over.fog = true, g.over.fogColor = {0, 0, 0};
+    p_->preset = -1, p_->skyIdx = 0;
+    p_->spray.clear(), p_->smoke.clear();
+    return true;
+}
+
+void Renderer::drawStudio(const rr::Race& race, int focus) {
+    Impl& p = *p_;
+    p.sync(race, 0);
+    fitTargets();
+    CarRender* c = p.car(focus);
+    if (!c) return;
+    const Vector3 o = c->origin();
+    p.gr.lookFrom(camera, o.y - 1);
+    for (int cascade : {(int)gfx::Renderer::kCarCascade, 0, 1}) {  // (the others: empty, so nothing of the track is left in them)
+        p.gr.beginShadows(o, cascade == gfx::Renderer::kCarCascade ? 6.0f : 40.0f, cascade);
+        if (cascade == gfx::Renderer::kCarCascade) c->drawShadow(p.gr);
+        p.gr.endShadows();
+    }
+    p.gr.blobs.assign(1, {o.x, o.z, race.cars()[focus].state.yaw, o.y, c->roadTilt()});
+    p.gr.beginScene(camera);
+    if (!p.floor.vertexCount) {  // a dark, polished floor that fades out into the room
+        gfx::MeshBuilder mb;
+        constexpr int kN = 48;
+        constexpr int kR = 6;
+        for (int r = 0; r <= kR; ++r)
+            for (int i = 0; i < kN; ++i) {
+                const float a = i * 2 * PI / kN, u = (float)r / kR, d = 8.5f * u;
+                gfx::Vertex v{};
+                v.p = {std::cos(a) * d, 0, std::sin(a) * d};
+                v.n = {0, 1, 0};
+                v.uv = {v.p.x, v.p.z};
+                v.c[0] = v.c[1] = v.c[2] = 255, v.c[3] = (unsigned char)(255 * (1 - u) * (1 - u) * (1 + 0.6f * u));
+                mb.add(v);
+            }
+        for (int r = 0; r < kR; ++r)
+            for (int i = 0; i < kN; ++i) {
+                const int j = (i + 1) % kN, a = r * kN;
+                mb.tri(a + i, a + kN + j, a + kN + i);
+                mb.tri(a + i, a + j, a + kN + j);
+            }
+        p.floor = mb.build()[0];
+        Image im = GenImageColor(1, 1, WHITE);
+        p.floorSet = gfx::flatTextureSet(LoadTextureFromImage(im), 0.42f);
+        UnloadImage(im);
+    }
+    c->draw(p.gr);
+    gfx::Material m;
+    m.layer[0] = &p.floorSet;
+    m.tint = {0.010f, 0.010f, 0.011f};
+    m.normalStrength = 0;
+    m.decal = true;
+    m.doubleSided = true;
+    Matrix at = c->body();
+    at.m12 = o.x, at.m13 = o.y - 0.012f, at.m14 = o.z;
+    p.gr.draw(p.floor, m, at);
+    p.gr.blobs.clear();
+    p.gr.endScene();
+    gfx::Renderer::PostParams P;
+    P.neutral = 1, P.grade = 0.4f, P.vignette = 0.25f, P.bloom = 0.10f, P.bloomThreshold = 1.2f;
+    p.gr.post = P;
+    rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
+    p.gr.present(0, 0, GetScreenWidth(), GetScreenHeight());
+    p.synced = false;
+}
+
 void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     Impl& p = *p_;
     p.sync(race, 0);
 
     (void)focus;
-    if (GetScreenWidth() != p.gr.width() || GetScreenHeight() != p.gr.height()) p.gr.resize(std::max(2, GetScreenWidth()), std::max(2, GetScreenHeight()));
+    fitTargets();
     const Camera3D& cam = camera;
     const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
     // a retired car has been taken off the track: no body, no shadow
@@ -1544,6 +1648,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     gfx::prof::mark("sky, smoke");
     p.gr.drawSky();
     p.scene.drawCutouts(p.gr);  // fences go over the sky and the cars behind them
+    if (overlay3d) p.gr.immediate(overlay3d);
     p.updateSmoke(race, std::min(GetFrameTime(), 0.1f));
     if (!p.pre()) {  // no presets, no light for the clouds: plain puffs (otherwise drawWeather draws the smoke)
         std::vector<gfx::Renderer::Puff> puffs;
@@ -1564,6 +1669,9 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     }
     gfx::prof::mark("post");
     p.setPost(camera, opt);
+    if (!budget.ao) p.gr.post.ao = 0;
+    if (!budget.motionBlur) p.gr.post.shutter = 0;
+    if (!budget.hazeBlur) p.gr.post.hazeCoc = 0;
 
     rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
     p.gr.present(0, 0, GetScreenWidth(), GetScreenHeight());
