@@ -14,7 +14,7 @@ under a car one read as a broken shadow).
 | `rain` | wet road, puddles, spray, light streaks, shorter view |
 | `heavy_rain` | standing water, dense spray, a view of a few hundred metres |
 | `dusk` | low warm sun (16 degrees), long shadows, lamps on |
-| `night` | bright neutral floodlit road, dim verges, dark beyond the barriers, black sky |
+| `night` | dark floodlit tarmac, darker on the racing line, lit stands and pit building, light strips on the roofs, warm lamps behind the barriers, black sky |
 
 `assets/presets/tracks.json` can name the preset a track starts in when neither `--look` nor `--preset` is given:
 `{"kuala_speedway": "night"}` (the track's name as in `assets/venues`). It ships empty, so the default picture is unchanged.

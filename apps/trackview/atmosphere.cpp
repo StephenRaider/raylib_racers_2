@@ -135,7 +135,53 @@ void TrackScene::buildLamps(const std::function<bool(Vector3, float)>& inTheWay)
     m.vertexTint = true;
     m.normalStrength = 0.0f;
     m.roughness = 0.8f;
+    // light strips along the roofs, and the lamps of car parks, camps and villages out in the dark
+    gfx::MeshBuilder strip, warm;
+    for (const auto& [a, b] : lightStrips_) {
+        const Vector3 half = (b - a) * 0.5f;
+        if (Vector3Length(half) < 0.1f) continue;
+        const Vector3 out = Vector3Normalize(Vector3CrossProduct(half, {0, 1, 0}));
+        box(strip, (a + b) * 0.5f, half * 0.94f, {0, 0.05f, 0}, out * 0.05f, 1.0f);
+    }
+    // low lamps on thin posts along the service roads behind the barriers
+    for (int k = 0; k < 2 * (int)(L / 34.0f); ++k) {
+        const int side = k & 1 ? 1 : -1;
+        const float s = std::fmod(k * 17.0f + 8.0f, L), back = 7.0f + 11.0f * (float)((k * 37) % 17) / 16.0f;
+        const Vec2 q = tr.pointAt(s, side * (tr.barrierOffset(s, side, tr.at(tr.indexAt(s)).halfWidth) + back));
+        if (!clearOf(q, 1.0f) || builtUpon(s, side, back) || (tr.hasPit() && side == tr.pit().side && tr.inPitArea(s))) continue;
+        const Vector3 foot = {q.x, groundHeight(q.x, -q.y), -q.y};
+        const float h = 3.4f + 1.2f * (float)((k * 53) % 11) / 10.0f;
+        if (inTheWay && inTheWay(foot, foot.y + h + 0.5f)) continue;
+        box(steel, foot + Vector3{0, 0.5f * h, 0}, {0.04f, 0, 0}, {0, 0.5f * h, 0}, {0, 0, 0.04f}, 0.2f);
+        box(warm, foot + Vector3{0, h, 0}, {0.13f, 0, 0}, {0, 0.07f, 0}, {0, 0, 0.13f}, 1.0f);
+        smallLamps_.push_back(foot + Vector3{0, h, 0});
+    }
+    const float wide = 0.5f * extent_ + 420.0f;
+    for (int k = 0, put = 0; k < 4000 && put < 700; ++k) {
+        auto rnd = [&](int j) {
+            std::uint32_t h = (std::uint32_t)(k * 7919 + j * 104729 + 17) * 2654435761u;
+            h = (h ^ (h >> 15)) * 2246822519u;
+            return (float)((h ^ (h >> 13)) & 0xffff) / 65535.0f;
+        };
+        // (in clusters: a village, a car park)
+        const int c = k / 9;
+        std::uint32_t q = (std::uint32_t)(c + 5) * 2654435761u;
+        q = (q ^ (q >> 15)) * 2246822519u, q ^= q >> 13;
+        const float cx = centre_.x + ((q & 0xffff) / 32767.5f - 1) * wide, cz = centre_.z + ((q >> 16) / 32767.5f - 1) * wide;
+        const float x = cx + (rnd(0) - 0.5f) * 90.0f, z = cz + (rnd(1) - 0.5f) * 90.0f;
+        float d;
+        if (nearest({x, -z}, 75.0f, &d) >= 0) continue;
+        const float r = 0.20f + 0.20f * rnd(2);
+        box(rnd(3) < 0.7f ? warm : strip, {x, groundHeight(x, z) + 5.0f + 9.0f * rnd(4), z}, {r, 0, 0}, {0, r, 0}, {0, 0, r}, 0.5f + 0.5f * rnd(5));
+        ++put;
+    }
     part(steel, m);
+    m.glow = 2.2f;
+    m.tint = {1.62f, 1.68f, 2.30f};
+    part(strip, m);
+    m.glow = 14.0f;
+    m.tint = {1.75f, 1.05f, 0.62f};
+    part(warm, m);
     m.glow = 34.0f;
     m.tint = {1.62f, 1.68f, 2.30f};
     m.doubleSided = true;

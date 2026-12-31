@@ -1273,7 +1273,13 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
             const float z = Vector3Length(d);
             if (z > 1500.0f) continue;
             // (a halo keeps a little size far off, as a bright point does in a lens)
-            list.push_back({Vector3Add(h, Vector3Scale(d, 1.2f / z)), {}, 5.0f + 0.018f * z + 6.0f * q.rain, 0, 0.30f * q.lampPower, {0.93f, 0.97f, 1.0f}});
+            list.push_back({Vector3Add(h, Vector3Scale(d, 1.2f / z)), {}, 5.0f + 0.018f * z + 6.0f * q.rain, 0, 0.24f * q.lampPower, {0.93f, 0.97f, 1.0f}});
+        }
+        for (const Vector3& h : scene.smallLamps()) {
+            const Vector3 d = Vector3Subtract(cam.position, h);
+            const float z = Vector3Length(d);
+            if (z > 600.0f || z < 2.0f) continue;
+            list.push_back({Vector3Add(h, Vector3Scale(d, 0.3f / z)), {}, 0.9f + 0.007f * z, 0, 0.30f * q.lampPower * (1.0f - z / 600.0f), {1.0f, 0.72f, 0.42f}});
         }
         gr.drawSoft(list, {1.6f, 1.6f, 1.6f}, 1.5f, true);
     }

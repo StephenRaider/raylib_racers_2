@@ -108,6 +108,7 @@ public:
     const Atlas& atlas;
     std::map<int, Cell> cells;
     std::vector<Vector3> lampHeads;  // of the lamp posts, for the night presets
+    std::vector<std::array<Vector3, 2>> strips;  // light strips on the buildings, from end to end: also for the night
     std::function<bool(Vector3)> built;  // whether something else has taken this spot
 
     void build(const Feature& f, const std::vector<Feature>& all);
@@ -574,6 +575,7 @@ void Kit::grandstand(const Feature& f, int side) {
             hexa(mb, c, kPanel, true, 0.85f);
             const Vector3 fa[4] = {P(0, zf - 0.05f, hf - 0.75f), P(1, zf - 0.05f, hf - 0.75f), P(1, zf - 0.05f, hf + 0.35f), P(0, zf - 0.05f, hf + 0.35f)};
             face(mb, fa[0], fa[1], fa[2], fa[3], look, kWhite);
+            strips.push_back({P(0.0f, zf + 0.25f, hf - 0.30f), P(1, zf + 0.25f, hf - 0.30f)});
             face(mb, P(0, zf, hf - 0.75f), P(1, zf, hf - 0.75f), P(1, zf, hf + 0.35f), P(0, zf, hf + 0.35f), look * -1.0f, kPanel);
             if (i % 6 == 2 || i % 6 == 3) {
                 const Region b = brand(arg(f, 5, -1), i / 6, f, 6);
@@ -1388,6 +1390,8 @@ void Kit::pitBuilding(float s0, float s1) {
         B(0, bay, -1.2f, D + 0.3f, 10.6f, 10.95f, mul(kConcrete, 0.9f), true, 0.9f);
         B(0, bay, -1.24f, -1.2f, 10.62f, 10.93f, kRed);
         const bool tower = b >= bays - control;
+        for (const auto& [z, y] : {std::pair{-1.72f, 4.42f}, std::pair{-1.26f, 10.55f}})
+            strips.push_back({T(a, ps * (F + z), g + y), T(e, ps * (F + z), g + y)});
         if (!tower) {
             const Region ad = region(kBrandRegions[(b / 6) % 2 ? 6 : 4]);
             if (b % 6 < 1 && bay > 6) {
@@ -1806,6 +1810,7 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     if (tr.hasPit()) kit.pitBuilding(tr.pit().lane_start_s + 10.0f, tr.pit().lane_end_s - 10.0f);
     for (const Feature& f : features_) kit.build(f, features_);
     lampHeads_ = kit.lampHeads;
+    lightStrips_ = kit.strips;
 
     // RR_VENUE_STATS=1: the cost of each part, and anything low that stands inside a barrier (there should be nothing)
     const bool stats = std::getenv("RR_VENUE_STATS") != nullptr;
@@ -1866,7 +1871,7 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     sign.normalStrength = 0.0f;
     sign.doubleSided = true;
     // with the lamps on (night presets) boards are lit, and screens, garages and office windows shine
-    sign.glow = 0.30f;
+    sign.glow = 0.42f;
     const char* const lit[3] = {"screen", "garage", "office"};
     const float gain[3] = {2.2f, 1.3f, 1.1f};
     for (int k = 0; k < 3; ++k)

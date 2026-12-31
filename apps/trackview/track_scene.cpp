@@ -364,6 +364,8 @@ void TrackScene::unload() {
     if (groundMap_.tex) rlUnloadTexture(groundMap_.tex);
     groundMap_ = GroundMap{};
     lampHeads_.clear();
+    lightStrips_.clear();
+    smallLamps_.clear();
     lampsOn_ = lampsBuilt_ = false;
     for (TreeType& tt : treeTypes_) {
         for (Mesh& m : tt.lod)

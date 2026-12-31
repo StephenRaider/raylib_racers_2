@@ -1,6 +1,7 @@
 #pragma once
 // The 3D track: road, kerbs, paint, barriers, pit lane and the terrain around them,
 // built from an rr::Track (its heights and banking) and drawn with gfx::Renderer.
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@ public:
     // ---- night and rain (atmosphere.cpp); nothing here is built until it is first asked for
     // Floodlights on or off: their masts (beside stretches the venue has no lamp posts on) and lit heads.
     void setLamps(bool on, const std::function<bool(Vector3 foot, float top)>& inTheWay = {});
+    const std::vector<Vector3>& smallLamps() const { return smallLamps_; }  // the low ones behind the barriers, likewise
     const std::vector<Vector3>& lampHeads() const { return lampHeads_; }  // after setLamps(true)
     // The ground from above: r floodlight, g racing line, b where water collects, a road height.
     struct GroundMap {
@@ -72,6 +74,8 @@ private:
     gfx::TextureSet tarmac_, asphaltWorn_, concrete_, turf_, gravel_, earth_, metal_;
     bool lampsOn_ = false, lampsBuilt_ = false;
     void poolLight();
+    std::vector<std::array<Vector3, 2>> lightStrips_;  // on the roofs of stands and the pit building
+    std::vector<Vector3> smallLamps_;
     std::vector<Vector3> lampHeads_;     // the venue's lamp posts, then the masts of buildLamps()
     void buildLamps(const std::function<bool(Vector3 foot, float top)>& inTheWay);
     GroundMap groundMap_;

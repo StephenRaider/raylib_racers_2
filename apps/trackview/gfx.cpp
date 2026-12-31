@@ -757,7 +757,7 @@ void main() {
     }
     // (a dry road worn smooth shines a little under the lamps too, looking towards them)
     if (lightCount > 0 && film <= 0.05 && ground >= 2 && camDist < 300.0)
-        amb += lampGlints(n, V, 0.40, 0.55) * carOcc.y * fan;
+        amb += lampGlints(n, V, 0.46, 0.16) * carOcc.y * fan;
     if (lightCount > 0 && (film > 0.05 || clearcoat > 0.0))
         amb += lampGlints(clearcoat > 0.0 ? N : n, V, clearcoat > 0.0 ? 0.13 : max(rough, 0.16), clearcoat > 0.0 ? clearcoat : film) * carOcc.y;
     amb += glowCol;
@@ -813,6 +813,18 @@ void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rou
     vec4 m = texture(trackMap, (fragPos.xz - trackMapRect.xy) * trackMapRect.zw);
     flood = m.r * (1.0 - 0.85 * smoothstep(7.0, 24.0, fragPos.y - trackMapY.x - m.a * trackMapY.y));
     if (ground == 1) flood *= 0.48;  // the lamps are aimed at the road, not the grass
+    if (floodFill.a > 0.0 && clearcoat <= 0.0 && ground == 0 && translucency <= 0.0) {
+        // stands, fences and buildings: they face the lamps, which reach them well behind the barrier and high up
+        float high = 1.0 - 0.8 * smoothstep(14.0, 40.0, fragPos.y - trackMapY.x - m.a * trackMapY.y);
+        flood = mix(flood, max(flood, 1.12 * pow(m.r, 0.30) * high), floodFill.a);
+    }
+    if (floodFill.a > 0.0 && ground == 2) {
+        // tarmac at night: dark, darker still where the cars run, with its grain and patches drawn harder; paint stays
+        float l = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+        float paint = smoothstep(0.24, 0.42, l);
+        float k = 0.50 * clamp(pow(l / 0.12, 0.30), 0.7, 1.4) * (1.0 - 0.32 * m.g) * (0.86 + 0.28 * vnoise(fragPos.xz * 0.06));
+        albedo *= mix(vec3(1.0), mix(k * vec3(1.05, 1.0, 0.92), vec3(0.9), paint), floodFill.a);
+    }
     film = 0.0;
     if (wet.x <= 0.0 || clearcoat > 0.0 || alphaCut > 0.0) return;
     float up = abs(normalize(fragNormal).y);
