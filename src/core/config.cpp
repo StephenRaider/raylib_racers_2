@@ -89,6 +89,9 @@ std::string usage(const char* prog, bool viewer) {
              "  --bench SECONDS       vsync off, no frame cap: print average FPS and 1% lows after SECONDS, then exit\n"
              "  --screenshot FILE     save a screenshot at --at seconds of race time, then exit\n"
              "  --at SECONDS\n"
+             "  --video DIR           with --bench S --at T: render S seconds from race time T at a fixed 60 steps a second and save\n"
+             "                        every second frame as DIR/frame_00001.jpg ... (30 fps; encode them with ffmpeg)\n"
+             "  --cuts SPEC           with --video: camera cuts as \"time:camera:car,...\" in race seconds, e.g. \"40:2:0,52:0:3\" (car -1: the leader)\n"
              "  --no-menu             skip the race setup menu\n"
              "  --mute                no engine sound (M toggles it)\n"
              "  --sound-test FILE     render 25 s of engine sound from --at seconds to a WAV, no window\n"
@@ -208,6 +211,8 @@ bool parseArgs(int argc, char** argv, RaceConfig& cfg, bool viewer, bool& wantHe
             else if (viewer && a == "--bench") cfg.bench = std::stof(need(i, a));
             else if (viewer && a == "--screenshot") cfg.screenshot = need(i, a);
             else if (viewer && a == "--at") cfg.screenshotAt = std::stof(need(i, a));
+            else if (viewer && a == "--video") cfg.videoDir = need(i, a);
+            else if (viewer && a == "--cuts") cfg.cuts = need(i, a);
             else throw std::runtime_error("unknown option " + a);
         }
     } catch (const std::exception& e) {

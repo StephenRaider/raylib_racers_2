@@ -7,6 +7,7 @@
 #include <fstream>
 #include <memory>
 #include <set>
+#include <sstream>
 
 #include "weekend.hpp"
 #include "engine_sound.hpp"
@@ -426,6 +427,19 @@ int main(int argc, char** argv) {
     // with --at T as well: from race time T, fixed steps of 1/60 s, for that many seconds of racing, so that two
     // builds draw the very same frames and their counts can be compared
     const bool benchFixed = !shotMode && cfg.bench > 0 && cfg.screenshotAt > 0;
+    // --video: the camera cuts "time:camera:car,..." and the frame counters
+    struct VideoCut { double t; int cam, car; };
+    std::vector<VideoCut> videoCuts;
+    int videoTick = 0, videoFrame = 0;
+    if (!cfg.videoDir.empty()) {
+        std::filesystem::create_directories(cfg.videoDir);
+        std::stringstream ss(cfg.cuts);
+        for (std::string item; std::getline(ss, item, ',');) {
+            VideoCut c{};
+            if (std::sscanf(item.c_str(), "%lf:%d:%d", &c.t, &c.cam, &c.car) == 3) videoCuts.push_back(c);
+        }
+        std::sort(videoCuts.begin(), videoCuts.end(), [](const VideoCut& a, const VideoCut& b) { return a.t < b.t; });
+    }
     SetExitKey(KEY_NULL);  // Esc goes back to the menu
 
     // The renderer and HUD are built for one track; a new track gets new ones.
@@ -1569,6 +1583,17 @@ int main(int argc, char** argv) {
                 shot = director.shot();
                 st.directorCaption = director.caption();
             }
+            if (benchFixed && !cfg.videoDir.empty() && phase == Phase::Race) {  // --video: scripted camera cuts
+                st.showHud = std::getenv("RR_VIDEO_HUD") != nullptr;  // a clean picture unless RR_VIDEO_HUD is set
+                for (const VideoCut& c : videoCuts)
+                    if (race->time() >= c.t) {
+                        st.camera = (CamMode)(c.cam % CAM_COUNT);
+                        st.followLeader = c.car < 0;
+                        if (c.car >= 0) st.focus = std::min(c.car, n - 1);
+                    }
+                if (st.followLeader) st.focus = race->order()[0];
+                shot = st.camera;
+            }
             RR_PROF(mark("camera"));
             renderer->updateCamera(*race, st.focus, shot, shotMode ? 1.0f / 60 : frameDt);
             RR_PROF(mark("sim + app"));
@@ -1628,6 +1653,14 @@ int main(int argc, char** argv) {
             EndDrawing();
             std::printf("%s %s at t=%.1fs\n", ok ? "saved" : "FAILED to save", cfg.screenshot.c_str(), race->time());
             break;
+        }
+        if (benchFixed && !cfg.videoDir.empty() && race->time() >= cfg.screenshotAt && (videoTick++ & 1) == 0) {
+            rlDrawRenderBatchActive();
+            Image img = screenPicture();
+            char name[64];
+            std::snprintf(name, sizeof name, "frame_%05d.jpg", ++videoFrame);
+            ExportImage(img, (cfg.videoDir + "/" + name).c_str());
+            UnloadImage(img);
         }
         if (benchFixed && !cfg.screenshot.empty() && benchFrames.size() + 1 == (size_t)std::lround(cfg.bench * 60)) {
             rlDrawRenderBatchActive();

@@ -80,6 +80,8 @@ struct RaceConfig {
     std::string screenshot;
     float bench = 0;           // viewer: run this many seconds with vsync off and no frame cap, print FPS stats, exit
     float screenshotAt = -1;   // race time; the viewer exits after saving
+    std::string videoDir;      // viewer: with --bench S --at T, also save a numbered frame (30 per second) into this folder
+    std::string cuts;          // viewer, with --video: camera cuts "time:camera:car,..." (car -1 = the leader)
     int camera = 0;
     int quality = 2;           // viewer graphics: 0 low, 1 medium, 2 high
     int look = -1;             // viewer 2 lighting: 0 partly cloudy, 1 mud road, 2 overcast, 3 sunny haze, 4 broadcast; -1 not given (as 4)
