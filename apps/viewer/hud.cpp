@@ -52,8 +52,9 @@ void Hud::init(const rr::Track& track, const std::string& assetsDir) {
     regular_ = loadFont(dir + "DejaVuSans.ttf", 48);
     bold_ = loadFont(dir + "DejaVuSans-Bold.ttf", 64);
     mono_ = loadFont(dir + "DejaVuSansMono.ttf", 48);
-    figures_ = loadFont(dir + "BarlowSemiCondensed-SemiBold.ttf", 120);
-    label_ = loadFont(dir + "BarlowSemiCondensed-MediumItalic.ttf", 64);
+    figures_ = loadFont(dir + "BarlowSemiCondensed-SemiBold.ttf", 96);
+    small_ = loadFont(dir + "BarlowSemiCondensed-SemiBold.ttf", 28);
+    label_ = loadFont(dir + "BarlowSemiCondensed-MediumItalic.ttf", 28);
     ownFonts_ = true;
 
     outline_.clear();
@@ -73,8 +74,11 @@ void Hud::shutdown() {
     if (map_.id) UnloadRenderTexture(map_);
     map_ = {};
     mapDrawn_ = false;
+    if (followMap_.id) UnloadRenderTexture(followMap_);
+    followMap_ = {};
+    followMapScale_ = 0;
     if (!ownFonts_) return;
-    for (Font* f : {&regular_, &bold_, &mono_, &figures_, &label_})
+    for (Font* f : {&regular_, &bold_, &mono_, &figures_, &small_, &label_})
         if (f->texture.id != GetFontDefault().texture.id) UnloadFont(*f);
 }
 

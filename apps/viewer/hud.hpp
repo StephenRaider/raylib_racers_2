@@ -217,12 +217,14 @@ private:
     const rr::Race* animRace_ = nullptr;
     double animTime_ = 0;
 
-    Font regular_{}, bold_{}, mono_{}, figures_{}, label_{};
+    Font regular_{}, bold_{}, mono_{}, figures_{}, small_{}, label_{};  // (small_: the figures cut for small sizes)
     bool ownFonts_ = false;
     std::vector<rr::Vec2> outline_;  // centreline samples for the minimap
     // The minimap's track (road, DRS zones, start line) never changes in a race: drawn once, large, into a texture.
     RenderTexture2D map_{};
     bool mapDrawn_ = false;
+    RenderTexture2D followMap_{};  // the follow views' map, and the scale it was drawn at
+    float followMapScale_ = 0;
     void drawMapTexture(const rr::Track& tr, float w, float h, float scale);
     float minX_ = 0, minY_ = 0, maxX_ = 1, maxY_ = 1, trackWidth_ = 14;
 };
