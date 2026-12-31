@@ -4,6 +4,8 @@
 out=emulator-check; mkdir -p $out
 pkg=com.raylibracers.go
 adb install -r "$1" || exit 1
+adb root > /dev/null; adb wait-for-device
+adb shell settings put secure immersive_mode_confirmations confirmed   # (its bubble holds the focus)
 adb logcat -c
 echo "OpenGL ES: $(adb shell getprop ro.opengles.version)"; adb shell dumpsys SurfaceFlinger | grep -m1 GLES
 adb shell am start -n $pkg/.GameActivity
@@ -11,7 +13,7 @@ shot() { adb exec-out screencap -p > $out/$1.png; ls -l $out/$1.png; }
 alive() { adb shell pidof $pkg > /dev/null; }
 wait_for() { for i in $(seq 1 $2); do adb logcat -d | grep -q "$1" && return 0; alive || { echo "it died while waiting for: $1"; return 1; }; sleep 2; done; echo "no sign of: $1"; return 1; }
 ok=0
-if wait_for "RRGO: track ready" 90; then
+if wait_for "RRGO: track ready" 60; then
   sleep 12; shot menu
   size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); a=${size%x*}; b=${size#*x}
   w=$((a > b ? a : b)); h=$((a > b ? b : a))
@@ -21,6 +23,11 @@ if wait_for "RRGO: track ready" 90; then
   wait_for "RRGO: on the track" 60 && ok=1
   sleep 40; shot track
   alive || ok=0
+fi
+if [ $ok = 0 ]; then
+  shot failed
+  adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"
+  pid=$(adb shell pidof $pkg); [ -n "$pid" ] && adb shell debuggerd -b $pid | grep -A14 "libmain\|raylib" | head -70
 fi
 adb logcat -d > $out/logcat.txt
 grep -E "RRGO|raylib  |FATAL|libc|DEBUG|AndroidRuntime" $out/logcat.txt | grep -v "TEXTURE\|SHADER: \[ID" | tail -120
