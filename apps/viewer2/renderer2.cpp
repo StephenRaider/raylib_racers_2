@@ -354,7 +354,7 @@ bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& as
     p_->presets = loadPresets(assetsDir);
     p_->fx.setUseHeights(true);
     gImpl = p_.get();
-    p_->gr.setBudget(budget.detail, budget.nearMap, budget.farMap, budget.carMap);
+    p_->gr.setBudget(budget.detail, budget.nearMap, budget.farMap, budget.carMap, budget.farWhole);
     const auto side = [this](int px) { return std::max(2, (int)(px * budget.scale + 0.5f)); };
     if (!p_->gr.init(side(GetScreenWidth()), side(GetScreenHeight()), err, budget.msaa)) return false;
     p_->keepCars = budget.keepCars, p_->maxLights = std::clamp(budget.lights, 1, (int)gfx::Renderer::kLights);
@@ -1680,6 +1680,14 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     }
     gfx::prof::mark("shadows far");
     int slice = 0, slices = 1;
+#if defined(RR_ES3)
+    if (budget.farWhole) {
+        if (p.gr.beginWholeShadows([&] { return p.scene.casterBoxes(); }, (night ? 1 : 0) | (p.pre() && p.pre()->lamps ? 2 : 0) | (int)(budget.leaveOut & 1) << 2)) {
+            if (!night) p.scene.drawShadows(p.gr);
+            p.gr.endShadows();
+        }
+    } else
+#endif
     if (p.gr.beginFarShadows(Vector3Add(cam.position, Vector3Scale(fwd, 550.0f)), 750.0f, night ? 1 : 0, &slice, &slices)) {
         if (!night) p.scene.drawShadows(p.gr, slice, slices);
         p.gr.endShadows();

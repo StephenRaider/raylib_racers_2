@@ -20,6 +20,7 @@ public:
 
     // slice of slices: the far cascade is drawn a part at a time (gfx::Renderer::beginFarShadows)
     void drawShadows(gfx::Renderer& r, int slice = 0, int slices = 1) const;
+    std::vector<BoundingBox> casterBoxes() const;  // boxes round everything that drawShadows() can draw
     // A height no ground within `reach` metres of this spot is below.
     float lowestGround(Vector3 at, float reach) const;
     void draw(gfx::Renderer& r) const;

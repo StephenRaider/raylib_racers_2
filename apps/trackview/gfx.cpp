@@ -2198,13 +2198,13 @@ int Renderer::checkShaders() {
     return bad;
 }
 
-void Renderer::setBudget(int detail, int nearMap, int farMap, int carMap) {
+void Renderer::setBudget(int detail, int nearMap, int farMap, int carMap, bool farWhole) {
 #if defined(RR_ES3)
     gDetail = std::clamp(detail, 0, 2);
 #else
     (void)detail;
 #endif
-    shadowRes_[0] = nearMap, shadowRes_[1] = shadowRes_[kCascades] = farMap, shadowRes_[kCarCascade] = carMap;
+    shadowRes_[0] = nearMap, shadowRes_[1] = farMap, shadowRes_[kCascades] = farWhole ? 1 : farMap, shadowRes_[kCarCascade] = carMap;
 }
 
 bool Renderer::init(int width, int height, std::string* err, int msaa) {
@@ -2705,6 +2705,40 @@ bool Renderer::beginFarShadows(Vector3 focus, float radius, int content, int* sl
     *slices = jump ? 1 : kFarSlices;
     if (jump) lightVP_[1] = m.vp;
     else if (++farSlice_ == kFarSlices) farSlice_ = kFarSlices;  // (endShadows() puts it to use)
+    return true;
+}
+
+bool Renderer::beginWholeShadows(const std::function<std::vector<BoundingBox>()>& casters, int content) {
+    const Vector3 dir = sun().dir;
+    if (far_.valid && far_.content == content && Vector3Equals(far_.sun, dir)) return false;
+    // the way round, as the sun sees it, in which they fit into the smallest square
+    const std::vector<BoundingBox> boxes = casters();
+    const SunAxes ax(dir);
+    Vector3 up = ax.up, mid{0, 0, 0};
+    float w = 1e9f, h = 1e9f;
+    for (int turn = 0; turn < 180; turn += 3) {
+        const float c = std::cos(turn * DEG2RAD), s = std::sin(turn * DEG2RAD);
+        const Vector3 a[3] = {Vector3Add(Vector3Scale(ax.right, c), Vector3Scale(ax.up, s)), Vector3Subtract(Vector3Scale(ax.up, c), Vector3Scale(ax.right, s)), dir};
+        float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+        for (const BoundingBox& b : boxes)
+            for (int k = 0; k < 3; ++k) {
+                const float m = 0.5f * Vector3DotProduct(Vector3Add(b.min, b.max), a[k]);
+                const float r = 0.5f * (std::fabs(a[k].x) * (b.max.x - b.min.x) + std::fabs(a[k].y) * (b.max.y - b.min.y) + std::fabs(a[k].z) * (b.max.z - b.min.z));
+                lo[k] = std::min(lo[k], m - r), hi[k] = std::max(hi[k], m + r);
+            }
+        if (std::max(hi[0] - lo[0], hi[1] - lo[1]) >= std::max(w, h)) continue;
+        w = hi[0] - lo[0], h = hi[1] - lo[1], up = a[1], mid = {0, 0, 0};
+        for (int k = 0; k < 3; ++k) mid = Vector3Add(mid, Vector3Scale(a[k], 0.5f * (lo[k] + hi[k])));
+    }
+    // (the shader leaves out the map's outermost 2%; the depth's range is that of the map that follows the view, whose bias it goes by)
+    const float range = 5.5f * 750.0f, hw = 0.53f * w, hh = 0.53f * h;
+    passVP_ = MatrixMultiply(MatrixLookAt(Vector3Add(mid, Vector3Scale(dir, 0.5f * range)), mid, up), MatrixOrtho(-hw, hw, -hh, hh, 0, range));
+    openShadowMap(1, mid, 0, true);
+    cascade_ = 1;
+    far_ = FarMap{true, 0, 0, dir, content, passVP_};
+    farSlice_ = -1;
+    lightVP_[1] = passVP_;
+    TraceLog(LOG_INFO, "GFX: far shadows, once: %.0f x %.0f m, %.2f x %.2f m a texel", w, h, 2 * hw / shadowRes_[1], 2 * hh / shadowRes_[1]);
     return true;
 }
 

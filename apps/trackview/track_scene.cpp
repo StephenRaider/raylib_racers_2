@@ -1831,7 +1831,7 @@ void TrackScene::gather(const Part& p, float maxDist, Vector3 cam, bool coarse, 
             if (c.count2[0] >= 0) {  // (only made for phones)
                 const float d = std::sqrt(d2) / std::max(nearReach_, 0.5f);
                 int k = coarse ? 1 : -1;
-                while (k + 1 < gfx::StaticMesh::kCoarser && d > gfx::StaticMesh::kFrom[k + 1]) ++k;
+                while (!coarse && k + 1 < gfx::StaticMesh::kCoarser && d > gfx::StaticMesh::kFrom[k + 1]) ++k;
                 if (k >= 0) { to.addCoarser(c, k); continue; }
             }
             to.add(c);
@@ -1839,6 +1839,15 @@ void TrackScene::gather(const Part& p, float maxDist, Vector3 cam, bool coarse, 
     }
     if (byDistance)
         for (const gfx::Ranges& b : band_) ranges_[0].append(b);
+}
+
+std::vector<BoundingBox> TrackScene::casterBoxes() const {
+    std::vector<BoundingBox> out;
+    for (const Part& p : parts_)
+        if (p.shadows && !p.cutout)
+            for (const auto& c : p.geo.clusters) out.push_back({Vector3Subtract(c.c, c.h), Vector3Add(c.c, c.h)});
+    for (const TreeTile& t : treeTiles_) out.push_back(t.box);
+    return out;
 }
 
 void TrackScene::drawShadows(gfx::Renderer& r, int slice, int slices) const {

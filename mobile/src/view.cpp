@@ -12,10 +12,10 @@
 
 namespace {
 // What each quality level pays for. Scale is of a 1080-line picture.
-struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; int nearEvery = 2; };
+struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; int nearEvery = 2; bool farWhole = false; };
 Tier kTiers[3] = {
-    {0.60f, 2, 0, 1024, 1024, 512, false, false, false, 0.30f, 0.55f},
-    {0.65f, 4, 1, 2048, 1024, 1024, false, true, false, 0.85f, 1.0f},
+    {0.60f, 2, 0, 1024, 2048, 512, false, false, false, 0.30f, 0.55f, 2, true},
+    {0.65f, 4, 1, 2048, 2048, 1024, false, true, false, 0.85f, 1.0f, 2, true},
     {0.90f, 4, 2, 2048, 2048, 1024, true, true, true, 1.0f, 1.0f},
 };
 constexpr float kSteps[] = {1.0f, 0.88f, 0.77f, 0.67f};  // how far adapt() may shrink the picture
@@ -58,7 +58,7 @@ bool View::init(const rr::Track& track, const rr::CarParams& car, const std::str
 
     const Tier& t = kTiers[std::clamp(quality, 0, 2)];
     r.budget.msaa = t.msaa, r.budget.detail = t.detail;
-    r.budget.nearMap = t.nearMap, r.budget.farMap = t.farMap, r.budget.carMap = t.carMap;
+    r.budget.nearMap = t.nearMap, r.budget.farMap = t.farMap, r.budget.carMap = t.carMap, r.budget.farWhole = t.farWhole;
     r.budget.nearReach = t.nearReach, r.budget.farReach = t.farReach;
     r.budget.tvCameras = false;
     r.budget.compact = quality <= 1;
@@ -103,6 +103,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "haze") t.haze = v > 0;
     else if (what == "reach") t.nearReach = v;
     else if (what == "far") t.farReach = v;
+    else if (what == "farwhole") t.farWhole = v > 0, t.farMap = v > 0 ? 2048 : 1024;  // (0: the far shadow map follows the camera)
     else if (what == "nearevery") t.nearEvery = std::max(1, (int)v);  // (1: the near shadows are drawn every frame)
 }
 

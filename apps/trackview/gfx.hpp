@@ -171,7 +171,8 @@ public:
     bool init(int width, int height, std::string* err, int msaa = 4);
     // Before init(): what a phone can afford (RR_ES3 builds). detail 2: everything the desktop has, 1 and 0 leave more out
     // of the scene shader; the sides of the near, far and car shadow maps.
-    void setBudget(int detail, int nearMap, int farMap, int carMap);
+    // farWhole: the far map is for beginWholeShadows() (it needs no second one to be drawn meanwhile).
+    void setBudget(int detail, int nearMap, int farMap, int carMap, bool farWhole = false);
     void shutdown();
     static int checkShaders();  // compiles every program, those for rain and floodlights too; how many failed (tests/shaders)
     void resize(int width, int height);
@@ -253,6 +254,9 @@ public:
     // and then into a second map over several frames, which takes over when it is complete. `content` names what is
     // drawn (a change redraws it). False: nothing to do this frame; else draw slice *slice of *slices, then endShadows().
     bool beginFarShadows(Vector3 focus, float radius, int content, int* slice, int* slices);
+    // Phones: cascade 1 once for everything there is, laid over `casters` as closely as it goes, until the sun or `content`
+    // changes. False: nothing to do; else draw all of it, then endShadows(). (boxes: called when it has to be drawn)
+    bool beginWholeShadows(const std::function<std::vector<BoundingBox>()>& casters, int content);
     void drawShadow(const Mesh& mesh, Matrix model, unsigned alphaTex = 0, float alphaCut = 0.5f, float uvScale = 1.0f);
     // Instanced: `count` model matrices (column major, 64 bytes each) in the vertex buffer
     // `instances`; each matrix's bottom row (m3, m7, m11) carries a colour tint.
