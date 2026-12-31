@@ -10,7 +10,7 @@ struct Col { float r, g, b; };  // linear albedo
 
 // brick .. panel: vertex colour times the texture's grain (panel: smooth sheets, kept cleaner than the rest); pane: window glass, its vertex colour what is behind it;
 // lit: the same, shining when the lamps are on; thin: posts, frames and gutters, not drawn far off.
-struct Sink { gfx::MeshBuilder *brick = nullptr, *plaster = nullptr, *tiles = nullptr, *clad = nullptr, *panel = nullptr, *pane = nullptr, *lit = nullptr, *thin = nullptr; };
+struct Sink { gfx::MeshBuilder *brick = nullptr, *plaster = nullptr, *tiles = nullptr, *stone = nullptr, *ribbed = nullptr, *clad = nullptr, *panel = nullptr, *pane = nullptr, *lit = nullptr, *thin = nullptr; };
 
 // An object's axes: x along the track, y up, z away from it.
 struct Frame {
@@ -38,8 +38,16 @@ void door(const Sink& k, const Face& f, float x, float y, float w, float h, Col 
 void box(gfx::MeshBuilder& mb, const Frame& f, float x0, float x1, float y0, float y1, float z0, float z1, Col c, float ao = 0.75f);
 void beam(gfx::MeshBuilder& mb, Vector3 a, Vector3 b, float w, Col c);
 
-void house(const Sink& k, const Frame& f, float w, float d, float h, int seed);  // of a seaside town, front at z 0
-void church(const Sink& k, const Frame& f, int seed);
+// front at z 0. style 0: half-timbered and rendered, slate roofs; 1: stone cottages; 2: a seaside town, brick; 3: a timber
+// hut of the mountain rescue; 4: a village of the south-east, painted render under clay tiles
+void house(const Sink& k, const Frame& f, int style, float w, float d, float h, int seed);
+void church(const Sink& k, const Frame& f, int style, int seed);  // in the material of those houses
+void hall(const Sink& k, const Frame& f, float w, float d, float h, int seed);  // a long old building of several storeys
+void office(const Sink& k, const Frame& f, float w, float d, int floors, int seed);  // w, d: half its sides, round the frame
+void hangar(const Sink& k, const Frame& f, float w, float d, float h, int seed);  // w: half its width
+void controltower(const Sink& k, const Frame& f, float H);
+void cone(gfx::MeshBuilder& mb, Vector3 centre, float r, float h, Col c);  // a round tower's roof
+void toilets(const Sink& k, const Frame& f, int n, int seed);
 void lighthouse(const Sink& k, const Frame& f, float H);
 void cabin(const Sink& k, const Frame& f, int seed);
 void container(const Sink& k, const Frame& f, int seed);

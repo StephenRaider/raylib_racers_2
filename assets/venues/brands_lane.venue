@@ -94,6 +94,7 @@ feature brakeboards left 0 3899
 
 # ================ round 3: the farm inside the lap, the yards, and the mill
 style kerbs green white
+style buildings 2 5
 style grass -0.02 0.7 0.7
 
 # --- the landmark: the white weatherboarded mill on the rise inside the last bend

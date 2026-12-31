@@ -157,29 +157,38 @@ static void pitched(const Sink& k, const Frame& f, float x0, float x1, float z0,
     beam(*k.tiles, f.at(x0 - o, h + rise + 0.02f, zm), f.at(x1 + o, h + rise + 0.02f, zm), 0.24f, mul(tile, 0.8f));
 }
 
-void house(const Sink& k, const Frame& f, float w, float d, float h, int seed) {
+void house(const Sink& k, const Frame& f, int style, float w, float d, float h, int seed) {
     const auto R = [&](int i) { return rnd(seed, i, 75); };
     const Col bricks[] = {{0.255f, 0.105f, 0.062f}, {0.185f, 0.088f, 0.058f}, {0.30f, 0.155f, 0.090f}, {0.29f, 0.215f, 0.135f}, {0.145f, 0.085f, 0.065f}};
     const Col renders[] = {{0.52f, 0.485f, 0.40f}, {0.46f, 0.42f, 0.34f}, {0.52f, 0.505f, 0.465f}, {0.46f, 0.38f, 0.26f}};
     const Col roofs[] = {{0.235f, 0.082f, 0.042f}, {0.165f, 0.068f, 0.041f}, {0.060f, 0.062f, 0.066f}, {0.105f, 0.062f, 0.047f}, {0.20f, 0.085f, 0.048f}};
     const Col doors[] = {{0.028f, 0.055f, 0.045f}, {0.030f, 0.038f, 0.065f}, {0.13f, 0.030f, 0.024f}, {0.10f, 0.062f, 0.038f}};
-    const bool brick = R(1) < 0.62f, across = R(2) < 0.42f;  // across: the gable to the street
+    const Col limes[] = {{0.50f, 0.47f, 0.39f}, {0.52f, 0.505f, 0.465f}, {0.44f, 0.40f, 0.31f}, {0.49f, 0.43f, 0.32f}};      // over timber
+    const Col ochres[] = {{0.50f, 0.40f, 0.22f}, {0.53f, 0.50f, 0.42f}, {0.43f, 0.29f, 0.17f}, {0.47f, 0.45f, 0.40f}};     // the south-east
+    const Col rocks[] = {{0.27f, 0.26f, 0.225f}, {0.32f, 0.285f, 0.22f}, {0.23f, 0.23f, 0.22f}, {0.34f, 0.31f, 0.255f}};
+    const Col slates[] = {{0.058f, 0.063f, 0.072f}, {0.072f, 0.075f, 0.080f}, {0.085f, 0.080f, 0.075f}, {0.050f, 0.054f, 0.060f}, {0.125f, 0.066f, 0.048f}};
+    const Col clays[] = {{0.235f, 0.082f, 0.042f}, {0.195f, 0.076f, 0.044f}, {0.265f, 0.105f, 0.055f}, {0.155f, 0.068f, 0.045f}, {0.215f, 0.095f, 0.058f}};
+    const bool timbered = style == 0 && R(1) < 0.6f, rock = style == 1 ? R(1) < 0.68f : style == 0 && R(1) > 0.8f, hut = style == 3;
+    const bool brick = style == 2 && R(1) < 0.62f, across = !hut && R(2) < (style == 1 ? 0.2f : 0.42f);  // across: the gable to the street
     const float shade = 0.85f + 0.25f * R(3), uo = 90.0f * R(4);
-    const Col wc = mul(brick ? bricks[(int)(R(5) * 5)] : renders[(int)(R(5) * 4)], shade), rc = mul(roofs[(int)(R(6) * 5)], 0.85f + 0.3f * R(7));
-    const Col trim = mul(kFrameWhite, 0.8f + 0.25f * R(8)), dc = doors[(int)(R(9) * 4)];
-    MeshBuilder& wm = brick ? *k.brick : *k.plaster;
+    const int pick = (int)(R(5) * 4), tile = (int)(R(6) * 5);
+    const Col wc = mul(hut ? Col{0.115f, 0.070f, 0.042f} : brick ? bricks[(int)(R(5) * 5)] : rock ? rocks[pick] : style == 0 ? limes[pick] : style == 4 ? ochres[pick] : renders[pick], shade);
+    const Col rc = mul(hut ? Col{0.215f, 0.036f, 0.028f} : style < 2 ? slates[tile] : style == 4 ? clays[tile] : roofs[tile], 0.85f + 0.3f * R(7));
+    const Col trim = mul(style == 4 && R(8) < 0.5f ? Col{0.13f, 0.080f, 0.045f} : kFrameWhite, 0.8f + 0.25f * R(8)), dc = doors[(int)(R(9) * 4)];
+    MeshBuilder& wm = hut ? *k.clad : brick ? *k.brick : rock ? *k.stone : *k.plaster;
+    const Col timber{0.055f, 0.036f, 0.022f};
     // its own axes: the ridge along x, centred
     Frame g{f.at(0, 0, d * 0.5f), across ? f.z : f.x, across ? f.x * -1.0f : f.z};
-    const float lx = (across ? d + 2.0f * R(10) : w) * 0.5f, lz = (across ? w * 0.82f : d) * 0.5f, rise = lz * (0.85f + 0.30f * R(11));
+    const float lx = (across ? d + 2.0f * R(10) : w) * 0.5f, lz = (across ? w * 0.82f : d) * 0.5f, rise = lz * (style == 1 ? 0.66f + 0.16f * R(11) : style == 4 ? 0.74f + 0.18f * R(11) : hut ? 0.8f : 0.85f + 0.30f * R(11));
     const Sides s = sides(g, -lx, lx, -lz, lz, uo);
-    const float height = std::max(3.1f, h * (across ? 0.92f : 0.85f));
+    const float height = std::max(style == 1 ? 2.9f : 3.1f, h * (across ? 0.92f : 0.85f));
     const int floors = height > 5.3f ? 2 : 1;
     int n = 0;
     for (const Face* side : {&s.front, &s.back, &s.left, &s.right}) {
         const bool end = n >= 2;
         const float len = end ? 2 * lz : 2 * lx;
         wall(wm, *side, 0, len, -2.0f, height, wc);
-        if (brick) rect(*k.plaster, *side, 0, len, -0.5f, 0.35f, 0.02f, {0.16f, 0.155f, 0.145f}, 0.6f, 0.8f);
+        if (brick || style == 4 || timbered || hut) rect(rock || !hut ? *k.plaster : *k.stone, *side, 0, len, -0.5f, hut ? 0.55f : 0.35f, 0.02f, {0.16f, 0.155f, 0.145f}, 0.6f, 0.8f);
         if (end) {
             gable(wm, *side, 0, len, lz, height, rise, wc);
             window(k, *side, lz - 0.45f, height + 0.35f, 0.9f, std::min(1.25f, rise * 0.4f), 2, 1, trim, seed * 7 + n);
@@ -197,33 +206,60 @@ void house(const Sink& k, const Frame& f, float w, float d, float h, int seed) {
                 const bool wide = fl == 0 && R(13) < 0.6f;
                 const float ww = wide ? 1.75f : 1.1f, wh = std::min(1.45f, height - y - 0.3f);
                 window(k, *side, xc - ww * 0.5f, y, ww, wh, wide ? 3 : 2, R(14) < 0.45f ? 2 : 1, trim, seed * 13 + n * 40 + fl * 10 + i);
+                if (rock) slab(*k.plaster, *side, xc - ww * 0.5f - 0.2f, xc + ww * 0.5f + 0.2f, y + wh + 0.05f, y + wh + 0.27f, 0, 0.05f, {0.27f, 0.26f, 0.23f});
+                if (style == 4 && R(23) < 0.6f && ww < 1.3f)  // shutters, folded back
+                    for (float q : {-1.0f, 1.0f}) slab(*k.clad, *side, xc + q * (ww * 0.5f + 0.36f) - 0.27f, xc + q * (ww * 0.5f + 0.36f) + 0.27f, y, y + wh, 0.01f, 0.06f, R(24) < 0.5f ? Col{0.045f, 0.075f, 0.050f} : Col{0.115f, 0.066f, 0.037f});
                 if (brick) rect(*k.brick, *side, xc - ww * 0.5f - 0.12f, xc + ww * 0.5f + 0.12f, y + wh + 0.05f, y + wh + 0.28f, 0.015f, mul(wc, 0.72f));
             }
+        if (timbered) {  // the frame: posts, rails, braces
+            const int posts = cols * 2;
+            for (int i = 0; i <= posts; ++i) {
+                const float x = std::clamp(len * i / posts, 0.10f, len - 0.10f);
+                rect(*k.plaster, *side, x - 0.09f, x + 0.09f, 0.3f, height, 0.010f, timber);
+                if (i == 0 || i == posts - 1) beam(*k.plaster, side->at(len * (i + (i ? 1 : 0)) / posts, 0.4f, 0.0f), side->at(len * (i + (i ? 0 : 1)) / posts, std::min(2.6f, height), 0.0f), 0.13f, timber);
+            }
+            for (float y : {0.38f, 2.62f, height - 0.1f}) if (y < height) rect(*k.plaster, *side, 0, len, y - 0.09f, y + 0.09f, 0.011f, timber);
+            if (end) {
+                rect(*k.plaster, *side, lz - 0.85f, lz - 0.69f, height, height + rise * 0.62f, 0.010f, timber);
+                rect(*k.plaster, *side, lz + 0.69f, lz + 0.85f, height, height + rise * 0.62f, 0.010f, timber);
+                rect(*k.plaster, *side, lz * 0.62f, lz * 1.38f, height + rise * 0.60f - 0.08f, height + rise * 0.60f + 0.08f, 0.010f, timber);
+            }
+        }
         // a downpipe at one corner
         if (!end) beam(*k.thin, side->at(0.15f, 0, 0.08f), side->at(0.15f, height - 0.05f, 0.08f), 0.09f, kZinc);
         ++n;
     }
     pitched(k, g, -lx, lx, -lz, lz, height, rise, rc, trim, uo);
+    if (hut) {  // the red cross on white, a radio mast, a flag
+        const Face s0{f.at(-w * 0.5f, 0, across ? 0.0f : d * 0.5f - lz), f.x, f.z * -1.0f, 0, 0};
+        const float x = w * 0.5f, y = height - 0.65f;
+        rect(*k.plaster, s0, x - 0.75f, x + 0.75f, y - 0.65f, y + 0.55f, 0.03f, {0.48f, 0.475f, 0.45f});
+        rect(*k.plaster, s0, x - 0.16f, x + 0.16f, y - 0.52f, y + 0.42f, 0.045f, {0.34f, 0.022f, 0.020f});
+        rect(*k.plaster, s0, x - 0.48f, x + 0.48f, y - 0.21f, y + 0.11f, 0.045f, {0.34f, 0.022f, 0.020f});
+        const Vector3 m = f.at(w * 0.5f - 0.3f, height, d - 0.3f);
+        beam(*k.thin, m, m + Vector3{0, 6.5f, 0}, 0.09f, kZinc);
+        quad(*k.plaster, m + Vector3{0, 5.4f, 0}, m + f.x * 1.7f + Vector3{0, 5.2f, 0}, m + f.x * 1.7f + Vector3{0, 6.3f, 0}, m + Vector3{0, 6.5f, 0}, f.z, 0, 0, 1.7f, 1.1f, {0.36f, 0.026f, 0.022f});
+    }
     // chimneys, one or two
     for (int q = 0; q < (R(15) < 0.4f ? 2 : 1); ++q) {
         const float x = q ? -lx * 0.7f : lx * (0.45f + 0.35f * R(16)), z = lz * 0.18f;
-        box(*k.brick, g, x - 0.38f, x + 0.38f, height + rise * 0.4f, height + rise + 0.95f, z - 0.30f, z + 0.30f, brick ? mul(wc, 0.8f) : bricks[1], 1);
+        box(rock ? *k.stone : *k.brick, g, x - 0.38f, x + 0.38f, height + rise * 0.4f, height + rise + 0.95f, z - 0.30f, z + 0.30f, brick || rock ? mul(wc, 0.8f) : bricks[1], 1);
         box(*k.plaster, g, x - 0.44f, x + 0.44f, height + rise + 0.95f, height + rise + 1.05f, z - 0.36f, z + 0.36f, {0.22f, 0.215f, 0.20f}, 1);
         for (float p : {-0.17f, 0.17f}) beam(*k.thin, g.at(x + p, height + rise + 1.0f, z), g.at(x + p, height + rise + 1.4f, z), 0.17f, {0.20f, 0.075f, 0.045f});
     }
     // a low garden wall or a clipped hedge to the street
-    {
+    if (!hut) {
         const float zg = -3.6f - 1.2f * R(19), gap = -w * 0.5f + w * (0.25f + 0.5f * R(20)), H = R(21) < 0.5f ? 0.85f : 1.25f;
-        const bool hedge = R(21) >= 0.5f;
-        const Col gc = hedge ? Col{0.034f, 0.052f, 0.020f} : mul(bricks[(int)(R(22) * 5)], 0.85f);
-        MeshBuilder& gm = hedge ? *k.plaster : *k.brick;
-        const float th = hedge ? 0.35f : 0.12f;
+        const bool hedge = R(21) >= (style == 1 ? 0.8f : 0.5f);
+        const Col gc = hedge ? Col{0.034f, 0.052f, 0.020f} : style == 2 ? mul(bricks[(int)(R(22) * 5)], 0.85f) : rocks[(int)(R(22) * 4)];
+        MeshBuilder& gm = hedge ? *k.plaster : style == 2 ? *k.brick : *k.stone;
+        const float th = hedge ? 0.35f : style == 2 ? 0.12f : 0.2f;
         for (const auto& [a, b] : {std::pair{-w * 0.5f - 0.8f, gap - 0.6f}, std::pair{gap + 0.6f, w * 0.5f + 0.8f}})
             if (b - a > 0.5f) box(gm, f, a, b, -1.5f, H, zg - th, zg + th, gc, 0.6f);
         for (float x : {-w * 0.5f - 0.8f, w * 0.5f + 0.8f}) box(gm, f, x - th, x + th, -1.5f, H, zg, 0.5f, gc, 0.6f);
     }
     // dormers in the roof
-    if (R(17) < 0.55f && rise > 2.4f)
+    if (style != 1 && !hut && R(17) < 0.55f && rise > 2.4f)
         for (int e = 0; e < 2; ++e) {
             const float dir = e ? 1.0f : -1.0f, x = lx * (R(18 + e) - 0.5f) * 0.9f, y0 = height + rise * 0.18f, y1 = y0 + 1.45f;
             const float zf = dir * lz * 0.84f, zb = dir * lz * std::max(0.05f, 1.0f - (y1 - height) / rise);
@@ -235,18 +271,21 @@ void house(const Sink& k, const Frame& f, float w, float d, float h, int seed) {
         }
 }
 
-void church(const Sink& k, const Frame& f, int seed) {
-    const Col brick{0.205f, 0.098f, 0.062f}, stone{0.34f, 0.32f, 0.27f}, slate{0.058f, 0.063f, 0.072f};
+void church(const Sink& k, const Frame& f, int style, int seed) {
+    const bool white = style == 4;
+    MeshBuilder& cm = style == 2 ? *k.brick : white ? *k.plaster : *k.stone;
+    const Col brick = style == 2 ? Col{0.205f, 0.098f, 0.062f} : white ? Col{0.52f, 0.47f, 0.35f} : Col{0.235f, 0.225f, 0.195f};
+    const Col stone{0.34f, 0.32f, 0.27f}, slate = white ? Col{0.215f, 0.080f, 0.044f} : Col{0.058f, 0.063f, 0.072f};
     // the nave: lancet windows between buttresses under a steep slate roof
     const float hw = 9.5f, D = 9.0f, h = 7.0f;
     const Sides s = sides(f, -hw, hw, 0, D, 11.0f);
-    for (const Face* side : {&s.front, &s.back, &s.left, &s.right}) wall(*k.brick, *side, 0, side == &s.left || side == &s.right ? D : 2 * hw, -2, h, brick);
-    for (const Face* side : {&s.left, &s.right}) gable(*k.brick, *side, 0, D, D * 0.5f, h, 6.2f, brick);
+    for (const Face* side : {&s.front, &s.back, &s.left, &s.right}) wall(cm, *side, 0, side == &s.left || side == &s.right ? D : 2 * hw, -2, h, brick);
+    for (const Face* side : {&s.left, &s.right}) gable(cm, *side, 0, D, D * 0.5f, h, 6.2f, brick);
     pitched(k, f, -hw, hw, 0, D, h, 6.2f, slate, stone, 5.0f);
     for (const Face* side : {&s.front, &s.back})
         for (int i = 0; i < 6; ++i) {
             const float x = 2 * hw * i / 5.0f;
-            slab(*k.brick, *side, std::max(0.0f, x - 0.35f), std::min(2 * hw, x + 0.35f), -1, h - 1.2f, 0, 0.65f, mul(brick, 0.9f), 0.7f);
+            slab(cm, *side, std::max(0.0f, x - 0.35f), std::min(2 * hw, x + 0.35f), -1, h - 1.2f, 0, 0.65f, mul(brick, 0.9f), 0.7f);
             if (i < 5) {
                 window(k, *side, x + 1.25f, 2.0f, 1.3f, 3.3f, 2, 5, stone, seed + i, 0.0f);
                 gable(*k.plaster, {side->at(0, 0, 0.03f), side->u, side->n}, x + 1.2f, x + 2.6f, x + 1.9f, 5.35f, 0.8f, stone);
@@ -258,9 +297,9 @@ void church(const Sink& k, const Frame& f, int seed) {
     const float W = 5.4f, H = 19.0f;
     const Sides ts = sides(t, -W * 0.5f, W * 0.5f, 0, W, 47.0f);
     for (const Face* side : {&ts.front, &ts.back, &ts.left, &ts.right}) {
-        wall(*k.brick, *side, 0, W, -2, H, mul(brick, 1.06f));
+        wall(cm, *side, 0, W, -2, H, mul(brick, 1.06f));
         for (float y : {5.6f, 11.6f, 18.6f}) slab(*k.plaster, *side, -0.12f, W + 0.12f, y, y + 0.35f, 0, 0.13f, stone);
-        for (float x : {0.0f, W - 0.7f}) slab(*k.brick, *side, x, x + 0.7f, -1, 11.6f, 0, 0.3f, mul(brick, 0.95f), 0.7f);
+        for (float x : {0.0f, W - 0.7f}) slab(cm, *side, x, x + 0.7f, -1, 11.6f, 0, 0.3f, mul(brick, 0.95f), 0.7f);
         for (float x : {1.05f, 3.05f}) {
             rect(*k.plaster, *side, x - 0.1f, x + 1.4f, 14.7f, 18.1f, 0.02f, stone);
             for (int j = 0; j < 6; ++j) slab(*k.clad, *side, x, x + 1.3f, 14.85f + j * 0.52f, 15.15f + j * 0.52f, 0.02f, 0.10f, {0.075f, 0.070f, 0.062f});
@@ -442,6 +481,225 @@ void motorhome(const Sink& k, const Frame& f, float drop, Col team, int seed) {
     const float ax = stair < 5 ? -2.6f : -6.6f;
     quad(*k.plaster, f.at(ax, 2.95f, -1.9f), f.at(ax + 9.2f, 2.95f, -1.9f), f.at(ax + 9.2f, 2.55f, -5.4f), f.at(ax, 2.55f, -5.4f), {0, 1, 0}, uo, 0, uo + 9.2f, 3.5f, {0.40f, 0.395f, 0.37f});
     for (float x : {ax + 0.1f, ax + 4.6f, ax + 9.1f}) beam(*k.thin, f.at(x, 0, -5.3f), f.at(x, 2.55f, -5.3f), 0.07f, kZinc);
+}
+
+void cone(MeshBuilder& mb, Vector3 c, float r, float h, Col col) {
+    const int N = 16;
+    const Vector3 tip = c + Vector3{0, h, 0};
+    const float slope = std::sqrt(r * r + h * h), w = 2 * PI * r / N;
+    for (int j = 0; j < N; ++j) {
+        const auto P = [&](int q) { return c + Vector3{std::cos(q * 2 * PI / N) * r, 0, std::sin(q * 2 * PI / N) * r}; };
+        const Vector3 a = P(j), b = P(j + 1);
+        quad(mb, a, b, tip + (b - a) * 0.01f, tip - (b - a) * 0.01f, (a + b) * 0.5f - c + Vector3{0, 0.4f, 0}, j * w, 0, (j + 1) * w, slope, col, 0.95f, 1);
+    }
+}
+
+void hall(const Sink& k, const Frame& f, float w, float d, float h, int seed) {
+    const auto R = [&](int i) { return rnd(seed, i, 87); };
+    const Col walls[] = {{0.50f, 0.465f, 0.375f}, {0.51f, 0.495f, 0.455f}, {0.44f, 0.375f, 0.27f}}, stone{0.27f, 0.26f, 0.225f};
+    const Col wc = walls[(int)(R(1) * 3)], rc = R(2) < 0.5f ? Col{0.062f, 0.066f, 0.074f} : Col{0.185f, 0.074f, 0.045f}, trim = mul(kFrameWhite, 0.85f);
+    const float X = w * 0.5f, rise = std::min(5.5f, d * 0.42f), uo = 60 * R(3);
+    const Sides s = sides(f, -X, X, 0, d, uo);
+    const int floors = std::max(1, (int)((h - 0.6f) / 3.2f));
+    int n = 0;
+    for (const Face* side : {&s.front, &s.back, &s.left, &s.right}) {
+        const bool end = n >= 2;
+        const float len = end ? d : w;
+        wall(*k.plaster, *side, 0, len, -3, h, wc);
+        rect(*k.stone, *side, 0, len, -1.0f, 0.75f, 0.03f, stone, 0.6f, 0.9f);
+        if (end) {
+            gable(*k.plaster, *side, 0, len, len * 0.5f, h, rise, wc);
+            window(k, *side, len * 0.5f - 0.6f, h + 0.5f, 1.2f, 1.6f, 2, 2, trim, seed + n);
+        }
+        slab(*k.plaster, *side, 0, len, h - 0.35f, h - 0.05f, 0, 0.12f, mul(wc, 0.85f));
+        for (int fl = 1; fl < floors; ++fl) slab(*k.plaster, *side, 0, len, 0.35f + fl * 3.2f, 0.52f + fl * 3.2f, 0, 0.05f, mul(wc, 0.8f));
+        for (float x : {0.0f, len - 0.45f})  // dressed corners
+            for (float y = 0.8f; y < h - 0.8f; y += 0.9f) rect(*k.plaster, *side, x, x + 0.45f, y, y + 0.5f, 0.02f, stone);
+        const int cols = std::max(2, (int)(len / 3.1f));
+        for (int fl = 0; fl < floors; ++fl)
+            for (int i = 0; i < cols; ++i) {
+                const float xc = len * (i + 0.5f) / cols, y = 1.15f + fl * 3.2f;
+                if (fl == 0 && !end && i % 7 == 3) {
+                    door(k, *side, xc - 0.75f, 0.05f, 1.5f, 2.5f, {0.075f, 0.045f, 0.028f}, stone);
+                    continue;
+                }
+                if (rnd(seed + n, i * 9 + fl, 88) < 0.05f) continue;
+                window(k, *side, xc - 0.6f, y, 1.2f, std::min(1.75f, h - y - 0.6f), 2, 2, trim, seed * 3 + n * 101 + fl * 37 + i);
+                if (fl == 0) slab(*k.plaster, *side, xc - 0.8f, xc + 0.8f, y + 1.85f, y + 2.0f, 0, 0.09f, stone);
+            }
+        if (!end)
+            for (float x = 0.3f; x < len; x += 12.4f) beam(*k.thin, side->at(x, 0, 0.12f), side->at(x, h, 0.12f), 0.11f, kZinc);
+        ++n;
+    }
+    pitched(k, f, -X, X, 0, d, h, rise, rc, trim, uo);
+    for (float x = -X + 5; x < X - 3; x += 11) {  // chimneys along the ridge, small dormers between them
+        const float q = x + 3 * rnd(seed, (int)(x + 500), 89);
+        box(*k.brick, f, q, q + 1.1f, h + rise * 0.6f, h + rise + 1.2f, d * 0.5f - 0.4f, d * 0.5f + 0.4f, {0.19f, 0.090f, 0.058f}, 1);
+        for (float e : {-1.0f, 1.0f}) {
+            const float y0 = h + rise * 0.2f, zf = d * 0.5f + e * d * 0.41f, zb = d * 0.5f + e * d * 0.5f * (1 - (0.2f * rise + 1.4f) / rise);
+            const Face df{f.at(q + 3.5f, 0, zf), f.x, f.z * e, uo, 0};
+            rect(*k.clad, df, 0, 1.5f, y0 - 0.3f, y0 + 1.4f, 0, trim);
+            for (float o : {0.0f, 1.5f}) quad(*k.clad, f.at(q + 3.5f + o, y0 - 0.3f, zf), f.at(q + 3.5f + o, y0 - 0.3f, zb), f.at(q + 3.5f + o, y0 + 1.4f, zb), f.at(q + 3.5f + o, y0 + 1.4f, zf), f.x * (o - 0.7f), 0, 0, 2, 1.6f, kZinc);
+            window(k, df, 0.2f, y0, 1.1f, 1.15f, 2, 1, trim, seed + (int)(x * 3));
+            box(*k.plaster, f, q + 3.4f, q + 5.1f, y0 + 1.4f, y0 + 1.52f, std::min(zf + e * 0.12f, zb), std::max(zf + e * 0.12f, zb), kZinc, 1);
+        }
+    }
+}
+
+void office(const Sink& k, const Frame& f, float w, float d, int floors, int seed) {
+    const auto R = [&](int i) { return rnd(seed, i, 91); };
+    const int kind = (int)(R(1) * 4);  // 0 bands of precast concrete, 1 a glass box, 2 brick with single windows, 3 panels and fins
+    const Col skins[] = {{0.40f, 0.385f, 0.345f}, {0.075f, 0.080f, 0.088f}, {0.235f, 0.110f, 0.070f}, {0.50f, 0.50f, 0.485f}}, c = mul(skins[kind], 0.85f + 0.3f * R(2));
+    const float fh = 3.5f, h = floors * fh + 0.6f, uo = 70 * R(3);
+    MeshBuilder& mb = kind == 2 ? *k.brick : kind == 0 ? *k.plaster : *k.panel;
+    const Sides s = sides(f, -w, w, -d, d, uo);
+    const Col alu{0.15f, 0.155f, 0.16f}, cap{0.24f, 0.24f, 0.23f};
+    int n = 0;
+    for (const Face* side : {&s.front, &s.back, &s.left, &s.right}) {
+        const float len = n < 2 ? 2 * w : 2 * d;
+        wall(mb, *side, 0, len, -3, h, c);
+        const int entry = n == 0 ? 1 + (int)(R(4) * (len / 3 - 3)) : -1;
+        for (int fl = 0; fl < floors; ++fl) {
+            const float y = fl * fh;
+            if (kind == 2) {
+                const int cols = (int)(len / 2.7f);
+                for (int i = 0; i < cols; ++i) window(k, *side, len * (i + 0.5f) / cols - 0.75f, y + 1.0f, 1.5f, 1.85f, 2, 1, alu, seed * 5 + n * 131 + fl * 17 + i, 0.4f);
+                slab(*k.plaster, *side, 0, len, y + 3.3f, y + 3.45f, 0, 0.05f, cap);
+            } else {
+                const float y0 = y + (kind == 1 ? 0.35f : 1.05f), y1 = y + (kind == 1 ? 3.35f : 3.0f);
+                // a stretch of plain wall now and then: stairs, lifts
+                const float blank = rnd(seed, n, 92) < 0.6f && len > 14 ? 3.4f : 0.0f, xb = (0.25f + 0.5f * rnd(seed, n, 93)) * (len - blank);
+                glazing(k, *side, 0.35f, blank > 0 ? xb : len - 0.35f, y0, y1, 0.03f, 1.5f, alu, seed * 7 + n * 11 + fl, 0.4f, 0.32f);
+                if (blank > 0) glazing(k, *side, xb + blank, len - 0.35f, y0, y1, 0.03f, 1.5f, alu, seed * 7 + n * 11 + fl + 5, 0.4f, 0.32f);
+                if (kind == 0) slab(*k.plaster, *side, 0, len, y + 3.05f, y + 3.35f, 0, 0.12f, mul(c, 1.1f));
+            }
+        }
+        if (kind == 3) for (float x = 0.35f; x < len; x += 3.0f) slab(*k.panel, *side, x - 0.07f, x + 0.07f, 0.6f, h, 0.0f, 0.42f, mul(c, 0.9f));
+        if (entry >= 0) {
+            glazing(k, *side, entry * 3.0f, entry * 3.0f + 3.2f, 0.05f, 2.7f, 0.10f, 1.6f, kDark, seed + 77, 0.9f, 0);
+            slab(*k.panel, *side, entry * 3.0f - 0.8f, entry * 3.0f + 4.0f, 2.85f, 3.1f, 0, 2.2f, cap);
+            for (float x : {entry * 3.0f - 0.5f, entry * 3.0f + 3.7f}) beam(*k.thin, side->at(x, 0, 2.0f), side->at(x, 2.9f, 2.0f), 0.12f, alu);
+        }
+        slab(*k.plaster, *side, -0.1f, len + 0.1f, h - 0.1f, h + 0.45f, -0.25f, 0.12f, cap);
+        ++n;
+    }
+    quad(*k.plaster, f.at(-w, h, -d), f.at(w, h, -d), f.at(w, h, d), f.at(-w, h, d), {0, 1, 0}, uo, 0, uo + 2 * w, 2 * d, {0.17f, 0.165f, 0.155f});
+    box(*k.ribbed, f, -w * 0.45f, w * 0.05f, h, h + 2.5f, -d * 0.35f, d * 0.35f, {0.25f, 0.255f, 0.255f}, 0.8f);
+    for (int q = 0; q < 3; ++q) {
+        const float x = w * 0.2f + q * w * 0.24f;
+        box(*k.plaster, f, x, x + 1.4f, h, h + 0.9f + 0.4f * rnd(seed, q, 94), -d * 0.3f + q, -d * 0.3f + q + 1.3f, {0.29f, 0.29f, 0.28f}, 0.8f);
+    }
+    beam(*k.thin, f.at(-w * 0.3f, h + 2.4f, 0), f.at(-w * 0.3f, h + 6.5f, 0), 0.09f, kZinc);
+}
+
+void hangar(const Sink& k, const Frame& f, float W, float depth, float H, int seed) {
+    const auto R = [&](int i) { return rnd(seed, i, 95); };
+    const Col skins[] = {{0.155f, 0.18f, 0.145f}, {0.27f, 0.275f, 0.265f}, {0.21f, 0.15f, 0.105f}, {0.31f, 0.30f, 0.26f}};
+    const int pick = (int)(R(1) * 4);
+    const Col skin = mul(skins[pick], 0.85f + 0.3f * R(2)), leaf = mul(skins[(pick + 1) % 4], 0.7f), rust{0.150f, 0.075f, 0.042f};
+    const int N = 18;
+    const float foot = H * 0.4f, uo = 60 * R(3);
+    const auto pt = [&](int q, float z) {
+        const float a = PI * q / N;
+        return f.at(-W * std::cos(a), foot + (H - foot) * std::pow(std::max(0.0f, std::sin(a)), 0.8f), z);
+    };
+    const int sheets = std::max(2, (int)(depth / 5.0f));
+    float v = 0;
+    for (int q = 0; q < N; ++q) {
+        const float arc = Vector3Distance(pt(q, 0), pt(q + 1, 0));
+        for (int j = 0; j < sheets; ++j) {  // the ribs run over the arch; single sheets have been replaced or have rusted
+            const float z0 = -0.4f + (depth + 0.4f) * j / sheets, z1 = -0.4f + (depth + 0.4f) * (j + 1) / sheets, t = rnd(seed + j, q / 2, 96);
+            const Col c = t < 0.07f ? rust : mul(skin, t > 0.93f ? 1.5f : 0.90f + 0.2f * rnd(seed + j, q / 2, 97));
+            quad(*k.ribbed, pt(q, z0), pt(q, z1), pt(q + 1, z1), pt(q + 1, z0), (pt(q, 0) + pt(q + 1, 0)) * 0.5f - f.at(0, 0, 0), uo + z0, v, uo + z1, v + arc, c);
+        }
+        v += arc;
+        for (float z : {0.0f, depth}) {
+            const Vector3 p = pt(q, z), r = pt(q + 1, z), p0{p.x, f.o.y - 1.5f, p.z}, r0{r.x, f.o.y - 1.5f, r.z};
+            const float x0 = W * (1 - std::cos(PI * q / N)), x1 = W * (1 - std::cos(PI * (q + 1) / N)), top = 0.5f * (p.y + r.y) - f.o.y;
+            quad(*k.ribbed, p0, r0, r, p, z > 0 ? f.z : f.z * -1.0f, uo + x0, 0, uo + x1, top, mul(skin, 0.82f), 0.65f, 1);
+        }
+        beam(*k.plaster, pt(q, -0.42f), pt(q + 1, -0.42f), 0.28f, {0.36f, 0.355f, 0.335f});
+    }
+    for (float x : {-W, W}) quad(*k.brick, f.at(x, -1.5f, 0), f.at(x, -1.5f, depth), f.at(x, foot, depth), f.at(x, foot, 0), f.x * x, uo, 0, uo + depth, foot + 1.5f, {0.185f, 0.095f, 0.066f}, 0.6f, 1);
+    // side windows, the sliding doors with their rails and panes, one leaf open on the dark
+    for (float sx : {-1.0f, 1.0f}) {
+        const Face sf{f.at(sx * W, 0, 0), f.z, f.x * sx, uo, 0};
+        for (float z = 3; z + 2.6f < depth; z += 5.2f) window(k, sf, z, foot * 0.42f, 2.2f, foot * 0.36f, 4, 2, {0.22f, 0.225f, 0.215f}, seed + (int)z, 0.1f);
+    }
+    const Face front{f.at(-W * 0.72f, 0, 0), f.x, f.z * -1.0f, uo, 0};
+    const float lw = W * 1.44f / 6, dh = H * 0.62f;
+    const int open = (int)(R(4) * 6);
+    for (int q = 0; q < 6; ++q) {
+        const float x0 = lw * q, x1 = x0 + lw - 0.08f, z = 0.10f + 0.08f * (q % 2);
+        if (q == open) {
+            rect(*k.plaster, front, x0, x1, 0, dh, 0.03f, {0.014f, 0.014f, 0.015f});
+            continue;
+        }
+        slab(*k.clad, front, x0, x1, 0.05f, dh, 0, z, mul(leaf, 0.9f + 0.25f * rnd(seed, q, 98)), 0.6f);
+        window(k, {front.at(0, 0, z), front.u, front.n, uo, 0}, x0 + 0.3f, dh * 0.66f, lw - 0.7f, dh * 0.2f, 4, 1, {0.20f, 0.205f, 0.20f}, seed * 3 + q, 0.1f);
+        for (float y : {dh * 0.33f, dh * 0.6f}) rect(*k.thin, front, x0, x1, y - 0.05f, y + 0.05f, z + 0.02f, mul(leaf, 0.5f));
+    }
+    slab(*k.plaster, front, -W * 0.2f, W * 1.64f, dh, dh + 0.35f, 0, 0.35f, {0.20f, 0.205f, 0.20f});
+}
+
+void controltower(const Sink& k, const Frame& f, float H) {
+    const Col render{0.47f, 0.445f, 0.375f}, white{0.50f, 0.495f, 0.47f}, dark{0.05f, 0.055f, 0.06f};
+    const Sides lo = sides(f, -9, 9, -2, 8, 3), up = sides(f, -3.2f, 3.2f, -0.5f, 5.5f, 41);
+    int n = 0;
+    for (const Face* s : {&lo.front, &lo.back, &lo.left, &lo.right}) {
+        const float len = n < 2 ? 18.0f : 10.0f;
+        wall(*k.plaster, *s, 0, len, -1.5f, 4.2f, render);
+        slab(*k.plaster, *s, -0.25f, len + 0.25f, 4.1f, 4.5f, -0.1f, 0.25f, white);
+        const int cols = (int)(len / 2.5f);
+        for (int i = 0; i < cols; ++i)
+            if (n == 0 && i == 3) door(k, *s, len * (i + 0.5f) / cols - 0.6f, 0.05f, 1.2f, 2.3f, {0.05f, 0.075f, 0.055f}, white);
+            else window(k, *s, len * (i + 0.5f) / cols - 0.8f, 1.2f, 1.6f, 1.7f, 2, 3, white, n * 20 + i, 0.3f);
+        ++n;
+    }
+    quad(*k.plaster, f.at(-9, 4.45f, -2), f.at(9, 4.45f, -2), f.at(9, 4.45f, 8), f.at(-9, 4.45f, 8), {0, 1, 0}, 0, 0, 18, 10, {0.17f, 0.165f, 0.155f});
+    n = 0;
+    for (const Face* s : {&up.front, &up.back, &up.left, &up.right}) {
+        const float len = n < 2 ? 6.4f : 6.0f;
+        rect(*k.plaster, *s, 0, len, 4.4f, H - 4.2f, 0, render, 0.8f, 1);
+        for (float y = 5.6f; y < H - 6.5f; y += 3.3f) window(k, *s, len * 0.5f - 0.8f, y, 1.6f, 1.7f, 2, 3, white, n * 9 + (int)y, 0.3f);
+        beam(*k.thin, s->at(0.3f, 4.4f, 0.08f), s->at(0.3f, H - 4.2f, 0.08f), 0.10f, kZinc);
+        ++n;
+    }
+    box(*k.plaster, f, -5.0f, 5.0f, H - 4.2f, H - 3.8f, -2.3f, 7.3f, white, 0.8f);
+    // the glazed cab leaning out under a flat roof, and the railing round it
+    const Vector3 a[4] = {f.at(-3.5f, H - 3.8f, -0.8f), f.at(3.5f, H - 3.8f, -0.8f), f.at(3.5f, H - 3.8f, 5.8f), f.at(-3.5f, H - 3.8f, 5.8f)};
+    const Vector3 b[4] = {f.at(-4.3f, H - 0.8f, -1.6f), f.at(4.3f, H - 0.8f, -1.6f), f.at(4.3f, H - 0.8f, 6.6f), f.at(-4.3f, H - 0.8f, 6.6f)};
+    const Vector3 r[4] = {f.at(-4.9f, H - 3.8f, -2.2f), f.at(4.9f, H - 3.8f, -2.2f), f.at(4.9f, H - 3.8f, 7.2f), f.at(-4.9f, H - 3.8f, 7.2f)};
+    for (int i = 0; i < 4; ++i) {
+        const int j = (i + 1) % 4;
+        const Vector3 out = (a[i] + a[j]) * 0.5f - f.at(0, H - 3.8f, 2.5f);
+        for (int q = 0; q < 4; ++q) {
+            const float t0 = q / 4.0f, t1 = (q + 1) / 4.0f, g = 0.8f + 0.4f * rnd(i, q, 99);
+            quad(*k.pane, Vector3Lerp(a[i], a[j], t0), Vector3Lerp(a[i], a[j], t1), Vector3Lerp(b[i], b[j], t1), Vector3Lerp(b[i], b[j], t0), out, 0, 0, 1.8f, 3, mul({0.085f, 0.115f, 0.115f}, g));
+            beam(*k.plaster, Vector3Lerp(a[i], a[j], t0), Vector3Lerp(b[i], b[j], t0), q ? 0.10f : 0.18f, white);
+        }
+        for (float y : {0.55f, 1.05f}) beam(*k.thin, r[i] + Vector3{0, y, 0}, r[j] + Vector3{0, y, 0}, 0.06f, dark);
+        for (int q = 0; q < 6; ++q) beam(*k.thin, Vector3Lerp(r[i], r[j], q / 6.0f), Vector3Lerp(r[i], r[j], q / 6.0f) + Vector3{0, 1.05f, 0}, 0.05f, dark);
+    }
+    box(*k.plaster, f, -4.7f, 4.7f, H - 0.8f, H - 0.3f, -2.0f, 7.0f, white, 0.9f);
+    for (float x : {-3.0f, -1.0f, 2.5f}) beam(*k.thin, f.at(x, H - 0.3f, 3), f.at(x, H + 2.5f + x * 0.4f, 3), 0.09f, dark);
+}
+
+void toilets(const Sink& k, const Frame& f, int n, int seed) {
+    const Col cs[] = {{0.035f, 0.105f, 0.215f}, {0.045f, 0.13f, 0.10f}, {0.23f, 0.235f, 0.23f}}, c = cs[(int)(rnd(seed, 1, 101) * 3)];
+    for (int i = 0; i < n; ++i) {
+        const float x = (i - n * 0.5f) * 1.25f, out = 0.06f * rnd(seed, i, 102);
+        const Col t = mul(c, 0.8f + 0.4f * rnd(seed, i, 103));
+        box(*k.panel, f, x, x + 1.1f, 0.05f, 2.12f, -0.55f - out, 0.55f, t, 0.65f);
+        for (float d : {-1.0f, 1.0f}) {
+            const Face s{f.at(x, 0, d < 0 ? -0.55f - out : 0.55f), f.x, f.z * d};
+            for (float q : {0.0f, 1.0f}) slab(*k.panel, s, q, q + 0.1f, 0.05f, 2.12f, 0, 0.03f, mul(t, 0.7f), 0.7f);
+            rect(*k.panel, s, 0.18f, 0.92f, 0.18f, 1.72f, 0.01f, d < 0 ? Col{0.33f, 0.335f, 0.33f} : mul(t, 0.8f), 0.65f, 1);
+            rect(*k.thin, s, 0.2f, 0.9f, 1.82f, 1.98f, 0.012f, kDark);
+        }
+        box(*k.panel, f, x - 0.03f, x + 1.13f, 2.12f, 2.28f, -0.6f - out, 0.6f, {0.40f, 0.40f, 0.385f}, 1);
+        beam(*k.thin, f.at(x + 0.95f, 2.2f, 0.4f), f.at(x + 0.95f, 2.6f, 0.4f), 0.08f, kDark);
+    }
 }
 
 }  // namespace buildings

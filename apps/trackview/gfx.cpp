@@ -643,6 +643,10 @@ void main() {
         if (layers > 2) sampleLayer(albedo2, normal2, orm1, layerScale.z, layerTint[2], wts.b, detail, s);
     }
     vec3 albedo = s.albedo * tint;
+    if (weathering > 0.0) {  // far off, tiles and ribs finer than a few pixels would shimmer: only their mean is left
+        vec2 px = fwidth(fragUV);
+        albedo = mix(albedo, vec3(1.0), 0.85 * smoothstep(0.022, 0.075, max(px.x, px.y)));
+    }
     if (vertexTint != 0) albedo *= fragColor.rgb;
     float grimeDust = 0.0;
     if (grime > 0.0) {

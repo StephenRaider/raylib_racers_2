@@ -32,6 +32,8 @@ The walls and roofs of the weathered buildings come from Poly Haven too, CC0 1.0
 | `wall_brick` | [Brick Wall 006](https://polyhaven.com/a/brick_wall_006) |
 | `wall_plaster` | [Painted Plaster Wall](https://polyhaven.com/a/painted_plaster_wall) |
 | `wall_clad` | [Exterior Wall Cladding 03](https://polyhaven.com/a/exterior_wall_cladding_03) |
+| `wall_stone` | [Castle Wall Slates](https://polyhaven.com/a/castle_wall_slates) |
+| `wall_ribbed` | [Corrugated Iron 02](https://polyhaven.com/a/corrugated_iron_02) |
 | `roof_tiles` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02) |
 
 `chainlink` (the catch fences) is the wire texture of Poly Haven's

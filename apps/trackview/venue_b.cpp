@@ -167,7 +167,7 @@ void TrackScene::buildVenueB() {
             }
 
             // village SIDE s0 s1 setback depth spacing: houses with tiled roofs, one of them a church
-            else if (f.kind == "village") {
+            else if (style_.buildings != 2 && f.kind == "village") {  // (else Kit::village in venue.cpp)
                 const float back = arg(0, 60), depth = arg(1, 50), sp = std::max(8.0f, arg(2, 16));
                 const Rgb walls[] = {{0.62f, 0.56f, 0.42f}, {0.68f, 0.66f, 0.60f}, {0.55f, 0.32f, 0.16f}, {0.66f, 0.50f, 0.24f}, {0.50f, 0.50f, 0.48f}};
                 const Rgb roofs[] = {{0.36f, 0.085f, 0.035f}, {0.27f, 0.060f, 0.030f}, {0.44f, 0.14f, 0.05f}, {0.10f, 0.09f, 0.09f}};
@@ -207,7 +207,7 @@ void TrackScene::buildVenueB() {
             }
 
             // offices SIDE s0 s1 setback depth spacing: flat-roofed blocks of a business park, banded with glass
-            else if (f.kind == "offices") {
+            else if (style_.buildings != 2 && f.kind == "offices") {
                 const float back = arg(0, 70), depth = arg(1, 40), sp = std::max(20.0f, arg(2, 55));
                 int k = 0;
                 for (float d = sp * 0.5f; d < len; d += sp, ++k) {

@@ -130,6 +130,7 @@ feature brakeboards left 0 6899
 
 # ================ round 3
 style kerbs red yellow
+style buildings 2 1
 # --- the landmark: the ruined keep on the shoulder above the climb
 feature clearing left 1806 1896
 feature forest left 1806 1896 0.9 74 0.2

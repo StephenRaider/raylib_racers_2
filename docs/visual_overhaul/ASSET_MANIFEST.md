@@ -56,8 +56,8 @@ ambientCG, resized to 1024, occlusion, roughness and metalness packed into `orm.
 
 ## Buildings (assets/materials), made by `tools/import_buildings.py`
 
-`wall_brick`, `wall_plaster`, `wall_clad`, `roof_tiles`: Poly Haven `brick_wall_006`, `painted_plaster_wall`, `exterior_wall_cladding_03`,
-`clay_roof_tiles_02` (CC0 1.0), 1024 px, 2.6 MB together. Loaded only by circuits whose venue file says `style buildings 2`.
+`wall_brick`, `wall_plaster`, `wall_clad`, `wall_stone`, `wall_ribbed`, `roof_tiles`: Poly Haven `brick_wall_006`, `painted_plaster_wall`,
+`exterior_wall_cladding_03`, `castle_wall_slates`, `corrugated_iron_02`, `clay_roof_tiles_02` (CC0 1.0), 1024 px. Loaded only by circuits whose venue file says `style buildings 2`.
 
 ## Ground (assets/materials), made by `tools/import_ground.py`
 path | source URL | author | licence | attribution | resolution | modifications | purpose

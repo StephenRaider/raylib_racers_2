@@ -175,6 +175,7 @@ feature parking left 250 420 56 4 0.7
 
 # ================ round 3: what is left of the airfield
 style kerbs red white blue
+style buildings 2 2
 style grass 0.06 0.8 0.85
 
 # --- the landmarks: cracked runways run off across the grass, old transports stand beside the straights

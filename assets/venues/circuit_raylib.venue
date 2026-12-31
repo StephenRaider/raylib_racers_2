@@ -107,6 +107,7 @@ feature tvtower right 870 2900 24 7 520
 
 # ================ round 3: the inside of the lap, and the landmarks
 style kerbs blue yellow
+style buildings 2 9
 style grass 0.02 0.6 0.7
 
 # --- the landmarks: a footbridge hung from a leaning yellow arch at the end of the main straight, and the observation tower inside turn 1

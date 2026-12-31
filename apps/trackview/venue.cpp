@@ -74,6 +74,27 @@ const NamedCol kColours[] = {{"white", kWhite}, {"red", kRed}, {"blue", kBlue}, 
 constexpr int kNumColours = 11;
 Col colourOf(float i) { return kColours[std::clamp((int)i, 0, kNumColours - 1)].c; }
 
+// How the weathered pit building is dressed: "style buildings 2 LOOK". No two circuits share one.
+struct PitLook {
+    Col skin, render, dark, slab, trim;  // cladding of the back and the solid panels, pillars, the front behind the glass, floor bands, the roof's edge
+    int cover;                           // what the skin is: 0 smooth sheets, 1 boards, 2 brick, 3 ribbed metal, 4 render, 5 stone
+    int shade;                           // before the glass: 0 nothing, 1 upright fins, 2 lying louvres
+    float pane;                          // how wide the panes are, times the usual
+};
+const PitLook kPits[] = {
+    {{0.55f, 0.55f, 0.53f}, {0.52f, 0.515f, 0.495f}, {0.075f, 0.078f, 0.082f}, {0.56f, 0.56f, 0.545f}, {0.30f, 0.026f, 0.024f}, 0, 0, 1.0f},     // 0 plain sheets, red edge
+    {{0.165f, 0.105f, 0.066f}, {0.30f, 0.295f, 0.275f}, {0.055f, 0.050f, 0.045f}, {0.36f, 0.355f, 0.335f}, {0.060f, 0.062f, 0.066f}, 1, 1, 1.0f},  // 1 dark boards, fins
+    {{0.58f, 0.585f, 0.58f}, {0.36f, 0.365f, 0.365f}, {0.045f, 0.047f, 0.050f}, {0.60f, 0.605f, 0.60f}, {0.035f, 0.055f, 0.13f}, 0, 0, 1.45f},      // 2 white, wide glass
+    {{0.50f, 0.415f, 0.275f}, {0.47f, 0.40f, 0.285f}, {0.14f, 0.115f, 0.085f}, {0.53f, 0.485f, 0.39f}, {0.205f, 0.080f, 0.048f}, 4, 0, 0.85f},       // 3 warm render
+    {{0.46f, 0.445f, 0.40f}, {0.42f, 0.41f, 0.375f}, {0.065f, 0.085f, 0.072f}, {0.50f, 0.49f, 0.455f}, {0.030f, 0.105f, 0.050f}, 4, 2, 1.0f},        // 4 pale render, louvres
+    {{0.225f, 0.105f, 0.066f}, {0.46f, 0.45f, 0.42f}, {0.070f, 0.070f, 0.072f}, {0.50f, 0.49f, 0.46f}, {0.030f, 0.085f, 0.045f}, 2, 0, 0.9f},         // 5 brick
+    {{0.245f, 0.235f, 0.205f}, {0.40f, 0.39f, 0.355f}, {0.060f, 0.064f, 0.068f}, {0.44f, 0.43f, 0.40f}, {0.035f, 0.065f, 0.15f}, 5, 1, 1.0f},          // 6 stone, fins
+    {{0.56f, 0.555f, 0.52f}, {0.50f, 0.495f, 0.46f}, {0.050f, 0.070f, 0.066f}, {0.57f, 0.565f, 0.53f}, {0.035f, 0.14f, 0.085f}, 0, 2, 1.2f},            // 7 white, louvres
+    {{0.27f, 0.275f, 0.275f}, {0.33f, 0.33f, 0.32f}, {0.040f, 0.040f, 0.042f}, {0.40f, 0.40f, 0.385f}, {0.50f, 0.32f, 0.025f}, 3, 0, 1.1f},               // 8 ribbed metal, yellow edge
+    {{0.36f, 0.375f, 0.39f}, {0.47f, 0.475f, 0.47f}, {0.050f, 0.058f, 0.075f}, {0.52f, 0.525f, 0.52f}, {0.028f, 0.070f, 0.23f}, 0, 1, 1.3f},             // 9 grey-blue sheets, fins
+};
+constexpr int kNumPits = (int)(sizeof(kPits) / sizeof(kPits[0]));
+
 const char* const kKinds[] = {"grandstand", "hoarding", "billboard", "fence", "tyrewall", "tecpro", "marshal", "crowd", "bridge", "gantry", "poles",
                               "screen", "tvtower", "timingtower", "serviceroad", "parking", "trucks", "tents", "containers", "cones", "crane", "flags",
                               "brakeboards", "paint", "banking", "paddock", "building", "skyline", "forest", "clearing", "bank", "concrete", "nodefaults",
@@ -88,7 +109,7 @@ using Atlas = std::map<std::string, Region>;
 
 // thin: posts, tubes and rails, which nobody misses far away; crowd: the single people, likewise (their rows stay in sign)
 // brick .. lit: the weathered buildings (buildings.hpp)
-struct Cell { gfx::MeshBuilder solid, thin, sign, crowd, glass, fence, paint, turf, brick, plaster, tiles, clad, panel, pane, lit; };  // turf: sand, matt
+struct Cell { gfx::MeshBuilder solid, thin, sign, crowd, glass, fence, paint, turf, brick, plaster, tiles, stone, ribbed, clad, panel, pane, lit; };  // turf: sand, matt
 
 // An object's own axes: x along the track, y up, z away from it.
 struct Frame {
@@ -117,7 +138,11 @@ public:
     void extras(const Feature& f, int side);  // the kinds of venue_a.cpp
     void pitBuilding(float s0, float s1);
     bool weathered = false;  // "style buildings 2"
-    buildings::Sink sink() { return {&c_->brick, &c_->plaster, &c_->tiles, &c_->clad, &c_->panel, &c_->pane, &c_->lit, &c_->thin}; }
+    int pits = 0;            // which of kPits
+    void hall(const Feature& f, int side);
+    void village(const Feature& f, int side);
+    void offices(const Feature& f, int side);
+    buildings::Sink sink() { return {&c_->brick, &c_->plaster, &c_->tiles, &c_->stone, &c_->ribbed, &c_->clad, &c_->panel, &c_->pane, &c_->lit, &c_->thin}; }
 
 private:
     std::function<float(Vec2)> ground_;
@@ -1346,6 +1371,57 @@ void Kit::paddock(const Feature& f, int side) {
         }
 }
 
+// building SIDE s0 s1 height setback depth, village and offices (see VENUES.md) in their weathered kind
+void Kit::hall(const Feature& f, int side) {
+    const float len = span(f), h = arg(f, 0, 12), back = arg(f, 1, 14), d = arg(f, 2, 16), mid = f.s0 + len * 0.5f, lat = barrier(mid, side) + back;
+    const Vector3 a = T(f.s0, side * lat, 0), b = T(f.s0 + len, side * lat, 0);
+    Frame fr = frame(mid, side, lat);
+    fr.o = (a + b) * 0.5f;
+    fr.x = Vector3Normalize(b - a);
+    const Vector3 z{-fr.x.z, 0, fr.x.x};
+    fr.z = Vector3DotProduct(z, fr.z) < 0 ? z * -1.0f : z;
+    const float w = Vector3Distance(a, b);
+    float g = 1e9f;
+    for (float x : {-0.5f, 0.0f, 0.5f})
+        for (float q : {0.0f, 1.0f}) {
+            const Vector3 p = fr.at(x * w, 0, q * d);
+            g = std::min(g, ground_({p.x, -p.z}));
+        }
+    fr.o.y = g + 0.02f;
+    at(mid);
+    buildings::hall(sink(), {fr.o, fr.x, fr.z}, w, d, h, (int)wrapS(f.s0));
+}
+void Kit::village(const Feature& f, int side) {
+    const float len = span(f), back = arg(f, 0, 60), depth = arg(f, 1, 50), sp = std::max(8.0f, arg(f, 2, 16));
+    const int seed = (int)f.s0 * 13 + side;
+    int k = 0;
+    for (float d = 0; d < len; d += sp, ++k)
+        for (int row = 0; row * 22.0f < depth; ++row) {
+            if (rnd(k, row, seed) < 0.28f) continue;
+            const float s = f.s0 + d + 7.0f * (rnd(k, row, seed + 1) - 0.5f), lat = barrier(s, side) + back + row * 22.0f + 9.0f * rnd(k, row, seed + 2);
+            if (!clear(s, side, lat, 12.0f)) continue;
+            const Frame fr = frame(s, side, lat).turned(1.2f * (rnd(k, row, seed + 3) - 0.5f));
+            at(s);
+            if (row == 1 && k % 9 == 4) buildings::church(sink(), {fr.o, fr.x, fr.z}, 4, seed + k);
+            else buildings::house(sink(), {fr.o, fr.x, fr.z}, 4, 7.6f + 5.0f * rnd(k, row, seed + 5), 6.0f + 2.4f * rnd(k, row, seed + 6), 3.4f + 3.4f * rnd(k, row, seed + 7), seed * 7 + k * 31 + row);
+        }
+}
+void Kit::offices(const Feature& f, int side) {
+    const float len = span(f), back = arg(f, 0, 70), depth = arg(f, 1, 40), sp = std::max(20.0f, arg(f, 2, 55));
+    const int seed = (int)f.s0 * 13 + side;
+    int k = 0;
+    for (float d = sp * 0.5f; d < len; d += sp, ++k) {
+        const float s = f.s0 + d, w = sp * (0.24f + 0.14f * rnd(k, 1, seed)), dp = 6.0f + 4.0f * rnd(k, 2, seed), lat = barrier(s, side) + back + dp + depth * rnd(k, 3, seed);
+        bool ok = true;
+        for (float x : {-w, 0.0f, w})
+            for (float z : {-dp, dp}) ok = ok && clear(s + x, side, lat + z, 14.0f);
+        if (!ok) continue;
+        const Frame fr = frame(s, side, lat).turned(0.3f * (rnd(k, 4, seed) - 0.5f));
+        at(s);
+        buildings::office(sink(), {fr.o, fr.x, fr.z}, w, dp, 2 + (int)(rnd(k, 5, seed) * 4), seed + k * 17);
+    }
+}
+
 // The pit building: garages with their number boards, a balcony of guests over them, glass-fronted suites, a roof
 // terrace, and race control as a tower at the end of the pit lane.
 void Kit::pitBuilding(float s0, float s1) {
@@ -1387,7 +1463,10 @@ void Kit::pitBuilding(float s0, float s1) {
             const Vector3 c8[8] = {T(a + x0, l0, g + y0), T(a + x1, l0, g + y0), T(a + x1, l1, g + y0), T(a + x0, l1, g + y0), T(a + x0, l0, g + y1), T(a + x1, l0, g + y1), T(a + x1, l1, g + y1), T(a + x0, l1, g + y1)};
             hexa(to, c8, c, bottom, ao);
         };
-        const Col render{0.52f, 0.515f, 0.495f}, slabCol{0.29f, 0.285f, 0.265f}, skin{0.55f, 0.55f, 0.53f}, dark{0.075f, 0.078f, 0.082f};
+        const PitLook& dress = kPits[pits];
+        const Col render = dress.render, slabCol{0.29f, 0.285f, 0.265f}, skin = dress.skin, dark = dress.dark;
+        gfx::MeshBuilder* const covers[] = {&c_->panel, &c_->clad, &c_->brick, &c_->ribbed, &c_->plaster, &c_->stone};
+        gfx::MeshBuilder& cover = *covers[dress.cover];
         const int tm = (b / 2) % 10;
         // ground floor: pillars, the garage inside, the header with the team's colour and number
         if (weathered) {
@@ -1413,7 +1492,7 @@ void Kit::pitBuilding(float s0, float s1) {
             if (!shut && rnd(b, q, 121) < 0.75f)
                 person(T(a + 1.2f + (bay - 2.0f) * rnd(b, q, 122), ps * (F + 0.4f + 1.8f * rnd(b, q, 123)), g + 0.01f), Vector3Normalize(look + Vector3{rnd(b, q, 124) - 0.5f, 0, rnd(b, q, 125) - 0.5f}), staff, 1.76f, b * 11 + q);
         // the balcony along the pit lane, with its guests
-        if (weathered) W(c_->panel, 0, bay, -1.7f, 0.4f, 4.3f, 4.55f, {0.50f, 0.50f, 0.485f}, true, 0.9f);
+        if (weathered) W(c_->panel, 0, bay, -1.7f, 0.4f, 4.3f, 4.55f, dress.slab, true, 0.9f);
         else B(0, bay, -1.7f, 0.4f, 4.3f, 4.55f, kWhite, true, 0.9f);
         {
             const float l = ps * (F - 1.62f);
@@ -1428,21 +1507,24 @@ void Kit::pitBuilding(float s0, float s1) {
             using namespace buildings;
             const buildings::Col sk{skin.r, skin.g, skin.b}, dk{dark.r, dark.g, dark.b}, alu{0.17f, 0.175f, 0.18f}, slabs{slabCol.r, slabCol.g, slabCol.b};
             const auto R = [&](int i) { return rnd(b, i, 142); };
+            const auto mix2 = [](Col p, Col q) { return buildings::Col{0.5f * (p.r + q.r), 0.5f * (p.g + q.g), 0.5f * (p.b + q.b)}; };
             // the front: dark cladding, glass from slab to slab, but for a solid panel here and there; a door to the balcony
             rect(c_->panel, fw, 0, wideF, 4.3f, 10.6f, 0, dk);
             for (int fl = 0; fl < 2; ++fl) {
                 const float y0 = fl ? 7.90f : 4.62f, y1 = fl ? 10.15f : 7.10f;
                 const int kind = (int)(rnd(b, fl, 143) * 5);
                 const float solid = kind == 0 ? 1.7f : kind == 1 ? 3.1f : 0.0f, x0 = kind == 1 ? 0.12f : 0.12f + solid, x1 = kind == 1 ? wideF - 0.12f - solid : wideF - 0.12f;
-                glazing(bk, fw, x0, x1, y0, y1, 0.03f, fl ? 1.25f : 1.55f, alu, b * 7 + fl, 0.45f, fl ? 0.34f : 0.12f);
-                if (solid > 0) slab(c_->panel, fw, kind == 1 ? x1 + 0.05f : 0.1f, kind == 1 ? wideF - 0.1f : x0 - 0.05f, y0 - 0.05f, y1 + 0.05f, 0, 0.10f, sk);
+                glazing(bk, fw, x0, x1, y0, y1, 0.03f, (fl ? 1.25f : 1.55f) * dress.pane, alu, b * 7 + fl, 0.45f, fl ? 0.34f : 0.12f);
+                if (solid > 0) slab(cover, fw, kind == 1 ? x1 + 0.05f : 0.1f, kind == 1 ? wideF - 0.1f : x0 - 0.05f, y0 - 0.05f, y1 + 0.05f, 0, 0.10f, sk);
+                if (dress.shade == 1) for (float x = 0.0f; x < wideF; x += wideF / 6) slab(c_->panel, fw, x - 0.04f, x + 0.04f, y0 - 0.1f, y1 + 0.1f, 0.05f, 0.42f, mix2(dress.skin, dress.slab));
+                if (dress.shade == 2) for (float y : {y1 - 0.12f, y1 - 0.50f, y1 - 0.88f}) slab(c_->panel, fw, 0, wideF, y, y + 0.05f, 0.22f, 0.50f, mix2(dress.slab, dress.slab));
                 rect(c_->thin, fw, wideF - 0.06f, wideF + 0.06f, y0 - 0.2f, y1 + 0.2f, 0.12f, alu);
             }
-            W(c_->panel, 0, bay, 0.1f, 0.5f, 7.2f, 7.75f, {0.56f, 0.56f, 0.545f}, true, 0.9f);
+            W(c_->panel, 0, bay, 0.1f, 0.5f, 7.2f, 7.75f, dress.slab, true, 0.9f);
             // the back: cladding in long panels, windows of the rooms behind it, doors and shutters, pipes and boxes
-            const buildings::Col back = b % 9 < 5 ? sk : buildings::Col{0.34f, 0.35f, 0.355f};
-            rect(c_->panel, bw, 0, wideB, 0, 1.2f, 0, back, 0.55f, 1);
-            rect(c_->panel, bw, 0, wideB, 1.2f, 10.6f, 0, back);
+            const buildings::Col back = b % 9 < 5 ? sk : buildings::Col{skin.r * 0.78f, skin.g * 0.79f, skin.b * 0.80f};
+            rect(cover, bw, 0, wideB, 0, 1.2f, 0, back, 0.55f, 1);
+            rect(cover, bw, 0, wideB, 1.2f, 10.6f, 0, back);
             for (float x : {0.0f, 0.5f}) rect(c_->thin, bw, x * wideB - 0.012f, x * wideB + 0.012f, 0, 10.6f, 0.012f, dk);
             for (float y : {2.9f, 6.0f, 9.2f}) rect(c_->thin, bw, 0, wideB, y - 0.010f, y + 0.010f, 0.010f, dk);
             for (float y : {4.35f, 7.45f}) slab(c_->plaster, bw, 0, wideB, y, y + 0.22f, 0, 0.07f, slabs);
@@ -1495,7 +1577,7 @@ void Kit::pitBuilding(float s0, float s1) {
         // the roof, and a terrace on it
         if (weathered) {
             W(c_->plaster, 0, bay, -1.2f, D + 0.3f, 10.6f, 10.95f, {0.215f, 0.21f, 0.195f}, true, 0.85f);
-            W(c_->plaster, 0, bay, -1.24f, -1.2f, 10.62f, 10.93f, {0.30f, 0.026f, 0.024f}, false, 1.0f);
+            W(c_->plaster, 0, bay, -1.24f, -1.2f, 10.62f, 10.93f, dress.trim, false, 1.0f);
             // what stands on the roof behind the terrace: air handling, vents, a parapet
             W(c_->panel, 0, bay, D + 0.05f, D + 0.3f, 10.95f, 11.45f, skin, false, 1.0f);
             if (rnd(b, 1, 145) < 0.6f && b < bays - control) {
@@ -1558,7 +1640,7 @@ void Kit::pitBuilding(float s0, float s1) {
             const bool last = b != 0;
             const float x = last ? bay : -0.5f, top = 10.6f;
             W(c_->plaster, x, x + 0.5f, 0, D, -4, 4.3f, render, false, 0.55f);
-            W(c_->panel, x, x + 0.5f, 0, D, 4.3f, top, skin, false, 1.0f);
+            W(cover, x, x + 0.5f, 0, D, 4.3f, top, skin, false, 1.0f);
             if (last) W(c_->panel, x, x + 0.5f, 0, D * 0.6f, top, 18.1f, {0.27f, 0.275f, 0.275f}, false, 1.0f);
             const Vector3 p = T(last ? e + 0.5f : a - 0.5f, ps * F, g), q = T(last ? e + 0.5f : a - 0.5f, ps * (F + D), g), in = Vector3Normalize(T(e, ps * F, g) - T(a, ps * F, g));
             const buildings::Face ew{p, Vector3Normalize(q - p), last ? in : in * -1.0f, 700.0f, 0};
@@ -1647,6 +1729,9 @@ void Kit::build(const Feature& f, const std::vector<Feature>& all) {
         else if (k == "paint") paint(f, side);
         else if (k == "banking") banking(f, side);
         else if (k == "paddock") paddock(f, side);
+        else if (weathered && k == "building") hall(f, side);
+        else if (weathered && k == "village") village(f, side);
+        else if (weathered && k == "offices") offices(f, side);
         else if (venue_a::isKind(k)) extras(f, side);
     }
 }
@@ -1693,6 +1778,7 @@ bool TrackScene::parseStyle(const std::string& line) {
         int n = 0;
         if (!(ss >> n) || (n != 1 && n != 2)) return false;
         style_.buildings = n;
+        if (int look = 0; ss >> look) style_.pits = std::clamp(look, 0, kNumPits - 1);
         return true;
     }
     std::vector<float> v;
@@ -1966,9 +2052,10 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     if (style_.buildings == 2) {
         const std::string m = assetsDir + "/materials/";
         std::string err;
-        kit.weathered = gfx::loadTextureSets({{m + "wall_brick", &wallBrick_}, {m + "wall_plaster", &wallPlaster_}, {m + "wall_clad", &wallClad_}, {m + "roof_tiles", &roofTiles_}}, &err);
+        kit.weathered = gfx::loadTextureSets({{m + "wall_brick", &wallBrick_}, {m + "wall_plaster", &wallPlaster_}, {m + "wall_clad", &wallClad_}, {m + "wall_stone", &wallStone_}, {m + "wall_ribbed", &wallRibbed_}, {m + "roof_tiles", &roofTiles_}}, &err);
         if (!kit.weathered) std::fprintf(stderr, "venue: %s, the plain buildings instead\n", err.c_str());
     }
+    kit.pits = style_.pits;
     if (tr.hasPit()) kit.pitBuilding(tr.pit().lane_start_s + 10.0f, tr.pit().lane_end_s - 10.0f);
     for (const Feature& f : features_) kit.build(f, features_);
     lampHeads_ = kit.lampHeads;
@@ -2070,6 +2157,8 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
         };
         part(&Cell::brick, wallMaterial(wallBrick_, 2.9f, {2.33f, 5.43f, 11.02f}, 0.8f, 1.1f, 0.85f), true, false);
         part(&Cell::plaster, wallMaterial(wallPlaster_, 3.7f, {2.41f, 2.68f, 2.79f}, 0.7f, 1.1f, 0.72f), true, false);
+        part(&Cell::stone, wallMaterial(wallStone_, 3.4f, {3.76f, 4.59f, 7.23f}, 1.0f, 1.1f, 0.8f), true, false);
+        part(&Cell::ribbed, wallMaterial(wallRibbed_, 3.0f, {10.16f, 10.35f, 12.36f}, 1.0f, 0.8f, 1.0f), true, false);
         part(&Cell::tiles, wallMaterial(roofTiles_, 4.6f, {3.27f, 12.20f, 45.75f}, 1.0f, 1.0f, 0.9f), true, false);
         part(&Cell::clad, wallMaterial(wallClad_, 3.9f, {2.35f, 2.54f, 3.00f}, 1.0f, 0.9f, 0.9f), true, false);
         part(&Cell::panel, wallMaterial(wallPlaster_, 5.3f, {2.41f, 2.68f, 2.79f}, 0.25f, 0.75f, 0.45f), true, false);
