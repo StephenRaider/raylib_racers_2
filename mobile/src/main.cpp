@@ -325,6 +325,7 @@ int main(int argc, char** argv) {
             break;
         }
         benchCpu += GetTime() - frameAt;
+        if (args.prof) gfx::prof::mark("swap");
         if (!(args.headless && state == IN_DRIVE)) EndDrawing();
         if (args.prof && GetTime() - profAt >= 8) {
             profAt = GetTime();

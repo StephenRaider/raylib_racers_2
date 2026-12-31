@@ -148,6 +148,8 @@ const Variant kVariants[] = {
     {"no scenery, no trees", [](B& b) { b.leaveOut = 2; }},
     {"no car", [](B& b) { b.leaveOut = 4; }},
     {"no scenery shadows", [](B& b) { b.leaveOut = 8; }},
+    {"no figures, no buttons", [](B& b) { b.leaveOut = 32; }},
+    {"as it is, again", [](B&) {}},
     {"no sky, no fences", [](B& b) { b.leaveOut = 16; }},
 };
 constexpr int kVariantCount = (int)(sizeof kVariants / sizeof kVariants[0]), kRounds = 4;

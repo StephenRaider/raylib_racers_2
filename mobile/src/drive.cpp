@@ -430,7 +430,8 @@ Drive::Out Drive::frame(UI& ui, float dtReal) {
     view_->audio.update(view_->race, r.camera, 0, true, dt);
 
     Out out = STAY;
-    if (clean) return STAY;
+    gfx::prof::mark("hud");
+    if (clean || (view_->r.budget.leaveOut & 32)) return STAY;
     ui.begin2D();
     const float fadeIn = phase_ == GRID ? clampf(1 - phaseT_ / 0.7f, 0, 1) : 0;
     drawHud(ui, phase_ == GRID ? clampf((phaseT_ - 0.5f) * 2, 0, 1) * clampf((kGrid - phaseT_) * 2, 0, 1) : 0);
@@ -535,7 +536,25 @@ void Drive::drawMap(UI& ui, Rectangle r, bool car, float thick, Color c) {
     const float x = r.x + 0.5f * (r.width - w), y = r.y + 0.5f * (r.height - h);
     const int n = (int)map_.size();
     auto P = [&](int i) { const Vector2& m = map_[((i % n) + n) % n]; return Vector2{x + m.x * w, y + m.y * h}; };
-    for (int i = 0; i < n; ++i) ui.line(P(i), P(i + 1), thick, c), DrawCircleV(P(i), thick * 0.5f, c);
+    // one ribbon, mitred at its joints (a line and a disc for each point were 2300 draw calls)
+    const int step = std::max(1, n / 288), m = n / step;
+    auto side = [&](int k) {
+        const Vector2 a = P(((k + m - 1) % m) * step), b = P((k % m) * step), d = P(((k + 1) % m) * step);
+        const Vector2 u = Vector2Normalize(Vector2Subtract(b, a)), v = Vector2Normalize(Vector2Subtract(d, b));
+        const Vector2 t = Vector2Normalize(Vector2Add(u, v)), nn = {-t.y, t.x};
+        const float half = 0.5f * thick / std::max(0.5f, nn.x * -u.y + nn.y * u.x);
+        return std::pair<Vector2, Vector2>{Vector2Add(b, Vector2Scale(nn, half)), Vector2Subtract(b, Vector2Scale(nn, half))};
+    };
+    rlSetTexture(0);
+    rlBegin(RL_TRIANGLES);
+    rlColor4ub(c.r, c.g, c.b, c.a);
+    auto p0 = side(0);
+    for (int k = 1; k <= m; ++k) {
+        const auto p1 = side(k);
+        for (const Vector2& q : {p0.first, p1.first, p0.second, p1.first, p1.second, p0.second}) rlVertex2f(q.x, q.y);
+        p0 = p1;
+    }
+    rlEnd();
     // the line across the road where the lap starts
     const Vector2 d = Vector2Normalize(Vector2Subtract(P(1), P(-1)));
     ui.line({P(0).x - d.y * thick * 2.6f, P(0).y + d.x * thick * 2.6f}, {P(0).x + d.y * thick * 2.6f, P(0).y - d.x * thick * 2.6f}, thick, c);
