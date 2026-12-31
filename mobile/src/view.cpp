@@ -102,6 +102,8 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "haze") t.haze = v > 0;
     else if (what == "reach") t.nearReach = v;
     else if (what == "far") t.farReach = v;
+    else if (what == "half") gfx::gHalf = v > 0;
+    else if (what == "kinds") gfx::gKinds = v > 0;
 }
 
 void View::setPicture(int size, bool blur) {

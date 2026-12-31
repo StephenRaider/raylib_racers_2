@@ -19,6 +19,7 @@ inline void tick(const char* step) { if (loadTick) loadTick(step); }
 
 #if defined(RR_ES3)
 extern int gDetail;  // what a phone's shaders leave out: 2 nothing much .. 0 most (Renderer::setBudget)
+extern bool gHalf, gKinds;  // for measuring, before Renderer::init: false: shaders in full precision; one scene shader for all materials
 // (every extra sample of a slanting texture is paid for on a phone; few are seen on its small screen)
 inline TextureFilter aniso(TextureFilter f) { return gDetail <= 1 && f > TEXTURE_FILTER_ANISOTROPIC_4X ? TEXTURE_FILTER_ANISOTROPIC_4X : f; }
 #else
@@ -42,6 +43,8 @@ void upload(long long bytes);
 // One PBR texture set (assets/materials/<name>/albedo.jpg, normal.jpg, orm.jpg).
 struct TextureSet {
     Texture2D albedo{}, normal{}, orm{};
+    bool flat = false;            // made by flatTextureSet: the other two are of one colour, so phones do not read them
+    float rough = 1, metal = 1;   // (what the last one says then)
     bool ok() const { return albedo.id != 0; }
 };
 bool loadTextureSet(const std::string& dir, TextureSet* out, std::string* err);
@@ -387,7 +390,7 @@ private:
     void runPass(Target& dst, Shader& s, unsigned tex, const std::vector<std::pair<const char*, unsigned>>& samplers = {});
     int cascade_ = 0;
     Matrix lightVP_[kCascades] = {}, viewProj_{};
-    Shader pbr_{}, pbrCut_{}, pbrInst_{}, depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{}, upscale_{}, tvCam_{};
+    Shader depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{}, upscale_{}, tvCam_{};
     int tvFrame_ = 0;
     Texture2D skyTex_{}, specTex_{};
     Vector3 sh_[9]{};
@@ -397,20 +400,29 @@ private:
     Mesh cube_{};
     Camera3D cam_{};
     Matrix view_{}, proj_{};
+    // The scene's programs. Only cut-outs may discard: without that the depth test can run (and write) before the shader.
+    enum Prog { kSolid, kInstanced, kCut,
+#if defined(RR_ES3)
+                kLand, kRoad, kCar, kPlain,  // (kSolid is then what is left: see kKinds)
+#endif
+                kProgs };
     struct Locs {
         int mvp, model, normalMat, viewPos, lightVP, sunDir, sunColor, sh, skyYaw, fog, exposure, specMax;
         int layerScale, tint, layerTint, depthBias, alphaCut, translucency, vertexTint, roughMul, metalMul, normalStrength, clearcoat, ccRough, ground, layerMean, landParams, layers, decal, shadowDeepen;
-        int tex[9], shadow[kCascades], spec, skyMap, blob, blobTilt, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap;
+        int tex[9], shadow[kCascades], spec, skyMap, blob, blobTilt, blobCount, a2c, fogColor, detile, grime, colorMap, colorMapRect, colorMapRange, useColorMap, ormMap;
         int carShadow;
         int trackMap, trackMapRect, trackMapY, wet, weatherTime, floodFill, glow, glowRect, glowGain, shadeColour, lightPos, lightCol, lightCount, blobTint;
-    } L_[3]{}, Lw_[3]{};  // by Prog, then the same with weather
-    // The scene's programs. Only cut-outs may discard: without that the depth test can run (and write) before the shader.
-    enum Prog { kSolid, kInstanced, kCut };
-    Shader pbrW_{}, pbrCutW_{}, pbrInstW_{};
+    } L_[kProgs]{}, Lw_[kProgs]{};  // by Prog, then the same with weather
+    Shader pbr_[2][kProgs]{};     // plain, and with weather
+    void loadScenePrograms(bool weather);
+#if defined(RR_ES3)
+    bool warm_[2] = {};
+    void warmPrograms();
+#endif
     bool weatherOn_ = false;       // this frame's programs
     void lookUp(Shader& s, Locs& l);
-    // What each of the two scene programs was last given, so that a draw only sends what changed.
-    struct ProgState { bool frame = false, haveMat = false; int blobs = -1; Material mat; } st_[3];
+    // What each of the scene programs was last given, so that a draw only sends what changed.
+    struct ProgState { bool frame = false, haveMat = false; int blobs = -1; Material mat; } st_[kProgs];
     unsigned bound_[16] = {};   // textures on the scene's slots since beginScene (slot 0 is always rebound)
     void frameUniforms(const Locs& l);
     struct DepthLocs { int mvp = -1, alphaCut = -1, uvScale = -1; } dl_, dlCut_, dlInst_;

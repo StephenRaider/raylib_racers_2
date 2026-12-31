@@ -47,6 +47,7 @@ namespace gfx {
 
 #if defined(RR_ES3)
 int gDetail = 2;
+bool gHalf = true, gKinds = true;
 #endif
 std::function<void(const char*)> loadTick;
 
@@ -280,6 +281,15 @@ const char* kSkyCommon = R"(
 #define LEAN 1
 #endif
 #endif
+// NORMAL: the precision of directions. Half floats do for them, but not for the mirror finish of a car, whose highlights would
+// show the steps. (On the desktop "mediump" means nothing.)
+#if defined(PHONE) && !defined(CAR)
+#define NORMAL mediump
+#define LEAST(x) max(x, 1e-4)  // (smaller squares are lost in half floats)
+#else
+#define NORMAL
+#define LEAST(x) x
+#endif
 const float PI = 3.14159265;
 uniform float skyYaw;
 vec3 skyRotate(vec3 d) {
@@ -294,42 +304,52 @@ vec2 equirect(vec3 d) {
 
 const char* kPbrFS = R"(
 in vec3 fragPos;
-in vec3 fragNormal;
-in vec4 fragTangent;
+in NORMAL vec3 fragNormal;
+#ifndef FLAT
+in NORMAL vec4 fragTangent;
+#endif
 in vec2 fragUV;
-in vec4 fragColor;
-uniform sampler2D albedo0, normal0, orm0, albedo1, normal1, orm1, albedo2, normal2;
+#ifdef ROAD
+in vec4 fragColor;  // (one number is spread over two of its channels: grooveAt)
+#else
+in mediump vec4 fragColor;
+#endif
+uniform mediump sampler2D albedo0, normal0, orm0, albedo1, normal1, orm1, albedo2, normal2;
 uniform sampler2DShadow shadowMap0, shadowMap1, shadowMap2;
 uniform int carShadow;     // shadowMap2 (the cars round the one in view) was drawn this frame
-uniform sampler2D specAtlas;
-uniform sampler2D skyMap;  // the full-resolution sky, for mirror-like reflections (car paint)
+uniform mediump sampler2D specAtlas;
+uniform mediump sampler2D skyMap;  // the full-resolution sky, for mirror-like reflections (car paint)
 uniform int layers;
 uniform vec3 layerScale;
-uniform vec3 tint;
-uniform vec3 layerTint[3];
-uniform float roughMul, metalMul, normalStrength, clearcoat, ccRough;
+uniform mediump vec3 tint;
+uniform mediump vec3 layerTint[3];
+uniform mediump float roughMul, metalMul, normalStrength, ccRough;
+uniform mediump float clearcoat;
 uniform float alphaCut;
-uniform float translucency;
+uniform mediump float translucency;
 uniform int vertexTint;
 uniform int alphaToCoverage;
 uniform int decal;
 uniform int detile;
 uniform int ground;           // 1 land, 2 track tarmac, 3 other tarmac, 4 painted lines (0: anything else)
-uniform vec3 layerMean[3];    // the ground's own colours
-uniform vec3 landParams;      // how dry it is, how much farmland, how long the grass
-uniform sampler2D noiseMap;
-uniform float grime;
-uniform float shadowDeepen;
-uniform vec3 shadeColour;
+uniform mediump vec3 layerMean[3];    // the ground's own colours
+uniform mediump vec3 landParams;      // how dry it is, how much farmland, how long the grass
+uniform mediump sampler2D noiseMap;
+uniform mediump float grime;
+uniform mediump float shadowDeepen;
+uniform mediump vec3 shadeColour;
+#ifdef FLAT
+uniform int ormMap;           // 0: roughness and metalness are the same all over, and in roughMul and metalMul
+#endif
 uniform vec3 viewPos;
 uniform mat4 lightVP[3];
 uniform vec3 sunDir;      // towards the sun
-uniform vec3 sunColor;    // irradiance
-uniform vec3 sh[9];       // sky irradiance, spherical harmonics (already scaled)
-uniform float specScale;  // sky intensity for reflections
+uniform mediump vec3 sunColor;    // irradiance
+uniform mediump vec3 sh[9];       // sky irradiance, spherical harmonics (already scaled)
+uniform mediump float specScale;  // sky intensity for reflections
 uniform float fogDensity;
-uniform vec3 fogColor;    // the sky's mean radiance at the horizon
-uniform sampler2D colorMap;
+uniform mediump vec3 fogColor;    // the sky's mean radiance at the horizon
+uniform mediump sampler2D colorMap;
 uniform vec4 colorMapRect;
 uniform vec2 colorMapRange;
 uniform int useColorMap;
@@ -343,34 +363,34 @@ float overRoad(int i, vec2 d) { return fragPos.y - blob[i].w - dot(blobTilt[i], 
 // the ground under and around a car loses most of its sky, and the car's own underside and
 // lower body lose some. x: on the sky light, y: on the sun (under the car, where the shadow
 // map's bias lets some through).
-vec2 carOcclusion(vec3 N) {
-    vec2 occ = vec2(1.0);
+mediump vec2 carOcclusion(NORMAL vec3 N) {
+    mediump vec2 occ = vec2(1.0);
     for (int i = 0; i < blobCount; ++i) {
         vec4 b = blob[i];
         vec2 d = fragPos.xz - b.xy;
         if (dot(d, d) > 40.0) continue;
-        float h = overRoad(i, d);
+        mediump float h = overRoad(i, d);
         if (h > 1.4) continue;
         float c = cos(b.z), s = sin(b.z);
         // into the car's frame: x along the car, y across (world x/z -> sim x/-y)
-        vec2 l = vec2(c * d.x - s * d.y, -s * d.x - c * d.y);
-        vec2 q = abs(l) - vec2(2.35, 0.8);
-        float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+        mediump vec2 l = vec2(c * d.x - s * d.y, -s * d.x - c * d.y);
+        mediump vec2 q = abs(l) - vec2(2.35, 0.8);
+        mediump float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
         if (dist > 1.25) continue;
         if (h < 0.15 && N.y > 0.7) {
             // the ground: dark right under the car, a soft halo round it
-            float core = 1.0 - smoothstep(-0.45, 0.05, dist);
-            float halo = 1.0 - smoothstep(-0.4, 1.2, dist);
+            mediump float core = 1.0 - smoothstep(-0.45, 0.05, dist);
+            mediump float halo = 1.0 - smoothstep(-0.4, 1.2, dist);
             occ.x *= 1.0 - 0.6 * halo - 0.32 * core;
             occ.y *= 1.0 - 0.9 * core;
             // and a patch at each tyre
-            vec2 w = vec2((abs(l.x) - 1.72) / 0.6, (abs(l.y) - 0.72) / 0.42);
+            mediump vec2 w = vec2((abs(l.x) - 1.72) / 0.6, (abs(l.y) - 0.72) / 0.42);
             occ.x *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 1.0, length(w)));
         } else {
             // the car (or anything over the footprint): the low parts and the underside see the dark road
-            float near = 1.0 - smoothstep(0.0, 0.45, dist);
-            float low = 1.0 - smoothstep(0.03, 0.75, h);
-            float down = max(-N.y, 0.0) * (1.0 - smoothstep(0.15, 1.0, h));
+            mediump float near = 1.0 - smoothstep(0.0, 0.45, dist);
+            mediump float low = 1.0 - smoothstep(0.03, 0.75, h);
+            mediump float down = max(-N.y, 0.0) * (1.0 - smoothstep(0.15, 1.0, h));
             occ.x *= 1.0 - near * clamp(0.5 * low + 0.45 * down, 0.0, 0.8);
         }
     }
@@ -378,28 +398,28 @@ vec2 carOcclusion(vec3 N) {
 }
 out vec4 finalColor;
 
-vec3 irradianceSH(vec3 n) {
+mediump vec3 irradianceSH(mediump vec3 n) {
     n = skyRotate(n);
-    float x = n.x, y = n.y, z = n.z;
-    vec3 e = sh[0] * 0.282095 + sh[1] * 0.488603 * y + sh[2] * 0.488603 * z + sh[3] * 0.488603 * x
+    mediump float x = n.x, y = n.y, z = n.z;
+    mediump vec3 e = sh[0] * 0.282095 + sh[1] * 0.488603 * y + sh[2] * 0.488603 * z + sh[3] * 0.488603 * x
            + sh[4] * 1.092548 * x * y + sh[5] * 1.092548 * y * z + sh[6] * 0.315392 * (3.0 * z * z - 1.0)
            + sh[7] * 1.092548 * x * z + sh[8] * 0.546274 * (x * x - y * y);
     return max(e, vec3(0.0));
 }
 
-vec3 specLevel(vec2 uv, int k) {
+mediump vec3 specLevel(vec2 uv, int k) {
     float w = float(512 >> k), h = float(256 >> k), y0 = float(512 - (512 >> k));
     vec2 px = vec2(clamp(uv.x * w, 0.5, w - 0.5), y0 + clamp(uv.y * h, 0.5, h - 0.5));
     return textureLod(specAtlas, px / 512.0, 0.0).rgb;
 }
-vec3 prefiltered(vec3 r, float rough) {
+mediump vec3 prefiltered(vec3 r, mediump float rough) {
     vec2 uv = equirect(r);
     if (rough < 0.06) {
         // clear coat and chrome: the sky itself, sharp, blending into the first blurred level
-        vec3 sharp = textureLod(skyMap, uv, 0.0).rgb;
+        mediump vec3 sharp = textureLod(skyMap, uv, 0.0).rgb;
         return mix(sharp, specLevel(uv, 0), rough / 0.06) * specScale;
     }
-    float l = clamp(rough, 0.0, 1.0) * 5.0;
+    mediump float l = clamp(rough, 0.0, 1.0) * 5.0;
     int k = int(floor(l));
     return mix(specLevel(uv, k), specLevel(uv, min(k + 1, 5)), l - float(k)) * specScale;
 }
@@ -408,37 +428,49 @@ vec3 prefiltered(vec3 r, float rough) {
 R"(
 // What a car's paint mirrors: the sky, darker just over the horizon where stands and trees are in its way, and
 // under it the road (road: the light it sends up, times pi).
-vec3 carMirror(vec3 r, float rough, vec3 road) {
+mediump vec3 carMirror(vec3 r, mediump float rough, mediump vec3 road) {
     float soft = 0.05 + 0.4 * rough;
-    vec3 sky = prefiltered(vec3(r.x, max(r.y, 0.03), r.z), rough) * mix(0.55, 1.0, smoothstep(0.0, 0.28 + soft, r.y));
+    mediump vec3 sky = prefiltered(vec3(r.x, max(r.y, 0.03), r.z), rough) * mix(0.55, 1.0, smoothstep(0.0, 0.28 + soft, r.y));
     return mix(road / PI, sky, smoothstep(-soft, soft, r.y));
 }
 
 // Karis' analytic fit of the split-sum environment BRDF.
-vec2 envBRDF(float rough, float NoV) {
-    const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
-    const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-    vec4 r = rough * c0 + c1;
-    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+mediump vec2 envBRDF(mediump float rough, mediump float NoV) {
+    const mediump vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+    const mediump vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    mediump vec4 r = rough * c0 + c1;
+    mediump float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-float D_GGX(float NoH, float a) {
+#if defined(PHONE) && !defined(CAR)
+// In half floats 1 - NoH * NoH is mostly rounding error near a highlight; the cross product gives it without the subtraction.
+// (The form of Filament's surface_brdf.fs, github.com/google/filament, Apache License 2.0.)
+mediump float D_GGX(mediump vec3 n, mediump vec3 h, mediump float NoH, mediump float a) {
+    mediump vec3 c = cross(n, h);
+    // (NoH is cut off at 0: the crown of a tree may have its normal turned right away from the light, where c is short as well)
+    mediump float b = NoH * a, k = a / max((NoH > 0.0 ? dot(c, c) : 1.0) + b * b, 1e-6);
+    return min(k * k * (1.0 / PI), 65504.0);
+}
+#else
+float D_GGX(vec3 n, vec3 h, float NoH, float a) {
     float a2 = a * a;
     float d = NoH * NoH * (a2 - 1.0) + 1.0;
     return a2 / max(PI * d * d, 1e-9);  // (d can round to 0 on a mirror finish, and infinity times no light is NaN)
 }
+#endif
+// (in full precision everywhere: the divisor gets smaller than half floats go)
 float V_Smith(float NoV, float NoL, float a) {
     float k = a * 0.5;
     return 0.25 / ((NoV * (1.0 - k) + k) * (NoL * (1.0 - k) + k));
 }
 // (with the sun right behind the camera VoH rounds to more than 1; without the clamp that is NaN: black squares on cars)
-vec3 F_Schlick(vec3 f0, float VoH) { return f0 + (1.0 - f0) * pow(clamp(1.0 - VoH, 0.0, 1.0), 5.0); }
+mediump vec3 F_Schlick(mediump vec3 f0, mediump float VoH) { return f0 + (1.0 - f0) * pow(clamp(1.0 - VoH, 0.0, 1.0), 5.0); }
 
 // Each tap is a hardware 2x2 comparison (linear-filtered depth compare), so a 3x3
 // pattern of them is a soft 4x4 filter.
 // r: taps each way, spread: texels between them (up to 2 without gaps). rim: 0 inside, 1 at the map's border and beyond.
-float shadowIn(sampler2DShadow map, mat4 vp, vec3 n, float offset, float bias, int r, float spread, out float rim) {
+mediump float shadowIn(sampler2DShadow map, mat4 vp, vec3 n, float offset, float bias, int r, float spread, out mediump float rim) {
     vec4 lp = vp * vec4(fragPos + n * offset, 1.0);
     vec3 p = lp.xyz / lp.w * 0.5 + 0.5;
     vec2 m = abs(p.xy - 0.5);
@@ -456,10 +488,10 @@ float shadowIn(sampler2DShadow map, mat4 vp, vec3 n, float offset, float bias, i
     }
 #endif
 #endif
-    float lit = 0.0, count = 0.0;
+    mediump float lit = 0.0, count = 0.0;
     for (int x = -r; x <= r; ++x)
         for (int y = -r; y <= r; ++y) {
-            float w = float((r + 1 - abs(x)) * (r + 1 - abs(y)));  // (a tent, so that the edge fades evenly)
+            mediump float w = float((r + 1 - abs(x)) * (r + 1 - abs(y)));  // (a tent, so that the edge fades evenly)
             lit += w * texture(map, vec3(p.xy + vec2(x, y) * texel * spread, p.z - bias));
             count += w;
         }
@@ -469,8 +501,8 @@ float shadowIn(sampler2DShadow map, mat4 vp, vec3 n, float offset, float bias, i
 // Two cascades: the sharp one near the camera, then the coarse one out to ~1 km, one fading into the other; and over
 // them the cars near the one in view, from their own fine map (about 1 cm a texel, a tight
 // bias so the shadow reaches in under the floor, and a wide filter for a soft edge).
-float shadow(vec3 n) {
-    float rim, sc = 1.0;
+mediump float shadow(vec3 n) {
+    mediump float rim, sc = 1.0;
     if (carShadow != 0) {
         float up = clamp(dot(n, normalize(sunDir)), 0.0, 1.0);
         // (the car's own skin needs the whole width of the filter, or it shades itself in fine stripes)
@@ -488,9 +520,9 @@ float shadow(vec3 n) {
 #endif
         sc = mix(sc, 1.0, rim);
     }
-    float s = shadowIn(shadowMap0, lightVP[0], n, 0.08, 0.00008, 1, 1.9, rim);
+    mediump float s = shadowIn(shadowMap0, lightVP[0], n, 0.08, 0.00008, 1, 1.9, rim);
     if (rim > 0.0) {
-        float none;
+        mediump float none;
         s = mix(s, shadowIn(shadowMap1, lightVP[1], n, 0.5, 0.00006, 0, 1.0, none), rim);
     }
     return min(sc, s);
@@ -504,9 +536,9 @@ float hash(vec2 p) {
 }
 // Tiling noise (512 x 512, made in init): R and G broad fractal noise, evenly spread over 0..1; B plain value
 // noise, 64 cells a tile; A tyre marks. One fetch replaces a dozen arithmetic hashes.
-float vnoise(vec2 p) { return texture(noiseMap, p * (1.0 / 64.0)).b; }
+mediump float vnoise(vec2 p) { return texture(noiseMap, p * (1.0 / 64.0)).b; }
 // Tyre marks along the road, 0..1: metres from the line they follow, metres along.
-float tyreMarks(vec2 p) { return texture(noiseMap, vec2(p.x / 10.24 + 0.5, p.y / 96.0)).a; }
+mediump float tyreMarks(vec2 p) { return texture(noiseMap, vec2(p.x / 10.24 + 0.5, p.y / 96.0)).a; }
 // How far the racing line is from the middle of the track, m: 20 m in red, the last 8 bits of it in alpha.
 float grooveAt() { return (fragColor.r + fragColor.a / 255.0 - 0.5) * 20.0; }
 
@@ -515,27 +547,35 @@ WEATHER_FUNCTIONS
 #else
 #define sunC sunColor
 #endif
-struct Surface { vec3 albedo; vec3 n; vec3 orm; };
+struct Surface { mediump vec3 albedo; mediump vec3 n; mediump vec3 orm; };
 
 // one texture layer; the normal map only where it is large enough to see
-void sampleLayer(sampler2D a, sampler2D nm, sampler2D o, float scale, vec3 lt, float w, bool detail, inout Surface s) {
+void sampleLayer(mediump sampler2D a, mediump sampler2D nm, mediump sampler2D o, float scale, mediump vec3 lt, mediump float w, bool detail, inout Surface s) {
     if (w <= 0.001) return;
     vec2 uv = fragUV / scale;
-    vec3 al = texture(a, uv).rgb;
+    mediump vec3 al = texture(a, uv).rgb;
     if (detile != 0) al *= 0.84 + 0.26 * texture(noiseMap, fragPos.xz * 0.0045).r;
     s.albedo += pow(al, vec3(2.2)) * lt * w;
+#ifdef FLAT
+    // (no normal map; the other one often is a single colour)
+    mediump vec3 finish = vec3(1.0);
+    if (ormMap != 0) finish = texture(o, uv).rgb;
+    s.n.z += w;
+    s.orm += finish * w;
+#else
     s.n += (detail ? texture(nm, uv).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0)) * w;
     s.orm += texture(o, uv).rgb * w;
+#endif
 }
 
 // ---- the ground. Its textures only give the grain, divided by their mean colour (layerTint); the colour itself
 // is layerMean, varied here. Far off the grain is not fetched at all.
-vec3 grain(sampler2D t, vec2 uv, vec3 norm, float amount) {
-    vec3 c = texture(t, uv).rgb;
+mediump vec3 grain(mediump sampler2D t, vec2 uv, mediump vec3 norm, mediump float amount) {
+    mediump vec3 c = texture(t, uv).rgb;
     return mix(vec3(1.0), c * c * norm, amount);
 }
 // a stripe of half-width w metres at distance d, faded out as it gets thinner than a pixel (px metres)
-float stripe(float d, float w, float px) {
+mediump float stripe(float d, float w, float px) {
     return clamp((w - abs(d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / px);
 }
 
@@ -545,32 +585,32 @@ void groundLand(float dist, inout Surface s) {
     vec2 p = fragPos.xz;
     float edge = fragUV.x, beyond = fragUV.y;
     float px = clamp(fwidth(edge), 1e-3, 50.0);
-    vec4 a = texture(noiseMap, p * 0.00239), b = texture(noiseMap, p.yx * 0.0189 + 0.3);
+    mediump vec4 a = texture(noiseMap, p * 0.00239), b = texture(noiseMap, p.yx * 0.0189 + 0.3);
     vec2 pw = fwidth(p);
     b = mix(b, vec4(0.5), 0.8 * smoothstep(0.2, 1.0, max(pw.x, pw.y)));  // (from high up its 53 m tile would show)
-    float wear = fragColor.r, earth = fragColor.g;
-    float sd = (fragColor.b - 0.5) * 8.0 + (b.g - 0.5) * 0.4 + (b.b - 0.5) * 0.25;
-    float e = max(0.05, 0.7 * px);
-    float gravel = smoothstep(-e, e, sd);
-    float cmix = useColorMap != 0 ? smoothstep(colorMapRange.x, colorMapRange.y, dist) : 0.0;
+    mediump float wear = fragColor.r, earth = fragColor.g;
+    mediump float sd = (fragColor.b - 0.5) * 8.0 + (b.g - 0.5) * 0.4 + (b.b - 0.5) * 0.25;
+    mediump float e = max(0.05, 0.7 * px);
+    mediump float gravel = smoothstep(-e, e, sd);
+    mediump float cmix = useColorMap != 0 ? smoothstep(colorMapRange.x, colorMapRange.y, dist) : 0.0;
     if (cmix > 0.0) {
         // the distant mesh is too coarse for these: a baked map of them takes over
-        vec3 c = texture(colorMap, (p - colorMapRect.xy) * colorMapRect.zw).rgb;
+        mediump vec3 c = texture(colorMap, (p - colorMapRect.xy) * colorMapRect.zw).rgb;
         wear *= 1.0 - cmix;
         earth = mix(earth, c.g, cmix);
         gravel = mix(gravel, c.b, cmix);
     }
 
     // grass: green, with drier and clover patches; mown in bands along the track, long and dull behind the barrier
-    float wild = smoothstep(-0.4, 2.5, beyond + (b.b - 0.5) * 3.0);
+    mediump float wild = smoothstep(-0.4, 2.5, beyond + (b.b - 0.5) * 3.0);
     // (broad and soft: small strong patches look like camouflage from the air)
-    vec4 m = texture(noiseMap, p.yx * 0.0053 + 0.71);
-    float dry = smoothstep(0.35, 1.10, a.r * 0.62 + m.g * 0.28 + b.g * 0.10 + landParams.x);
-    vec3 g = mix(layerMean[0], vec3(0.094, 0.098, 0.036) * (0.90 + 0.12 * m.b + 0.08 * b.g), wild * landParams.z);
+    mediump vec4 m = texture(noiseMap, p.yx * 0.0053 + 0.71);
+    mediump float dry = smoothstep(0.35, 1.10, a.r * 0.62 + m.g * 0.28 + b.g * 0.10 + landParams.x);
+    mediump vec3 g = mix(layerMean[0], vec3(0.094, 0.098, 0.036) * (0.90 + 0.12 * m.b + 0.08 * b.g), wild * landParams.z);
     g = mix(g, vec3(0.122, 0.112, 0.045), 0.62 * dry);
     g *= mix(vec3(1.0), vec3(0.88, 0.94, 0.90), smoothstep(0.45, 0.95, m.r) * (1.0 - dry));
     // (the mower's stripes lean one way, then the other: one paler and yellower, one darker and bluer)
-    float band = smoothstep(0.47, 0.53, abs(fract(edge * 0.19) - 0.5) * 2.0) - 0.5;
+    mediump float band = smoothstep(0.47, 0.53, abs(fract(edge * 0.19) - 0.5) * 2.0) - 0.5;
     g *= 1.0 + vec3(0.32, 0.26, 0.15) * band * (1.0 - wild) * (1.0 - smoothstep(0.5, 2.0, px));
     g *= (0.91 + 0.18 * a.g) * (1.0 + (0.07 + 0.07 * wild) * (b.b - 0.5));
     if (landParams.y > 0.0 && beyond > 45.0) {
@@ -580,40 +620,40 @@ void groundLand(float dist, inout Surface s) {
         q.x += 5.0 * hash(vec2(floor(q.y), 2.0));  // (rows of fields, each row shifted)
         vec2 cell = floor(q), f = 0.5 - abs(fract(q) - 0.5);
         float h = hash(cell), k = landParams.y * smoothstep(45.0, 80.0, beyond);
-        vec3 crop = h < 0.35 ? g : h < 0.55 ? vec3(0.185, 0.150, 0.070) : h < 0.78 ? vec3(0.050, 0.082, 0.028) : vec3(0.125, 0.125, 0.052);
+        mediump vec3 crop = h < 0.35 ? g : h < 0.55 ? vec3(0.185, 0.150, 0.070) : h < 0.78 ? vec3(0.050, 0.082, 0.028) : vec3(0.125, 0.125, 0.052);
         g = mix(g, crop * (0.85 + 0.3 * b.r), k * 0.8);
         g = mix(g, vec3(0.030, 0.042, 0.018), k * 0.85 * step(0.4, fract(h * 7.3)) * (1.0 - smoothstep(0.7, 2.6, min(f.x * 210.0, f.y * 140.0) + b.b)));
     }
 
     // earth: worn along the tarmac, in ruts where cars run wide, and the dark floor of the woods
-    float bare = smoothstep(0.3, 0.7, earth + ((b.b - 0.5) * 0.5 + (b.g - 0.5) * 0.5) * smoothstep(0.0, 0.3, earth));
+    mediump float bare = smoothstep(0.3, 0.7, earth + ((b.b - 0.5) * 0.5 + (b.g - 0.5) * 0.5) * smoothstep(0.0, 0.3, earth));
     // (the foot of the barrier, where nobody mows)
     bare = max(bare, 0.75 * (1.0 - smoothstep(0.1, 0.9, abs(beyond + 0.1) + (b.r - 0.5) * 0.9)) * smoothstep(0.35, 0.7, b.g + 0.4 * (a.r - 0.5)));
     if (edge < 6.0) {
         float wob = edge + (b.r - 0.5) * 0.7;
-        float rut = max(stripe(wob - 1.9, 0.2, max(px, 0.12)), stripe(wob - 3.6, 0.2, max(px, 0.12)));
+        mediump float rut = max(stripe(wob - 1.9, 0.2, max(px, 0.12)), stripe(wob - 3.6, 0.2, max(px, 0.12)));
         bare = max(bare, wear * max(0.75 * rut, 0.8 * (1.0 - smoothstep(1.4, 4.2, edge + (b.g - 0.5) * 2.4))));
         bare = max(bare, 0.6 * (1.0 - smoothstep(0.2, 1.5, edge + (b.g - 0.5) * 1.3)));
     }
-    vec3 d = mix(layerMean[1], vec3(0.066, 0.052, 0.034), smoothstep(3.0, 14.0, beyond) * smoothstep(0.45, 0.85, earth)) * (0.8 + 0.4 * b.r);
+    mediump vec3 d = mix(layerMean[1], vec3(0.066, 0.052, 0.034), smoothstep(3.0, 14.0, beyond) * smoothstep(0.45, 0.85, earth)) * (0.8 + 0.4 * b.r);
 
     // gravel: raked along the track, dirtier at its border
     float along = edge + (b.r - 0.5) * 1.2;
-    float rake = sin(along * 12.6) * (1.0 - smoothstep(0.06, 0.2, px)) * 0.10
+    mediump float rake = sin(along * 12.6) * (1.0 - smoothstep(0.06, 0.2, px)) * 0.10
                + (abs(fract(along * 0.4) - 0.5) - 0.25) * 0.22 * (1.0 - smoothstep(0.6, 2.0, px));
-    vec3 v = layerMean[2] * (0.88 + 0.24 * b.g) * (1.0 + rake) * mix(0.72, 1.0, smoothstep(0.0, 1.2, sd + 4.0 * cmix));
+    mediump vec3 v = layerMean[2] * (0.88 + 0.24 * b.g) * (1.0 + rake) * mix(0.72, 1.0, smoothstep(0.0, 1.2, sd + 4.0 * cmix));
 
-    float wg = (1.0 - bare) * (1.0 - gravel), wd = bare * (1.0 - gravel);
+    mediump float wg = (1.0 - bare) * (1.0 - gravel), wd = bare * (1.0 - gravel);
     s.n = vec3(0.0, 0.0, 1.0);
     if (dist < 130.0) {
-        float k = 1.0 - smoothstep(70.0, 130.0, dist);
+        mediump float k = 1.0 - smoothstep(70.0, 130.0, dist);
         bool near = dist < 40.0;
-        float kn = 1.0 - smoothstep(20.0, 40.0, dist);
+        mediump float kn = 1.0 - smoothstep(20.0, 40.0, dist);
         vec2 u0 = p / (layerScale.x * (beyond > 0.7 ? 1.7 : 1.0)), u1 = p / layerScale.y, u2 = p / layerScale.z;
         if (wg > 0.01) {
             g *= grain(albedo0, u0, layerTint[0], k * (1.0 - 0.45 * smoothstep(12.0, 70.0, dist)));
             // tufts and clippings, a hand to a stride across; coarser where nobody mows
-            vec4 t = texture(noiseMap, p * mix(0.19, 0.13, step(0.7, beyond)) + 0.17);
+            mediump vec4 t = texture(noiseMap, p * mix(0.19, 0.13, step(0.7, beyond)) + 0.17);
             g *= 1.0 + k * mix(0.38, 0.60, wild) * vec3(1.05, 1.0, 0.8) * (0.55 * t.g + 0.45 * t.b - 0.5);
             if (near) s.n.xy += (texture(normal0, u0).xy * 2.0 - 1.0) * wg * kn;
         }
@@ -636,9 +676,9 @@ R"(
 void groundTarmac(float dist, inout Surface s) {
     vec2 uv = fragUV, p = fragPos.xz;
     float px = max(fwidth(uv.x), 1e-3), py = max(fwidth(uv.y), 1e-3);
-    vec4 b = texture(noiseMap, p * 0.0151);
-    vec3 c = layerMean[0] * (0.89 + 0.22 * b.r);
-    float rough = 0.92;
+    mediump vec4 b = texture(noiseMap, p * 0.0151);
+    mediump vec3 c = layerMean[0] * (0.89 + 0.22 * b.r);
+    mediump float rough = 0.92;
     bool track = ground == 2;
 
     // laid in lanes, resurfaced in lengths: each its own grey, with a seam between
@@ -653,15 +693,15 @@ void groundTarmac(float dist, inout Surface s) {
     if (track) {
         // the racing line: a dark band where the cars run, two wheel tracks in it, streaked along the road
         float x = uv.x - grooveAt();
-        vec4 r = texture(noiseMap, vec2(x * 0.105, uv.y * 0.0023));
+        mediump vec4 r = texture(noiseMap, vec2(x * 0.105, uv.y * 0.0023));
         float ax = abs(x) - 0.78;
-        float core = exp(-x * x * 0.17), wheels = exp(-ax * ax * 5.0);
-        float rub = fragColor.g * (0.72 * core + 0.28 * wheels) * (0.62 + 0.76 * r.r);
+        mediump float core = exp(-x * x * 0.17), wheels = exp(-ax * ax * 5.0);
+        mediump float rub = fragColor.g * (0.72 * core + 0.28 * wheels) * (0.62 + 0.76 * r.r);
         c *= 1.0 - 0.60 * clamp(rub, 0.0, 1.0);
         // tyre marks: long smooth bands, most of them into the corners
         c *= 1.0 - 0.62 * (0.10 + 0.90 * fragColor.b) * tyreMarks(vec2(x, uv.y));
         // off the line: dust and marbles, paler and browner towards the edges
-        float dust = smoothstep(2.2, 6.5, abs(x)) * (0.45 + 0.55 * b.g);
+        mediump float dust = smoothstep(2.2, 6.5, abs(x)) * (0.45 + 0.55 * b.g);
         c = mix(c, vec3(0.185, 0.168, 0.142), 0.34 * dust);
         rough -= 0.10 * clamp(rub, 0.0, 1.0);
     } else {
@@ -670,7 +710,7 @@ void groundTarmac(float dist, inout Surface s) {
     }
 
     if (dist < 110.0) {
-        float k = 1.0 - smoothstep(55.0, 110.0, dist);
+        mediump float k = 1.0 - smoothstep(55.0, 110.0, dist);
         // the aggregate, and close by the single stones in it (no cracks or square repairs: a racing road has
         // neither, and under a car a repair reads as a broken shadow)
         vec2 u = uv / layerScale.x;
@@ -685,9 +725,9 @@ void groundTarmac(float dist, inout Surface s) {
 
 // White lines: thermoplastic gone grey, worn through where wheels cross it.
 void groundPaint(float dist, inout Surface s) {
-    vec4 b = texture(noiseMap, fragPos.xz * 0.043);
-    vec4 r = texture(noiseMap, vec2(fragUV.x * 0.21, fragUV.y * 0.011));
-    vec3 c = layerMean[0] * (0.74 + 0.30 * b.r);
+    mediump vec4 b = texture(noiseMap, fragPos.xz * 0.043);
+    mediump vec4 r = texture(noiseMap, vec2(fragUV.x * 0.21, fragUV.y * 0.011));
+    mediump vec3 c = layerMean[0] * (0.74 + 0.30 * b.r);
     c = mix(c, vec3(0.15, 0.147, 0.14), 0.65 * smoothstep(0.66, 0.92, b.b * 0.5 + r.r * 0.5));
     if (dist < 60.0) c *= grain(albedo0, fragUV / layerScale.x, layerTint[0], 0.6 * (1.0 - smoothstep(30.0, 60.0, dist)));
     s.albedo = c;
@@ -712,11 +752,15 @@ void main() {
         } else if (a < alphaCut) discard;
     }
 #endif
-    vec3 wts = layers > 1 ? fragColor.rgb : vec3(1.0, 0.0, 0.0);
+    mediump vec3 wts = layers > 1 ? fragColor.rgb : vec3(1.0, 0.0, 0.0);
     wts /= max(wts.r + wts.g + wts.b, 1e-4);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0));
     float camDist = length(viewPos - fragPos);
     bool detail = camDist < 90.0;
+#ifdef ROAD
+    if (ground == 4) groundPaint(camDist, s);
+    else groundTarmac(camDist, s);
+#else
     if (ground == 1) groundLand(camDist, s);
     else if (ground == 4) groundPaint(camDist, s);
     else if (ground != 0) groundTarmac(camDist, s);
@@ -725,52 +769,57 @@ void main() {
         if (layers > 1) sampleLayer(albedo1, normal1, orm1, layerScale.y, layerTint[1], wts.g, detail, s);
         if (layers > 2) sampleLayer(albedo2, normal2, orm1, layerScale.z, layerTint[2], wts.b, detail, s);
     }
-    vec3 albedo = s.albedo * tint;
+#endif
+    mediump vec3 albedo = s.albedo * tint;
     if (vertexTint != 0) albedo *= fragColor.rgb;
-    float grimeDust = 0.0;
+    mediump float grimeDust = 0.0;
     if (grime > 0.0) {
         // kerbs: fresh paint, a little dusty in patches; tyre rubber only where the racing line runs over them.
         // fragColor: g how far out from the road (1.25 m the full range), b how much they are driven on here
         float out_ = fragColor.g * 1.25;
-        vec4 k = texture(noiseMap, vec2(out_ * 0.31, fragUV.y * 0.0041));  // long streaks along the road
-        float dusty = grime * smoothstep(0.45, 1.0, texture(noiseMap, fragPos.xz * 0.021).g);
+        mediump vec4 k = texture(noiseMap, vec2(out_ * 0.31, fragUV.y * 0.0041));  // long streaks along the road
+        mediump float dusty = grime * smoothstep(0.45, 1.0, texture(noiseMap, fragPos.xz * 0.021).g);
         albedo = mix(albedo, vec3(0.30, 0.28, 0.25), 0.16 * dusty);
         float d = (out_ - 0.42) / 0.42;
-        float rubber = grime * fragColor.b * exp(-d * d) * (0.5 + 0.5 * smoothstep(0.25, 0.75, k.r));
+        mediump float rubber = grime * fragColor.b * exp(-d * d) * (0.5 + 0.5 * smoothstep(0.25, 0.75, k.r));
         albedo = mix(albedo, vec3(0.030, 0.029, 0.028), 0.88 * rubber);
         grimeDust = 0.5 + 0.3 * rubber;  // (paint is matt: no sheen of sky over the colours)
     }
-    float ao = s.orm.r * (decal != 0 || ground == 2 ? 1.0 : fragColor.a);
-    float rough = clamp(mix(s.orm.g * roughMul, 0.95, grimeDust * 0.6), 0.04, 1.0);
-    float metal = clamp(s.orm.b * metalMul, 0.0, 1.0);
+    mediump float ao = s.orm.r * (decal != 0 || ground == 2 ? 1.0 : fragColor.a);
+    mediump float rough = clamp(mix(s.orm.g * roughMul, 0.95, grimeDust * 0.6), 0.04, 1.0);
+    mediump float metal = clamp(s.orm.b * metalMul, 0.0, 1.0);
 #ifdef WEATHER
     // ---- wet ground and floodlights: works on the surface sampled above, whatever it is
-    vec3 glowCol = glowOf(albedo);
-    float flood = 0.0, film = 0.0;
+    mediump vec3 glowCol = glowOf(albedo);
+    mediump float flood = 0.0, film = 0.0;
     wetSurface(camDist, albedo, s.n, rough, metal, flood, film);
-    vec3 sunC = sunColor * mix(1.0, flood, floodFill.a);
-    float fan = (ground > 0 || grime > 0.0) && floodFill.a > 0.0 && blobCount > 0 && camDist < 160.0 ? lampShade() : 1.0;
+    mediump vec3 sunC = sunColor * mix(1.0, flood, floodFill.a);
+    mediump float fan = (ground > 0 || grime > 0.0) && floodFill.a > 0.0 && blobCount > 0 && camDist < 160.0 ? lampShade() : 1.0;
 #endif
 
     // (interpolated normals and tangents may cancel out or line up: no division by zero then)
-    vec3 Ng = dot(fragNormal, fragNormal) > 1e-12 ? normalize(fragNormal) : vec3(0.0, 1.0, 0.0);
-    vec3 N = !gl_FrontFacing && translucency <= 0.0 ? -Ng : Ng;  // (leaves carry the crown\'s normal on both faces)
-    vec2 carOcc = blobCount > 0 ? carOcclusion(N) : vec2(1.0);
+    NORMAL vec3 Ng = dot(fragNormal, fragNormal) > LEAST(1e-12) ? normalize(fragNormal) : vec3(0.0, 1.0, 0.0);
+    NORMAL vec3 N = !gl_FrontFacing && translucency <= 0.0 ? -Ng : Ng;  // (leaves carry the crown\'s normal on both faces)
+    mediump vec2 carOcc = blobCount > 0 ? carOcclusion(N) : vec2(1.0);
     ao *= carOcc.x;
-    vec3 T = fragTangent.xyz - N * dot(N, fragTangent.xyz);
-    if (!(dot(T, T) > 1e-8)) T = cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+#ifdef FLAT
+    NORMAL vec3 n = N;
+#else
+    NORMAL vec3 T = fragTangent.xyz - N * dot(N, fragTangent.xyz);
+    if (!(dot(T, T) > LEAST(1e-8))) T = cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
     T = normalize(T);
-    vec3 B = cross(N, T) * fragTangent.w;
-    vec3 tn = s.n;
+    NORMAL vec3 B = cross(N, T) * fragTangent.w;
+    mediump vec3 tn = s.n;
     tn.xy *= normalStrength;
-    vec3 n = normalize(mat3(T, B, N) * tn);
+    NORMAL vec3 n = normalize(mat3(T, B, N) * tn);
+#endif
 
     vec3 V = normalize(viewPos - fragPos);
-    float NoV = clamp(dot(n, V), 1e-4, 1.0);  // (a dot product of unit vectors can round to more than 1, and pow() of less than 0 is NaN)
+    NORMAL float NoV = clamp(dot(n, V), 1e-4, 1.0);  // (a dot product of unit vectors can round to more than 1, and pow() of less than 0 is NaN)
     // paint under lacquer hardly reflects by itself: there is next to no step in the refractive index
-    vec3 f0 = mix(vec3(0.04 - 0.034 * clearcoat), albedo, metal);
-    vec3 diffuseColor = albedo * (1.0 - metal);
-    float a = rough * rough;
+    mediump vec3 f0 = mix(vec3(0.04 - 0.034 * clearcoat), albedo, metal);
+    mediump vec3 diffuseColor = albedo * (1.0 - metal);
+    mediump float a = rough * rough;
 
     // sun
     vec3 L = normalize(sunDir);
@@ -779,66 +828,66 @@ void main() {
     float NoL = clamp(dot(n, L), 0.0, 1.0);
     float NoH = clamp(dot(n, H), 0.0, 1.0), VoH = clamp(dot(V, H), 0.0, 1.0);
     vec3 col = vec3(0.0);
-    float shRaw = (NoL > 0.0 || translucency > 0.0) ? shadow(Ng) : 0.0;
+    mediump float shRaw = (NoL > 0.0 || translucency > 0.0) ? shadow(Ng) : 0.0;
     if (translucency > 0.0) shRaw = 0.22 + 0.78 * shRaw;  // light finds its way through a crown
 #ifdef WEATHER
     if (ground > 0 || grime > 0.0) shRaw = mix(shRaw, mix(shRaw, 1.0, 0.6) * fan, floodFill.a);
 #endif
-    float sh = (NoL > 0.0 ? shRaw : 0.0) * carOcc.y;
+    mediump float sh = (NoL > 0.0 ? shRaw : 0.0) * carOcc.y;
     // the shading normal can face the sun when the surface does not: no light there
     sh *= smoothstep(-0.05, 0.05, dot(Ng, L));
-    vec3 F = F_Schlick(f0, VoH);
-    vec3 spec = D_GGX(NoH, a) * V_Smith(NoV, NoL, a) * F;
-    vec3 kd = (1.0 - F) * diffuseColor / PI;
-    float Fc = 0.04 + 0.96 * pow(1.0 - VoH, 5.0);
+    mediump vec3 F = F_Schlick(f0, VoH);
+    vec3 spec = D_GGX(n, H, NoH, a) * V_Smith(NoV, NoL, a) * F;
+    mediump vec3 kd = (1.0 - F) * diffuseColor / PI;
+    mediump float Fc = 0.04 + 0.96 * pow(1.0 - VoH, 5.0);
     float ac = ccRough * ccRough;
-    float cc = clearcoat * D_GGX(NoH, ac) * V_Smith(NoV, NoL, ac) * Fc;
+    float cc = clearcoat * D_GGX(n, H, NoH, ac) * V_Smith(NoV, NoL, ac) * Fc;
     col += (kd + spec) * (1.0 - clearcoat * Fc) * sunC * NoL * sh + cc * sunC * NoL * sh;
     if (translucency > 0.0) {
         // light through the leaves: the shady side of a tree glows a little towards the sun
-        float back = max(dot(-n, L), 0.0) * (0.5 + 0.5 * pow(max(dot(-V, L), 0.0), 4.0));
+        mediump float back = max(dot(-n, L), 0.0) * (0.5 + 0.5 * pow(max(dot(-V, L), 0.0), 4.0));
         col += diffuseColor / PI * sunC * back * translucency * shRaw * fragColor.a;
     }
 
     // sky: diffuse from the SH, reflections from the prefiltered atlas
-    vec3 E = irradianceSH(n);
+    mediump vec3 E = irradianceSH(n);
 #ifdef LEAN
-    vec3 blurred = E;  // (next to nothing is lost by taking the light from the normal's side for a rough reflection)
+    mediump vec3 blurred = E;  // (next to nothing is lost by taking the light from the normal's side for a rough reflection)
 #else
-    vec3 blurred = rough > 0.8 ? irradianceSH(reflect(-V, n)) : vec3(0.0);
+    mediump vec3 blurred = rough > 0.8 ? irradianceSH(reflect(-V, n)) : vec3(0.0);
 #endif
     // a car stands on tarmac, not on the ground of the sky picture (a meadow, which turned its lower parts olive)
-    vec3 road = vec3(0.0);
+    mediump vec3 road = vec3(0.0);
     if (clearcoat > 0.0) {
         road = 0.13 * (irradianceSH(vec3(0.0, 1.0, 0.0)) + sunC * max(L.y, 0.0));
         E = mix(E, road, 0.85 * smoothstep(0.1, -0.8, n.y));
     }
 #ifdef WEATHER
-    vec3 fillE = floodFill.rgb * flood * (0.7 + 0.3 * n.y) * (0.35 + 0.65 * fan) * (clearcoat > 0.0 ? 1.0 + 0.9 * floodFill.a : 1.0);  // (a car stands among the lamps: they light all its sides)
+    mediump vec3 fillE = floodFill.rgb * flood * (0.7 + 0.3 * n.y) * (0.35 + 0.65 * fan) * (clearcoat > 0.0 ? 1.0 + 0.9 * floodFill.a : 1.0);  // (a car stands among the lamps: they light all its sides)
     E += fillE;
 #endif
-    vec2 ab = envBRDF(rough, NoV);
+    mediump vec2 ab = envBRDF(rough, NoV);
     vec3 R = reflect(-V, n);
     // reflections of the ground below the horizon are darker than the sky there
-    float horizon = clamp(1.0 + dot(R, Ng) * 1.5, 0.0, 1.0);
+    mediump float horizon = clamp(1.0 + dot(R, Ng) * 1.5, 0.0, 1.0);
     // rough surfaces reflect a blur of the whole sky: the SH irradiance is close enough
     // and saves the reflection lookup
-    vec3 envSpec = (rough > 0.8 ? blurred / PI * specScale : clearcoat > 0.0 ? carMirror(R, rough, road) : prefiltered(R, rough)) * (f0 * ab.x + ab.y) * horizon * horizon;
+    mediump vec3 envSpec = (rough > 0.8 ? blurred / PI * specScale : clearcoat > 0.0 ? carMirror(R, rough, road) : prefiltered(R, rough)) * (f0 * ab.x + ab.y) * horizon * horizon;
 #ifdef WEATHER
     envSpec += fillE * 0.10 * (f0 * ab.x + ab.y);
     if (film > 0.0) envSpec = wetMirror(envSpec, R, f0 * ab.x + ab.y, rough, film, fillE);
 #endif
-    float specAO = clamp(pow(NoV + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao, 0.0, 1.0);
+    mediump float specAO = clamp(pow(NoV + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao, 0.0, 1.0);
     // deeper, cooler shade: inside a shadow only the sky lights a surface, so on a sunny sky pull that
     // light down a bit and towards blue (an overcast sky has no sun to contrast with)
-    float sunStrength = clamp((sunColor.g - 0.8) / 2.5, 0.0, 1.0);
-    float inShade = clamp(1.0 - sh, 0.0, 1.0) * sunStrength;
-    vec3 shadeTint = mix(vec3(1.0), shadeColour, inShade);
-    vec3 amb = diffuseColor * E / PI * ao * (1.0 - shadowDeepen * inShade) * shadeTint + envSpec * specAO;
+    mediump float sunStrength = clamp((sunColor.g - 0.8) / 2.5, 0.0, 1.0);
+    mediump float inShade = clamp(1.0 - sh, 0.0, 1.0) * sunStrength;
+    mediump vec3 shadeTint = mix(vec3(1.0), shadeColour, inShade);
+    mediump vec3 amb = diffuseColor * E / PI * ao * (1.0 - shadowDeepen * inShade) * shadeTint + envSpec * specAO;
     if (clearcoat > 0.0) {
         // (never quite a mirror at a glancing angle, and not as blue as the sky: the team colour has to stay itself)
-        float FcV = 0.04 + 0.50 * pow(1.0 - NoV, 5.0);
-        vec3 c = carMirror(reflect(-V, Ng), ccRough, road);
+        mediump float FcV = 0.04 + 0.50 * pow(1.0 - NoV, 5.0);
+        mediump vec3 c = carMirror(reflect(-V, Ng), ccRough, road);
         c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.55);
         c *= mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02), 0.6);
         amb = amb * (1.0 - clearcoat * FcV) + clearcoat * FcV * c * specAO;
@@ -847,7 +896,7 @@ void main() {
     if (clearcoat > 0.0) {
         // under floodlights lacquer mirrors the lit surroundings: a bright band of barriers and stands, less road, dark sky
         vec3 Rf = reflect(-V, N);
-        float band = 0.14 * smoothstep(0.5, 0.02, abs(Rf.y - 0.06)) + 0.05 * step(Rf.y, 0.0);
+        mediump float band = 0.14 * smoothstep(0.5, 0.02, abs(Rf.y - 0.06)) + 0.05 * step(Rf.y, 0.0);
         amb += clearcoat * fillE * band * (0.05 + 0.95 * pow(max(1.0 - NoV, 0.0), 4.0)) * specAO;
     }
     // (a dry road worn smooth shines a little under the lamps too, looking towards them)
@@ -868,8 +917,8 @@ void main() {
     fogDepth *= fogDepth / (fogDepth + 0.35);  // thin nearby, closing in further off
     fogDepth *= mix(1.0, 0.05 + 0.95 * smoothstep(100.0, 480.0, dist), wet.w);  // in rain it is depth that hides things: the cars close by stay clear
 #endif
-    float fog = 1.0 - exp(-fogDepth);
-    vec3 fogCol = fogColor + sunC * 0.03 * pow(max(dot(-V, L), 0.0), 8.0);
+    mediump float fog = 1.0 - exp(-fogDepth);
+    mediump vec3 fogCol = fogColor + sunC * 0.03 * pow(max(dot(-V, L), 0.0), 8.0);
     col = mix(col, fogCol, fog);
     if (decal != 0) outAlpha = fragColor.a * texture(albedo0, fragUV / layerScale.x).a;
     finalColor = vec4(col, outAlpha);
@@ -878,23 +927,23 @@ void main() {
 
 // What rain and floodlights add to the scene shader (Renderer::Weather): only in the second pair of programs.
 const char* kWeatherFS = R"(
-uniform sampler2D trackMap;   // r floodlight, g racing line, b where water collects, a the road's height
+uniform mediump sampler2D trackMap;   // r floodlight, g racing line, b where water collects, a the road's height
 uniform vec4 trackMapRect;
 uniform vec2 trackMapY;       // lowest height, range
-uniform vec4 wet;             // wetness, dried line, puddles, rain
+uniform mediump vec4 wet;             // wetness, dried line, puddles, rain
 uniform float weatherTime;
-uniform vec4 floodFill;       // rgb: light from all round; a: how much of the directional light is a floodlight
-uniform float glow;
+uniform mediump vec4 floodFill;       // rgb: light from all round; a: how much of the directional light is a floodlight
+uniform mediump float glow;
 uniform vec4 glowRect[3];
-uniform vec3 glowGain;
+uniform mediump vec3 glowGain;
 uniform int lightCount;
 uniform vec3 lightPos[24];
 uniform vec3 lightCol[24];
-uniform vec3 blobTint[12];
+uniform mediump vec3 blobTint[12];
 
-vec3 glowOf(vec3 albedo) {
+mediump vec3 glowOf(mediump vec3 albedo) {
     if (glow <= 0.0) return vec3(0.0);
-    float g = glow;
+    mediump float g = glow;
     for (int i = 0; i < 3; ++i) {
         vec4 r = glowRect[i];
         if (fragUV.x > r.x && fragUV.x < r.z && fragUV.y > r.y && fragUV.y < r.w) g = glowGain[i];
@@ -904,41 +953,41 @@ vec3 glowOf(vec3 albedo) {
 
 // Water on the surface: it fills the pores (darker), then lies on top as a film (smooth) and stands in the low
 // spots (puddles). The racing line dries first. Cars, crowds and leaves are left alone.
-void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rough, inout float metal, out float flood, out float film) {
-    vec4 m = texture(trackMap, (fragPos.xz - trackMapRect.xy) * trackMapRect.zw);
+void wetSurface(float camDist, inout mediump vec3 albedo, inout mediump vec3 tn, inout mediump float rough, inout mediump float metal, out mediump float flood, out mediump float film) {
+    mediump vec4 m = texture(trackMap, (fragPos.xz - trackMapRect.xy) * trackMapRect.zw);
     flood = m.r * (1.0 - 0.85 * smoothstep(7.0, 24.0, fragPos.y - trackMapY.x - m.a * trackMapY.y));
     if (ground == 1) flood *= 0.48;  // the lamps are aimed at the road, not the grass
     if (floodFill.a > 0.0 && clearcoat <= 0.0 && ground == 0 && translucency <= 0.0) {
         // stands, fences and buildings: they face the lamps, which reach them well behind the barrier and high up
-        float high = 1.0 - 0.8 * smoothstep(14.0, 40.0, fragPos.y - trackMapY.x - m.a * trackMapY.y);
+        mediump float high = 1.0 - 0.8 * smoothstep(14.0, 40.0, fragPos.y - trackMapY.x - m.a * trackMapY.y);
         flood = mix(flood, max(flood, 1.12 * pow(m.r, 0.30) * high), floodFill.a);
     }
     if (floodFill.a > 0.0 && ground == 2) {
         // tarmac at night: dark, darker still where the cars run, with its grain and patches drawn harder; paint stays
-        float l = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-        float paint = smoothstep(0.24, 0.42, l);
-        float k = 0.50 * clamp(pow(l / 0.12, 0.30), 0.7, 1.4) * (1.0 - 0.32 * m.g) * (0.86 + 0.28 * vnoise(fragPos.xz * 0.06));
+        mediump float l = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+        mediump float paint = smoothstep(0.24, 0.42, l);
+        mediump float k = 0.50 * clamp(pow(l / 0.12, 0.30), 0.7, 1.4) * (1.0 - 0.32 * m.g) * (0.86 + 0.28 * vnoise(fragPos.xz * 0.06));
         albedo *= mix(vec3(1.0), mix(k * vec3(1.05, 1.0, 0.92), vec3(0.9), paint), floodFill.a);
     }
     film = 0.0;
     if (wet.x <= 0.0 || clearcoat > 0.0 || alphaCut > 0.0) return;
-    float up = abs(normalize(fragNormal).y);
-    float w = wet.x * smoothstep(0.35, 0.85, up);
+    mediump float up = abs(normalize(fragNormal).y);
+    mediump float w = wet.x * smoothstep(0.35, 0.85, up);
     // patches that drain well or badly, and the drier line with a ragged edge
 #ifdef LEAN
-    vec4 wn = texture(noiseMap, fragPos.xz * 0.0033);
-    float broad = wn.r, mid = wn.b, small = wn.g;
+    mediump vec4 wn = texture(noiseMap, fragPos.xz * 0.0033);
+    mediump float broad = wn.r, mid = wn.b, small = wn.g;
 #else
-    float broad = vnoise(fragPos.xz * 0.045), mid = vnoise(fragPos.xz * 0.21), small = vnoise(fragPos.xz * 0.9);
+    mediump float broad = vnoise(fragPos.xz * 0.045), mid = vnoise(fragPos.xz * 0.21), small = vnoise(fragPos.xz * 0.9);
 #endif
     w *= 1.0 - wet.y * smoothstep(0.2, 0.75, m.g + 0.35 * (mid - 0.5));
     w = clamp(w * (0.8 + 0.4 * broad), 0.0, 1.0);
     if (w <= 0.01) return;
-    float soft = ground == 1 ? 1.0 : 0.0;  // grass, earth and gravel take the water in
-    float pores = clamp((rough - 0.4) / 0.45, 0.0, 1.0) * (1.0 - metal);
-    float dark = mix(1.0, mix(0.40, 0.60, soft), min(w * 1.4, 1.0) * pores);
+    mediump float soft = ground == 1 ? 1.0 : 0.0;  // grass, earth and gravel take the water in
+    mediump float pores = clamp((rough - 0.4) / 0.45, 0.0, 1.0) * (1.0 - metal);
+    mediump float dark = mix(1.0, mix(0.40, 0.60, soft), min(w * 1.4, 1.0) * pores);
     // on tarmac the water lies in streaks along the road, thin where the tyres have just pushed it away
-    float thick = 0.6;
+    mediump float thick = 0.6;
     if (ground == 2 || ground == 3) {
         thick = texture(noiseMap, vec2(fragUV.x * 0.085, fragUV.y * 0.0031)).r;
         thick = clamp(thick * 1.1 - 0.15 + 0.40 * wet.z, 0.0, 1.0);
@@ -947,12 +996,12 @@ void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rou
             thick *= 1.0 - 0.75 * exp(-ax * ax * 4.0);
         }
     }
-    float grey = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    mediump float grey = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
     albedo = max(mix(vec3(grey), albedo, 1.0 - 0.22 * w * soft), 0.0) * dark;
     // standing water: broad shapes where the road holds it, broken up by finer noise
-    float hold = m.b * 0.6 + broad * 0.25 + mid * 0.17 + thick * 0.20 + small * 0.06;
-    float level = mix(0.90, 0.52, wet.z);
-    float pool = wet.z > 0.0 ? smoothstep(level, level + 0.07, hold) * smoothstep(0.5, 0.9, w) * (1.0 - 0.75 * soft) : 0.0;
+    mediump float hold = m.b * 0.6 + broad * 0.25 + mid * 0.17 + thick * 0.20 + small * 0.06;
+    mediump float level = mix(0.90, 0.52, wet.z);
+    mediump float pool = wet.z > 0.0 ? smoothstep(level, level + 0.07, hold) * smoothstep(0.5, 0.9, w) * (1.0 - 0.75 * soft) : 0.0;
     pool *= smoothstep(0.93, 0.99, up);
     rough = mix(rough, mix(mix(0.52, 0.17, thick), 0.62, soft), w);
     rough = mix(rough, 0.05, pool);
@@ -971,11 +1020,11 @@ void wetSurface(float camDist, inout vec3 albedo, inout vec3 tn, inout float rou
 
 // What the wet road mirrors: less sky low down, where walls and trees stand in front of it, and the cars, from
 // the same footprints as their contact shadows (a box per car, in the car's colour).
-vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light) {
+mediump vec3 wetMirror(mediump vec3 sky, vec3 R, mediump vec3 spec, mediump float rough, mediump float film, mediump vec3 light) {
     // the skyline: noise at the point the ray reaches some way off, so that it keeps its place beside the road
-    float line = 0.015 + 0.13 * texture(noiseMap, (fragPos.xz + R.xz * 70.0) * 0.0047).g;
-    float blur = 0.012 + 0.16 * rough;
-    vec3 c = sky * mix(1.0, mix(0.26, 1.0, smoothstep(line - blur, line + blur, R.y)), film) * (1.0 - 0.35 * wet.w * film);
+    mediump float line = 0.015 + 0.13 * texture(noiseMap, (fragPos.xz + R.xz * 70.0) * 0.0047).g;
+    mediump float blur = 0.012 + 0.16 * rough;
+    mediump vec3 c = sky * mix(1.0, mix(0.26, 1.0, smoothstep(line - blur, line + blur, R.y)), film) * (1.0 - 0.35 * wet.w * film);
     for (int i = 0; i < blobCount; ++i) {
         vec4 b = blob[i];
         vec2 d = fragPos.xz - b.xy;
@@ -999,7 +1048,7 @@ vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light)
         float up = o.y + r.y * go;
         hit *= exp(-0.17 * go) * (1.0 - smoothstep(0.25, 0.85, up));
         vec2 along = normalize(R.xz);  // (measured from the car: far from the origin the turning of R would tear it into dots)
-        float torn = 0.65 * vnoise(vec2(dot(d, vec2(-along.y, along.x)) * 2.6, dot(d, along) * 0.45))
+        mediump float torn = 0.65 * vnoise(vec2(dot(d, vec2(-along.y, along.x)) * 2.6, dot(d, along) * 0.45))
 #ifdef LEAN
                    + 0.175;
 #else
@@ -1007,7 +1056,7 @@ vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light)
 #endif
         hit *= mix(0.40, 1.0, smoothstep(0.30, 0.66, torn));
         // tyres and floor are what stands lowest, the paint comes above them
-        vec3 body = mix(vec3(0.025), blobTint[i], 0.25 + 0.75 * smoothstep(0.05, 0.38, up));
+        mediump vec3 body = mix(vec3(0.025), blobTint[i], 0.25 + 0.75 * smoothstep(0.05, 0.38, up));
         c = mix(c, body * (irradianceSH(vec3(0.0, 1.0, 0.0)) * 0.5 + light) / PI * spec, hit * film * 0.85);
     }
     return c;
@@ -1015,7 +1064,7 @@ vec3 wetMirror(vec3 sky, vec3 R, vec3 spec, float rough, float film, vec3 light)
 
 // How much of the floodlight gets past the cars to the ground here: every mast near by throws a shadow of its own, each as
 // faint as its share of the light, so that a car stands in a fan of them.
-float lampShade() {
+mediump float lampShade() {
     float all = 0.0, kept = 0.0;
     for (int i = 0; i < blobCount; ++i) {
         vec4 b = blob[i];
@@ -1044,8 +1093,8 @@ float lampShade() {
 }
 
 // Highlights of the lamps and rear lights: a plain GGX lobe each, which wet road draws out into streaks.
-vec3 lampGlints(vec3 n, vec3 V, float rough, float amount) {
-    float a = rough * rough, NoV = max(dot(n, V), 0.02);
+mediump vec3 lampGlints(NORMAL vec3 n, vec3 V, mediump float rough, mediump float amount) {
+    mediump float a = rough * rough, NoV = max(dot(n, V), 0.02);
     vec3 sum = vec3(0.0);
     for (int i = 0; i < lightCount; ++i) {
         vec3 d = lightPos[i] - fragPos;
@@ -1054,7 +1103,7 @@ vec3 lampGlints(vec3 n, vec3 V, float rough, float amount) {
         float nl = dot(n, l);
         if (nl <= 0.0) continue;
         vec3 h = normalize(l + V);
-        float s = D_GGX(max(dot(n, h), 0.0), a) * V_Smith(NoV, nl, a) * (0.03 + 0.97 * pow(1.0 - clamp(dot(V, h), 0.0, 1.0), 5.0));
+        float s = D_GGX(n, h, max(dot(n, h), 0.0), a) * V_Smith(NoV, nl, a) * (0.03 + 0.97 * pow(1.0 - clamp(dot(V, h), 0.0, 1.0), 5.0));
         sum += lightCol[i] * (min(s, 40.0) * nl / d2);
     }
     return min(sum, vec3(12.0)) * amount;
@@ -1104,7 +1153,7 @@ void main() {
 )";
 const char* kSkyFS = R"(
 in vec3 dir;
-uniform sampler2D skyTex;
+uniform mediump sampler2D skyTex;
 uniform float skyScale;
 uniform vec3 sunDir;
 uniform vec3 sunColor;
@@ -1127,32 +1176,35 @@ void main() {
 
 const char* kTonemapFS = R"(#version 330
 in vec2 fragTexCoord;
-uniform sampler2D texture0;
-uniform sampler2D bloomTex;
-uniform float exposure;
-uniform float bloomAmt;
-uniform float grade;
-uniform float glare;
-uniform float vignette;  // 0.35 default
-uniform float neutral;   // 0..1: broadcast grade, no S-curve or warm/cool split, natural saturation
-uniform float saturation;  // 1: as it is
-uniform float contrast;    // 0: as it is; about a mid grey
-uniform float tv;        // 0..1: on top of that, the contrast, colour and warm highlights of a TV broadcast
+uniform mediump sampler2D texture0;
+uniform mediump sampler2D bloomTex;
+uniform mediump float exposure;
+uniform mediump float bloomAmt;
+uniform mediump float grade;
+uniform mediump float glare;
+uniform mediump float vignette;  // 0.35 default
+uniform mediump float neutral;   // 0..1: broadcast grade, no S-curve or warm/cool split, natural saturation
+uniform mediump float saturation;  // 1: as it is
+uniform mediump float contrast;    // 0: as it is; about a mid grey
+uniform mediump float tv;        // 0..1: on top of that, the contrast, colour and warm highlights of a TV broadcast
 uniform sampler2D depthTex;
 uniform vec3 camFwd;      // the camera's axes, right and up scaled by the tan of the half field of view
 uniform vec3 camRightT;
 uniform vec3 camUpT;
 uniform vec3 sunDirW;
-uniform vec3 sunTint;     // the sun's colour, normalised
+uniform mediump vec3 sunTint;     // the sun's colour, normalised
 uniform vec3 sunUV;       // where the sun is on screen (uv, 1 when in front of the camera)
 uniform float aspect;
 out vec4 finalColor;
-vec3 aces(vec3 x) {
-    const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+mediump vec3 aces(mediump vec3 x) {
+#ifdef PHONE
+    x = min(x, vec3(64.0));  // (white long before that; the square of much more does not fit in half floats)
+#endif
+    const mediump float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 void main() {
-    vec3 hdr = texture(texture0, fragTexCoord).rgb * exposure;
+    mediump vec3 hdr = texture(texture0, fragTexCoord).rgb * exposure;
     if (bloomAmt > 0.0) hdr += texture(bloomTex, fragTexCoord).rgb * bloomAmt;  // (the bloom is already in exposed units)
     hdr *= 1.0 - 0.22 * glare;  // the haze look is a stop or so darker, so the sunlit side does not blow out
     if (glare > 0.0) {
@@ -1163,7 +1215,7 @@ void main() {
         hdr += sunTint * (pow(cs, 5.0) * 0.09 + pow(cs, 40.0) * 0.18) * glare;
         if (sunUV.z > 0.5) {
             // the sun itself, if it is not behind something: a bright core, a bloom and ghosts across the frame
-            float vis = 0.0;
+            mediump float vis = 0.0;
             for (int i = 0; i < 8; ++i) {
                 float a = float(i) * 0.785398, r = 0.012 + 0.012 * float(i & 1);
                 vec2 u = sunUV.xy + vec2(cos(a) / aspect, sin(a)) * r;
@@ -1171,7 +1223,7 @@ void main() {
             }
             vec2 dv = (fragTexCoord - sunUV.xy) * vec2(aspect, 1.0);
             float r = length(dv);
-            vec3 g = sunTint * (exp(-r * 9.0) * 0.9 + exp(-r * 2.5) * 0.18);
+            mediump vec3 g = sunTint * (exp(-r * 9.0) * 0.9 + exp(-r * 2.5) * 0.18);
             vec2 axis = (vec2(0.5) - sunUV.xy);
             for (int k = 0; k < 3; ++k) {
                 vec2 gp = sunUV.xy + axis * (0.7 + 0.55 * float(k));
@@ -1182,13 +1234,13 @@ void main() {
             hdr += g * vis * glare;
         }
     }
-    vec3 c = aces(hdr);
+    mediump vec3 c = aces(hdr);
     c = pow(c, vec3(1.0 / 2.2));
     if (glare > 0.0) c = mix(c, c * 0.9 + vec3(0.045, 0.04, 0.033), 0.7 * glare);  // lifted, hazy blacks
     if (grade > 0.0) {
         // a little contrast and colour, cool shade and warm light
-        vec3 g = mix(c, c * c * (3.0 - 2.0 * c), 0.35 * (1.0 - neutral));
-        float luma = dot(g, vec3(0.2126, 0.7152, 0.0722));
+        mediump vec3 g = mix(c, c * c * (3.0 - 2.0 * c), 0.35 * (1.0 - neutral));
+        mediump float luma = dot(g, vec3(0.2126, 0.7152, 0.0722));
         g = mix(vec3(luma), g, mix(mix(1.12, 0.74, glare), 1.0, neutral));  // (muted in the sunny haze look)
         g *= mix(mix(vec3(0.95, 0.98, 1.05), vec3(1.05, 1.01, 0.94), smoothstep(0.12, 0.75, luma)), vec3(1.0), neutral);
         c = mix(c, clamp(g, 0.0, 1.0), grade);
@@ -1196,17 +1248,17 @@ void main() {
     if (tv > 0.0) {
         // deep shadows and bright lights about a mid grey, more colour in what is only half coloured, and the
         // light a touch warm, but white left white
-        vec3 g = mix(c, c * c * (3.0 - 2.0 * c), 0.52);
-        float hi = max(g.r, max(g.g, g.b)), lo = min(g.r, min(g.g, g.b));
-        float luma = dot(g, vec3(0.2126, 0.7152, 0.0722));
+        mediump vec3 g = mix(c, c * c * (3.0 - 2.0 * c), 0.52);
+        mediump float hi = max(g.r, max(g.g, g.b)), lo = min(g.r, min(g.g, g.b));
+        mediump float luma = dot(g, vec3(0.2126, 0.7152, 0.0722));
         g = mix(vec3(luma), g, 1.18 - 0.14 * (hi - lo));
-        float light = smoothstep(0.52, 0.78, luma) * (1.0 - smoothstep(0.86, 0.98, luma)) * smoothstep(-0.12, 0.0, g.r - g.b);  // (not the sky)
+        mediump float light = smoothstep(0.52, 0.78, luma) * (1.0 - smoothstep(0.86, 0.98, luma)) * smoothstep(-0.12, 0.0, g.r - g.b);  // (not the sky)
         g *= mix(vec3(0.990, 0.994, 1.022), vec3(1.030, 1.004, 0.960), light);
         c = mix(c, clamp(g, 0.0, 1.0), tv);
     }
     if (contrast > 0.0) c = mix(c, c * c * (3.0 - 2.0 * c), contrast);
     if (saturation != 1.0) c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, saturation), 0.0, 1.0);
-    vec2 q = fragTexCoord - 0.5;
+    mediump vec2 q = fragTexCoord - 0.5;
     c *= 1.0 - dot(q, q) * vignette;  // a gentle vignette
     finalColor = vec4(c, 1.0);
 }
@@ -1216,23 +1268,23 @@ void main() {
 // picture is sharpened, never past what is there already (no halos). Works on the finished colours, as the eye sees them.
 const char* kUpscaleFS = R"(#version 330
 in vec2 fragTexCoord;
-uniform sampler2D texture0;
+uniform mediump sampler2D texture0;
 uniform vec2 texel;    // of the small picture
-uniform float sharp;
+uniform mediump float sharp;
 out vec4 finalColor;
-float lum(vec3 c) { return dot(c, vec3(0.30, 0.59, 0.11)); }
+mediump float lum(mediump vec3 c) { return dot(c, vec3(0.30, 0.59, 0.11)); }
 void main() {
     vec2 p = fragTexCoord;
-    vec3 m = texture(texture0, p).rgb;
-    vec3 a = texture(texture0, p + texel * vec2(-0.9, -0.9)).rgb, b = texture(texture0, p + texel * vec2(0.9, -0.9)).rgb;
-    vec3 c = texture(texture0, p + texel * vec2(-0.9, 0.9)).rgb, d = texture(texture0, p + texel * vec2(0.9, 0.9)).rgb;
-    float la = lum(a), lb = lum(b), lc = lum(c), ld = lum(d);
-    vec2 g = vec2(lb + ld - la - lc, lc + ld - la - lb);
-    float len = length(g);
-    vec2 t = len > 0.001 ? vec2(-g.y, g.x) / len : vec2(0.0);
-    vec3 along = 0.5 * (texture(texture0, p + t * texel * 0.8).rgb + texture(texture0, p - t * texel * 0.8).rgb);
-    vec3 base = mix(m, along, 0.5 * smoothstep(0.15, 0.6, len));
-    vec3 lo = min(m, min(min(a, b), min(c, d))), hi = max(m, max(max(a, b), max(c, d)));
+    mediump vec3 m = texture(texture0, p).rgb;
+    mediump vec3 a = texture(texture0, p + texel * vec2(-0.9, -0.9)).rgb, b = texture(texture0, p + texel * vec2(0.9, -0.9)).rgb;
+    mediump vec3 c = texture(texture0, p + texel * vec2(-0.9, 0.9)).rgb, d = texture(texture0, p + texel * vec2(0.9, 0.9)).rgb;
+    mediump float la = lum(a), lb = lum(b), lc = lum(c), ld = lum(d);
+    mediump vec2 g = vec2(lb + ld - la - lc, lc + ld - la - lb);
+    mediump float len = length(g);
+    mediump vec2 t = len > 0.001 ? vec2(-g.y, g.x) / len : vec2(0.0);
+    mediump vec3 along = 0.5 * (texture(texture0, p + t * texel * 0.8).rgb + texture(texture0, p - t * texel * 0.8).rgb);
+    mediump vec3 base = mix(m, along, 0.5 * smoothstep(0.15, 0.6, len));
+    mediump vec3 lo = min(m, min(min(a, b), min(c, d))), hi = max(m, max(max(a, b), max(c, d)));
     finalColor = vec4(clamp(base + (base - 0.25 * (a + b + c + d)) * sharp, lo, hi), 1.0);
 }
 )";
@@ -1433,7 +1485,7 @@ void main() {
 // the car's own movement across the picture. Anything nearer than keepDepth (the car's own nose) is left sharp.
 const char* kMotionFS = R"(#version 330
 in vec2 fragTexCoord;
-uniform sampler2D texture0;
+uniform mediump sampler2D texture0;
 uniform mat4 invVP;
 uniform mat4 prevVP;
 uniform float shutter;
@@ -1446,7 +1498,7 @@ uniform float keepDepth;
 out vec4 finalColor;
 void main() {
     vec2 uv = fragTexCoord;
-    vec3 c0 = texture(texture0, uv).rgb;
+    mediump vec3 c0 = texture(texture0, uv).rgb;
     float d = texture(depthTex, uv).r;
     float z = linZ(d);
     if (z < keepDepth) { finalColor = vec4(c0, 1.0); return; }
@@ -1466,7 +1518,7 @@ void main() {
     if (len * max(size.x, size.y) < 0.75) { finalColor = vec4(c0, 1.0); return; }
     if (len > maxBlur) v *= maxBlur / len;
     float jitter = ign(gl_FragCoord.xy);
-    vec3 acc = vec3(0.0);
+    mediump vec3 acc = vec3(0.0);
     const int N = 14;
     for (int i = 0; i < N; ++i) {
         float t = (float(i) + jitter) / float(N) - 0.5;
@@ -1481,46 +1533,51 @@ void main() {
 // adds each level to the blurred ones below it.
 const char* kBloomDownFS = R"(#version 330
 in vec2 fragTexCoord;
-uniform sampler2D texture0;
+uniform mediump sampler2D texture0;
 uniform vec2 texel;   // of the source
 uniform int first;
-uniform float exposure;
-uniform float threshold;
-uniform float cap;    // the most any one pixel may feed the bloom (a blinding glint should not flare)
+uniform mediump float exposure;
+uniform mediump float threshold;
+uniform mediump float cap;    // the most any one pixel may feed the bloom (a blinding glint should not flare)
 out vec4 finalColor;
-vec3 fetch(vec2 uv) {
-    vec3 c = texture(texture0, uv).rgb;
+mediump vec3 fetch(vec2 uv) {
+    mediump vec3 c = texture(texture0, uv).rgb;
     if (first == 0) return c;
-    if (!(dot(c, vec3(1.0)) < 1e6)) return vec3(0.0);  // (NaN or infinite: smoke, sky and spray do not pass the scene shader's gate)
+    // (NaN or infinite: smoke, sky and spray do not pass the scene shader's gate)
+#ifdef PHONE
+    if (!all(lessThan(c, vec3(65504.0)))) return vec3(0.0);  // (the most a half float holds)
+#else
+    if (!(dot(c, vec3(1.0)) < 1e6)) return vec3(0.0);
+#endif
     c = min(c * exposure, vec3(cap));
-    float br = max(c.r, max(c.g, c.b));
-    float knee = 0.5 * threshold;
-    float soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
+    mediump float br = max(c.r, max(c.g, c.b));
+    mediump float knee = 0.5 * threshold;
+    mediump float soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
     soft = soft * soft / (4.0 * knee + 1e-4);
     return c * (max(soft, br - threshold) / max(br, 1e-4));
 }
 void main() {
     vec2 uv = fragTexCoord;
-    vec3 a = fetch(uv + texel * vec2(-2, 2)), b = fetch(uv + texel * vec2(0, 2)), c = fetch(uv + texel * vec2(2, 2));
-    vec3 d = fetch(uv + texel * vec2(-2, 0)), e = fetch(uv), f = fetch(uv + texel * vec2(2, 0));
-    vec3 g = fetch(uv + texel * vec2(-2, -2)), h = fetch(uv + texel * vec2(0, -2)), i = fetch(uv + texel * vec2(2, -2));
-    vec3 j = fetch(uv + texel * vec2(-1, 1)), k = fetch(uv + texel * vec2(1, 1));
-    vec3 l = fetch(uv + texel * vec2(-1, -1)), m = fetch(uv + texel * vec2(1, -1));
-    vec3 r = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+    mediump vec3 a = fetch(uv + texel * vec2(-2, 2)), b = fetch(uv + texel * vec2(0, 2)), c = fetch(uv + texel * vec2(2, 2));
+    mediump vec3 d = fetch(uv + texel * vec2(-2, 0)), e = fetch(uv), f = fetch(uv + texel * vec2(2, 0));
+    mediump vec3 g = fetch(uv + texel * vec2(-2, -2)), h = fetch(uv + texel * vec2(0, -2)), i = fetch(uv + texel * vec2(2, -2));
+    mediump vec3 j = fetch(uv + texel * vec2(-1, 1)), k = fetch(uv + texel * vec2(1, 1));
+    mediump vec3 l = fetch(uv + texel * vec2(-1, -1)), m = fetch(uv + texel * vec2(1, -1));
+    mediump vec3 r = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
     finalColor = vec4(r, 1.0);
 }
 )";
 
 const char* kBloomUpFS = R"(#version 330
 in vec2 fragTexCoord;
-uniform sampler2D texture0;  // the smaller level
-uniform sampler2D highTex;   // this level, going down
+uniform mediump sampler2D texture0;  // the smaller level
+uniform mediump sampler2D highTex;   // this level, going down
 uniform vec2 texel;          // of the smaller level
-uniform float weight;
+uniform mediump float weight;
 out vec4 finalColor;
 void main() {
     vec2 uv = fragTexCoord;
-    vec3 s = texture(texture0, uv + texel * vec2(-1, 1)).rgb + 2.0 * texture(texture0, uv + texel * vec2(0, 1)).rgb + texture(texture0, uv + texel * vec2(1, 1)).rgb
+    mediump vec3 s = texture(texture0, uv + texel * vec2(-1, 1)).rgb + 2.0 * texture(texture0, uv + texel * vec2(0, 1)).rgb + texture(texture0, uv + texel * vec2(1, 1)).rgb
            + 2.0 * texture(texture0, uv + texel * vec2(-1, 0)).rgb + 4.0 * texture(texture0, uv).rgb + 2.0 * texture(texture0, uv + texel * vec2(1, 0)).rgb
            + texture(texture0, uv + texel * vec2(-1, -1)).rgb + 2.0 * texture(texture0, uv + texel * vec2(0, -1)).rgb + texture(texture0, uv + texel * vec2(1, -1)).rgb;
     finalColor = vec4(texture(highTex, uv).rgb + s * (weight / 16.0), 1.0);
@@ -1670,11 +1727,11 @@ void main() {
 )";
 const char* kSoftMixFS = R"(#version 330
 in vec2 fragTexCoord;
-uniform sampler2D texture0;
-uniform sampler2D softTex;
+uniform mediump sampler2D texture0;
+uniform mediump sampler2D softTex;
 out vec4 finalColor;
 void main() {
-    vec4 s = texture(softTex, fragTexCoord);
+    mediump vec4 s = texture(softTex, fragTexCoord);
     finalColor = vec4(texture(texture0, fragTexCoord).rgb * (1.0 - clamp(s.a, 0.0, 1.0)) + s.rgb, 1.0);
 }
 )";
@@ -1687,6 +1744,8 @@ std::string forPhone(const char* src, bool fragment) {
     s.replace(0, eol + 1, std::string("#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DShadow;\n") +
                               "#define PHONE " + std::to_string(3 - gDetail) + "\n");
     (void)fragment;
+    if (!gHalf || !gKinds)
+        for (size_t at = 0; (at = s.find("mediump", at)) != std::string::npos;) s.replace(at, 7, "highp");
     return s;
 }
 const char* kPassVS = R"(#version 330
@@ -1734,6 +1793,45 @@ std::string sceneShader(bool weather, bool cut) {
     b.replace(b.find(mark), mark.size(), weather ? kWeatherFS : "");
     return std::string("#version 330\n") + (weather ? "#define WEATHER 1\n" : "") + (cut ? "#define CUT 1\n" : "") + kSkyCommon + b;
 }
+
+#if defined(RR_ES3)
+// Phones: the scene shader compiled once for each kind of material, with what that kind never has fixed at nothing, so that
+// the chip neither tests for it nor keeps registers for it. (On the desktop one program asks its uniforms.)
+struct Kind { const char* name; const char* defines; const char* fixed; };
+const Kind kKinds[] = {  // by Renderer::Prog
+    {"scene", "", "ground clearcoat alphaCut translucency"},
+    {"scene, instanced", "#define CUT 1\n#define FLAT 1\n", "ground clearcoat grime decal detile"},
+    {"scene, cut out", "#define CUT 1\n#define FLAT 1\n", "ground clearcoat grime detile"},
+    {"scene, land", "", "clearcoat alphaCut translucency grime decal detile vertexTint"},
+    {"scene, road", "#define ROAD 1\n", "clearcoat alphaCut translucency grime decal detile vertexTint"},
+    {"scene, car", "#define CAR 1\n#define FLAT 1\n", "ground alphaCut translucency grime decal detile"},
+    {"scene, plain", "#define FLAT 1\n", "ground clearcoat alphaCut translucency grime detile"}};
+void swapIn(std::string& s, const std::string& from, const std::string& to) {
+    const size_t at = s.find(from);
+    if (at == std::string::npos) TraceLog(LOG_ERROR, "RRGO: the scene shader has no \"%s\"", from.c_str());
+    else s.replace(at, from.size(), to);
+}
+std::string kindVS(int kind) {
+    std::string s = std::string(kCardVS) + (kind == 1 ? kPbrInstVS : kPbrVS);
+    // (as the pixel shader reads them: less to write and to fetch for each vertex)
+    if (!std::strstr(kKinds[kind].defines, "CAR")) swapIn(s, "out vec3 fragNormal", "out mediump vec3 fragNormal"), swapIn(s, "out vec4 fragTangent", "out mediump vec4 fragTangent");
+    if (!std::strstr(kKinds[kind].defines, "ROAD")) swapIn(s, "out vec4 fragColor", "out mediump vec4 fragColor");
+    return s;
+}
+std::string kindFS(int kind, bool weather) {
+    if (!gKinds) return sceneShader(weather, std::strstr(kKinds[kind].defines, "CUT"));
+    std::string s = sceneShader(weather, false);
+    s.insert(s.find('\n') + 1, kKinds[kind].defines);
+    std::stringstream names(kKinds[kind].fixed);
+    for (std::string n; names >> n;) {
+        const bool whole = n == "ground" || n == "decal" || n == "detile" || n == "vertexTint";
+        const std::string type = whole ? "int " : n == "alphaCut" ? "float " : "mediump float ";
+        swapIn(s, "uniform " + type + n + ";", "const " + type + n + " = " + (whole ? "0;" : "0.0;"));
+    }
+    if (kind == 3) swapIn(s, "uniform int ground;", "const int ground = 1;");
+    return s;
+}
+#endif
 
 // RGBE PNG (see tools/import_assets.py) -> float RGB.
 bool loadRGBE(const std::string& path, std::vector<float>* rgb, int* w, int* h) {
@@ -2070,6 +2168,8 @@ bool loadTextureSet(const std::string& dir, TextureSet* out, std::string* err) {
 TextureSet flatTextureSet(Texture2D albedo, float roughness, float metalness) {
     TextureSet t;
     t.albedo = albedo;
+    t.flat = true;
+    t.rough = (unsigned char)(roughness * 255) / 255.0f, t.metal = (unsigned char)(metalness * 255) / 255.0f;  // (as the texture has them)
     Image n = GenImageColor(1, 1, Color{128, 128, 255, 255});
     Image o = GenImageColor(1, 1, Color{255, (unsigned char)(roughness * 255), (unsigned char)(metalness * 255), 255});
     t.normal = LoadTextureFromImage(n);
@@ -2102,6 +2202,7 @@ void Renderer::lookUp(Shader& s, Locs& l) {
     l.ground = U("ground"); l.layerMean = U("layerMean"); l.landParams = U("landParams");
     l.colorMap = U("colorMap"); l.colorMapRect = U("colorMapRect"); l.colorMapRange = U("colorMapRange");
     l.useColorMap = U("useColorMap");
+    l.ormMap = U("ormMap");
     const char* texNames[9] = {"albedo0", "normal0", "orm0", "albedo1", "normal1", "orm1", "albedo2", "normal2", "noiseMap"};
     for (int i = 0; i < 9; ++i) l.tex[i] = U(texNames[i]);
     l.shadow[0] = U("shadowMap0");
@@ -2152,12 +2253,14 @@ int Renderer::checkShaders() {
     const std::string plain = std::string(kCardVS) + kPbrVS, instanced = std::string(kCardVS) + kPbrInstVS;
     struct Program { const char* name; const char* vs; std::string fs; const char* needs; };  // `needs`: a uniform it cannot work without
     const Program all[] = {
+#if !defined(RR_ES3)
         {"scene", plain.c_str(), sceneShader(false, false), "albedo0"},
         {"scene, cut out", plain.c_str(), sceneShader(false, true), "alphaCut"},
         {"scene, instanced", instanced.c_str(), sceneShader(false, true), "alphaCut"},
         {"scene, weather", plain.c_str(), sceneShader(true, false), "trackMap"},
         {"scene, cut out, weather", plain.c_str(), sceneShader(true, true), "trackMap"},
         {"scene, instanced, weather", instanced.c_str(), sceneShader(true, true), "trackMap"},
+#endif
         {"depth", kDepthVS, kDepthFS, "mvp"},
         {"depth, cut out", kDepthCutVS, kDepthCutFS, "alphaCut"},
         {"depth, instanced", kDepthInstVS, kDepthCutFS, "alphaCut"},
@@ -2176,6 +2279,15 @@ int Renderer::checkShaders() {
         {"occlusion, applied", nullptr, withPost(kAoApplyFS), "aoTex"},
     };
     int bad = 0;
+#if defined(RR_ES3)
+    for (int k = 0; k < kProgs * 2; ++k) {
+        Shader s = loadProgram(kindVS(k % kProgs).c_str(), kindFS(k % kProgs, k >= kProgs).c_str());
+        const bool ok = s.id != 0 && s.id != rlGetShaderIdDefault() && GetShaderLocation(s, k >= kProgs ? "trackMap" : "albedo0") >= 0;
+        std::printf("%-6s %s%s\n", ok ? "ok" : "FAILED", kKinds[k % kProgs].name, k >= kProgs ? ", weather" : "");
+        bad += !ok;
+        UnloadShader(s);
+    }
+#endif
     for (const Program& p : all) {
         // (raylib puts its own default program in the place of one that does not compile)
         Shader s = loadProgram(p.vs, p.fs.c_str());
@@ -2196,6 +2308,16 @@ void Renderer::setBudget(int detail, int nearMap, int farMap, int carMap) {
     shadowRes_[0] = nearMap, shadowRes_[1] = shadowRes_[kCascades] = farMap, shadowRes_[kCarCascade] = carMap;
 }
 
+void Renderer::loadScenePrograms(bool weather) {
+#if defined(RR_ES3)
+    for (int k = 0; k < kProgs; ++k) pbr_[weather][k] = loadProgram(kindVS(k).c_str(), kindFS(k, weather).c_str());
+#else
+    pbr_[weather][kSolid] = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(weather, false).c_str());
+    pbr_[weather][kCut] = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(weather, true).c_str());
+    pbr_[weather][kInstanced] = loadProgram((std::string(kCardVS) + kPbrInstVS).c_str(), sceneShader(weather, true).c_str());
+#endif
+}
+
 bool Renderer::init(int width, int height, std::string* err, int msaa) {
     msaa_ = wantMsaa_ = gl::load() ? std::max(1, msaa) : 1;
 #if defined(RR_ES3)
@@ -2205,9 +2327,7 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
     }
 #endif
     locCache.clear();
-    pbr_ = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(false, false).c_str());
-    pbrCut_ = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(false, true).c_str());
-    pbrInst_ = loadProgram((std::string(kCardVS) + kPbrInstVS).c_str(), sceneShader(false, true).c_str());
+    loadScenePrograms(false);
     depthInst_ = loadProgram(kDepthInstVS, kDepthCutFS);
     depth_s_ = loadProgram(kDepthVS, kDepthFS);
     depthCut_ = loadProgram(kDepthCutVS, kDepthCutFS);
@@ -2224,14 +2344,18 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
     puff_ = loadProgram(kPuffVS, kPuffFS);
     ssao_ = loadProgram(nullptr, withPost(kSsaoFS).c_str());
     aoApply_ = loadProgram(nullptr, withPost(kAoApplyFS).c_str());
-    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_})
+    for (Shader* s : {&pbr_[0][kSolid], &pbr_[0][kCut], &pbr_[0][kInstanced], &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_})
         if (s->id == 0 || s->id == rlGetShaderIdDefault()) {
             if (err) *err = "shader compilation failed (OpenGL 3.3 required); see the log above";
             return false;
         }
-    lookUp(pbr_, L_[kSolid]);
-    lookUp(pbrCut_, L_[kCut]);
-    lookUp(pbrInst_, L_[kInstanced]);
+    for (int k = 0; k < kProgs; ++k) {
+        if (pbr_[0][k].id == 0 || pbr_[0][k].id == rlGetShaderIdDefault()) {
+            if (err) *err = "scene shader compilation failed; see the log above";
+            return false;
+        }
+        lookUp(pbr_[0][k], L_[k]);
+    }
     for (auto [sh, d] : {std::pair<Shader*, DepthLocs*>{&depth_s_, &dl_}, {&depthCut_, &dlCut_}, {&depthInst_, &dlInst_}}) {
         d->mvp = GetShaderLocation(*sh, "mvp");
         d->alphaCut = GetShaderLocation(*sh, "alphaCut");
@@ -2455,7 +2579,13 @@ void Renderer::shutdown() {
     }
     for (Texture2D* t : {&skyTex_, &specTex_})
         if (t->id) UnloadTexture(*t), t->id = 0;
-    for (Shader* s : {&pbr_, &pbrCut_, &pbrInst_, &depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &upscale_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &pbrW_, &pbrCutW_, &pbrInstW_, &soft_, &softMix_, &rain_})
+#if defined(RR_ES3)
+    warm_[0] = warm_[1] = false;
+#endif
+    for (auto& set : pbr_)
+        for (Shader& s : set)
+            if (s.id) UnloadShader(s), s = Shader{};
+    for (Shader* s : {&depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &upscale_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &soft_, &softMix_, &rain_})
         if (s->id) UnloadShader(*s), s->id = 0;
     if (noiseTex_.id) UnloadTexture(noiseTex_), noiseTex_ = Texture2D{};
     if (puffTex_.id) UnloadTexture(puffTex_), puffTex_ = Texture2D{};
@@ -2769,14 +2899,11 @@ void Renderer::beginScene(const Camera3D& cam) {
     viewProj_ = vp;
     viewPlanes_.from(vp);
     sweep_ = false;
-    if (weather.on && !pbrW_.id) {
-        pbrW_ = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(true, false).c_str());
-        pbrCutW_ = loadProgram((std::string(kCardVS) + kPbrVS).c_str(), sceneShader(true, true).c_str());
-        pbrInstW_ = loadProgram((std::string(kCardVS) + kPbrInstVS).c_str(), sceneShader(true, true).c_str());
-        lookUp(pbrW_, Lw_[kSolid]);
-        lookUp(pbrCutW_, Lw_[kCut]);
-        lookUp(pbrInstW_, Lw_[kInstanced]);
-        if (Lw_[kSolid].trackMap < 0 || Lw_[kCut].trackMap < 0 || Lw_[kInstanced].trackMap < 0) {
+    if (weather.on && !pbr_[1][kSolid].id) {
+        loadScenePrograms(true);
+        bool good = true;
+        for (int k = 0; k < kProgs; ++k) lookUp(pbr_[1][k], Lw_[k]), good = good && Lw_[k].trackMap >= 0;
+        if (!good) {
             TraceLog(LOG_WARNING, "weather shader failed to compile: rain and floodlights are off");
             weather.on = false;
         }
@@ -2790,7 +2917,43 @@ void Renderer::beginScene(const Camera3D& cam) {
     rlClearScreenBuffers();
     rlEnableDepthTest();
     rlEnableBackfaceCulling();
+#if defined(RR_ES3)
+    if (!warm_[weatherOn_]) warm_[weatherOn_] = true, warmPrograms();
+#endif
 }
+
+#if defined(RR_ES3)
+// A phone's driver finishes a program when it is first drawn with, for up to 0.1 s: so each is, behind the camera, in the first
+// picture that may need it (which is made under the loading screen), not when the first skid mark or fence comes into view.
+void Renderer::warmPrograms() {
+    const double t = GetTime();
+    TextureSet any;
+    any.albedo = any.normal = any.orm = noiseTex_;
+    const Vector3 back = Vector3Add(cam_.position, Vector3Scale(Vector3Normalize(Vector3Subtract(cam_.position, cam_.target)), 60.0f));
+    const Matrix at = MatrixTranslate(back.x, back.y, back.z);
+    auto once = [&](const std::function<void(Material&)>& set) {
+        Material m;
+        m.layer[0] = &any;
+        set(m);
+        draw(cube_, m, at);
+    };
+    once([](Material&) {});
+    once([](Material& m) { m.decal = true; });
+    once([](Material& m) { m.normalStrength = 0; });
+    once([](Material& m) { m.normalStrength = 0, m.decal = true; });
+    once([](Material& m) { m.ground = 1; });
+    once([](Material& m) { m.ground = 2; });
+    once([](Material& m) { m.clearcoat = 0.5f; });
+    once([](Material& m) { m.alphaCut = 0.5f; });
+    const float16 one = MatrixToFloatV(at);
+    unsigned vbo = rlLoadVertexBuffer(one.v, sizeof one.v, false);
+    Material tree;
+    tree.layer[0] = &any, tree.alphaCut = 0.5f, tree.translucency = 0.85f;
+    drawInstanced(cube_, tree, vbo, 1);
+    rlUnloadVertexBuffer(vbo);
+    TraceLog(LOG_INFO, "RRGO: scene programs%s drawn once, %.0f ms", weatherOn_ ? " for weather" : "", 1000 * (GetTime() - t));
+}
+#endif
 
 // What is the same for every draw of a frame: the lights, the sky, the fog and their textures.
 void Renderer::frameUniforms(const Locs& L) {
@@ -2848,7 +3011,14 @@ void Renderer::frameUniforms(const Locs& L) {
 
 void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix mvp) {
     if (prog == kSolid && mat.alphaCut > 0) prog = kCut;
-    rlEnableShader(prog == kInstanced ? (weatherOn_ ? pbrInstW_ : pbrInst_).id : prog == kCut ? (weatherOn_ ? pbrCutW_ : pbrCut_).id : (weatherOn_ ? pbrW_ : pbr_).id);
+#if defined(RR_ES3)
+    const bool even = gKinds && mat.layer[0] && mat.layer[0]->flat;
+    if (prog == kSolid)
+        prog = mat.ground == 1 ? kLand : mat.ground ? kRoad : mat.clearcoat > 0 ? kCar
+             : (even || mat.normalStrength == 0) && !mat.layer[1] && mat.grime <= 0 && !mat.detile ? kPlain : kSolid;
+    const bool noOrm = even && prog != kSolid && prog != kLand && prog != kRoad;
+#endif
+    rlEnableShader(pbr_[weatherOn_][prog].id);
     const Locs& L = weatherOn_ ? Lw_[prog] : L_[prog];
     ProgState& st = st_[prog];
     if (!st.frame) {
@@ -2881,8 +3051,15 @@ void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix
         rlSetUniform(L.layerScale, mat.scale, RL_SHADER_UNIFORM_VEC3, 1);
         rlSetUniform(L.tint, &mat.tint, RL_SHADER_UNIFORM_VEC3, 1);
         rlSetUniform(L.layerTint, mat.layerTint, RL_SHADER_UNIFORM_VEC3, 3);
+#if defined(RR_ES3)
+        const float rough = mat.roughness * (noOrm ? mat.layer[0]->rough : 1), metal = mat.metalness * (noOrm ? mat.layer[0]->metal : 1);
+        rlSetUniform(L.roughMul, &rough, RL_SHADER_UNIFORM_FLOAT, 1);
+        rlSetUniform(L.metalMul, &metal, RL_SHADER_UNIFORM_FLOAT, 1);
+        flag(L.ormMap, !noOrm);
+#else
         rlSetUniform(L.roughMul, &mat.roughness, RL_SHADER_UNIFORM_FLOAT, 1);
         rlSetUniform(L.metalMul, &mat.metalness, RL_SHADER_UNIFORM_FLOAT, 1);
+#endif
         rlSetUniform(L.normalStrength, &mat.normalStrength, RL_SHADER_UNIFORM_FLOAT, 1);
         rlSetUniform(L.clearcoat, &mat.clearcoat, RL_SHADER_UNIFORM_FLOAT, 1);
         rlSetUniform(L.ccRough, &mat.clearcoatRoughness, RL_SHADER_UNIFORM_FLOAT, 1);
@@ -2924,8 +3101,13 @@ void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix
     if (mat.colorMap) bind(14, mat.colorMap);
     for (int l = 2; l >= 0; --l) {
         if (!mat.layer[l]) continue;
-        if (l < 2) bind(l * 3 + 2, mat.layer[l]->orm.id);  // (slot 8 is the noise)
-        bind(l * 3 + 1, mat.layer[l]->normal.id);
+#if defined(RR_ES3)
+        if (!noOrm)  // (else neither is read)
+#endif
+        {
+            if (l < 2) bind(l * 3 + 2, mat.layer[l]->orm.id);  // (slot 8 is the noise)
+            bind(l * 3 + 1, mat.layer[l]->normal.id);
+        }
         bind(l * 3 + 0, mat.layer[l]->albedo.id);  // (slot 0 last, left active)
     }
     rlActiveTextureSlot(0);
