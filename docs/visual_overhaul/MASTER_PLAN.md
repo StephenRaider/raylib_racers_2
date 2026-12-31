@@ -73,7 +73,7 @@ The second critique's eight main points were worked on afterwards; no third crit
 ## Known limits
 - Thin lamp posts of the venues still cross a few TV shots (Brands Lane, Dunes of Zandhoek).
 - Landmarks show mostly from the helicopter. Silverfield is still the plainest circuit.
-- Spray is modest at low speed. Walls and trees are not mirrored in the wet road.
+- Walls and trees are not mirrored in the wet road.
 - Spectators cast no shadows; all helmets share one pattern.
 - The stock car liveries (`--stock`, the cars that came with the project) carry real sponsors; the default ones do not.
 

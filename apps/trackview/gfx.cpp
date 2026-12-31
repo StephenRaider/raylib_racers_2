@@ -1361,7 +1361,14 @@ uniform vec3 tint;
 uniform vec2 texelSize;
 uniform float halos;
 out vec4 finalColor;
+float h1(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vn(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y);
+}
 void main() {
+    vec3 lum = fragColor.rgb;
     float zs = linZ(texture(depthTex, gl_FragCoord.xy * texelSize).r);
     float a;
     if (halos > 0.5) {
@@ -1369,11 +1376,17 @@ void main() {
         a = max(1.0 - r, 0.0);
         a = (a * a * 0.25 + pow(a, 8.0)) * clamp((zs - viewZ) * 2.0 + 0.5, 0.0, 1.0);
     } else {
-        a = texture(texture0, fragTexCoord).a * clamp((zs - viewZ) / 1.6, 0.0, 1.0);
+        // spray: red is the light on it, green how streaky it is (drawn out along u), blue a number of its own
+        float st = fragColor.g;
+        vec2 q = fragTexCoord * mix(vec2(4.5), vec2(2.5, 15.0), st) + fragColor.b * vec2(61.0, 37.0);
+        float n = 0.62 * vn(q) + 0.38 * vn(q * 2.3 + 11.0);
+        a = texture(texture0, fragTexCoord).a * clamp((zs - viewZ) / 1.2, 0.0, 1.0);
+        a = min(a * mix(0.35 + 1.25 * n, 2.3 * n * n + 0.1, st), 1.0);
+        lum = fragColor.rrr * (0.80 + 0.36 * n);
     }
     a *= fragColor.a;
     if (a < 0.002) discard;
-    finalColor = vec4(tint * fragColor.rgb, a);
+    finalColor = vec4(tint * lum, a);
 }
 )";
 
@@ -2808,7 +2821,7 @@ void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float scre
         if (std::fabs(Vector3DotProduct(d, right)) > hx + r || std::fabs(Vector3DotProduct(d, up)) > hy + r) continue;
         const float tall = p.size / (2 * hy);  // of the picture's height
         float a = p.alpha;
-        if (!halos) a *= std::clamp((z - 2.0f) / 9.0f, 0.0f, 1.0f) * (1.0f - std::clamp((tall - 0.45f) / 0.9f, 0.0f, 1.0f));
+        if (!halos) a *= std::clamp((z - 1.0f) / 3.2f, 0.0f, 1.0f) * (1.0f - 0.94f * std::clamp((tall - 0.5f) / 1.3f, 0.0f, 1.0f));
         if (a < 0.004f || tall * h_ < 0.7f) continue;
         items.push_back({i, z, std::min(tall * tall * (1 + p.stretch) / aspect, 1.0f), a});
     }

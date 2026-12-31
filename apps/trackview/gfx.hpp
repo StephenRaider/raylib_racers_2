@@ -293,7 +293,7 @@ public:
         Vector3 axis;         // world direction it is drawn out along
         float size, stretch;  // m across; how much longer than wide
         float alpha, rot;
-        Vector3 color;        // 0..1, times the call's light
+        Vector3 color;        // halos: 0..1, times the call's light; spray: x the light on it, y how streaky, z any number of its own (0..1)
     };
     void drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos);
     Vector3 ambientColor() const;  // what a white, matt thing looks like in the shade: the sky's horizon light

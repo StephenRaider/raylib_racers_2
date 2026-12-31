@@ -51,7 +51,7 @@ under a car one read as a broken shadow).
   Reflections: the prefiltered sky, a box per nearby car in its team colour, a GGX lobe for up to 24 lamps and rear lights (a rear light
   only when seen from behind). No SSR: an invented, uneven skyline darkens the low sky, real walls and trees are not mirrored.
 - **Fog** in the weather programs is thin nearby and closes in with distance.
-- **Spray**: at most 1400 puffs, drawn after the MSAA resolve at one sample a pixel, at most 12 screens of overdraw, thinner near
+- **Spray**: streaky jets from every tyre, a plume that rises behind the car, and mist left hanging; at most 4200 puffs, drawn after the MSAA resolve at one sample a pixel, at most 12 screens of overdraw, thinner near
   the lens, sparser beyond 350 m, none beyond 1.1 km.
 - **Floodlights**: the light map, one directional term with the cars' shadows, one fill term. A venue's own lamp posts
   (`poles`, kind 0) are lit; stretches more than 90 m from any get masts of six lamps every 45 m on alternate sides

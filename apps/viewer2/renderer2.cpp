@@ -137,7 +137,7 @@ struct Renderer::Impl {
     void setPost(const Camera3D& cam, const ViewOptions& opt);
     void updateSmoke(const rr::Race& race, float dt);
     // Spray behind the cars in the wet: a capped pool of puffs, picture only.
-    struct Drop { Vector3 p, v, axis; float age, life, size0, size1, alpha0, rot; };
+    struct Drop { Vector3 p, v, axis; float age, life, size0, size1, alpha0, rot, streak, sink; };
     std::vector<Drop> spray;
     std::vector<float> sprayCarry;
     double sprayTime = -1;
@@ -995,9 +995,9 @@ void Renderer::Impl::updateSmoke(const rr::Race& race, float dt) {
     }
 }
 
-// Spray: the rear tyres and the diffuser throw it up and the car drags it along, so it starts narrow and dense
-// behind each wheel, spreads into one plume and hangs over the road, drifting with the wind. How much depends on
-// the speed and on how wet the road is under the car.
+// Spray, in three layers: jets, which every tyre throws up and back in streaks and which last a moment; the plume, which
+// the diffuser and the rear wing pull up into a tail that rises above the car and trails it for a hundred metres; and the
+// mist that is left hanging over the road and drifts off with the wind. How much depends on the speed.
 void Renderer::Impl::updateSpray(const rr::Race& race) {
     const Preset* q = pre();
     const double now = race.time();
@@ -1012,42 +1012,75 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
     for (Drop& s : spray) {
         s.age += dt;
         s.v = Vector3Add(Vector3Scale(Vector3Subtract(s.v, wind), drag), wind);
-        s.v.y -= 0.35f * dt;
+        s.v.y -= s.sink * dt;
         s.p = Vector3Add(s.p, Vector3Scale(s.v, dt));
     }
     spray.erase(std::remove_if(spray.begin(), spray.end(), [](const Drop& s) { return s.age >= s.life; }), spray.end());
-    constexpr size_t kMax = 1400;
+    constexpr size_t kMax = 4200;
     for (size_t i = 0; i < race.cars().size(); ++i) {
         const rr::Car& c = race.cars()[i];
         const float v = std::hypot(c.state.vx, c.state.vy);
-        const float k = std::clamp((v - 9.0f + 5.0f * q->rain) / (60.0f - 22.0f * q->rain), 0.0f, 1.0f) * q->spray;
+        const float k = std::clamp((v - 8.0f + 5.0f * q->rain) / (58.0f - 20.0f * q->rain), 0.0f, 1.0f) * q->spray;
         if (c.dnf || k <= 0.01f) continue;
-        // a far-off car makes do with half as many, larger puffs
+        // a far-off car makes do with fewer, larger puffs and no jets
         const Vector3 here = W2(c.state.pos);
         const float far = haveCamPos ? std::hypot(here.x - lastCamPos.x, here.z - lastCamPos.z) : 0.0f;
         if (far > 1100.0f) continue;
-        const float gap = far > 350.0f ? 3.6f : 1.4f;
+        const bool fine = far < 260.0f;
+        const float gap = fine ? 1.5f : far < 500.0f ? 2.6f : 4.5f;
         sprayCarry[i] += v * dt;
         const rr::Vec2 vw = c.state.velWorld();
-        const Vector3 vel = {vw.x, 0, -vw.y}, dir = Vector3Scale(vel, 1.0f / std::max(v, 1.0f));
-        const float cy = std::cos(c.state.yaw), sy = std::sin(c.state.yaw);
+        const Vector3 vel = {vw.x, 0, -vw.y}, dir = Vector3Scale(vel, 1.0f / std::max(v, 1.0f)), out = {-dir.z, 0, dir.x};
+        const float cy = std::cos(c.state.yaw), sy = std::sin(c.state.yaw), fast = std::min(1.0f, v / 75.0f);
+        auto at = [&](float lx, float ly, float up) {
+            Vector3 p = W2(c.state.pos + rr::Vec2{lx * cy - ly * sy, lx * sy + ly * cy});
+            p.y = scene.groundHeight(p.x, p.z) + up;
+            return p;
+        };
         while (sprayCarry[i] >= gap && spray.size() < kMax) {
             sprayCarry[i] -= gap;
-            const int lane = (int)(rnd() * 3) - 1;  // left tyre, diffuser, right tyre
-            const float lx = -2.1f - sprayCarry[i], ly = lane * 0.75f + (rnd() - 0.5f) * 0.4f;
-            Drop s;
-            s.p = W2(c.state.pos + rr::Vec2{lx * cy - ly * sy, lx * sy + ly * cy});
-            s.p.y = scene.groundHeight(s.p.x, s.p.z) + 0.35f + 0.5f * rnd();
-            const float lift = (lane ? 1.3f : 2.4f) * (0.5f + 0.7f * rnd()) * (0.4f + 0.6f * v / 70.0f);
-            s.v = Vector3Add(Vector3Scale(vel, 0.30f + 0.12f * rnd()), {(rnd() - 0.5f) * 2.4f, lift, (rnd() - 0.5f) * 2.4f});
+            const float back = sprayCarry[i];
+            Drop s{};
+            if (fine)
+                for (int w = 0; w < 4; ++w) {  // the jets: front left, front right, rear left, rear right
+                    const bool rear = w >= 2;
+                    const float side = w % 2 ? -1.0f : 1.0f;
+                    s.p = at((rear ? -2.05f : 1.25f) - back - 0.5f * rnd(), side * (rear ? 0.78f : 0.82f), 0.25f + 0.35f * rnd());
+                    const float lift = (rear ? 4.2f : 1.9f) * (0.55f + 0.7f * rnd()) * (0.15f + 0.85f * fast);
+                    // (W2 turns y about: the car's left is -out)
+                    const Vector3 aside = Vector3Scale(out, -side * (rear ? 0.8f : 2.4f) * rnd());
+                    s.v = Vector3Add(Vector3Scale(vel, (rear ? 0.42f : 0.55f) + 0.15f * rnd()), Vector3Add(aside, {0, lift, 0}));
+                    s.axis = Vector3Normalize(Vector3Add(Vector3Scale(dir, -1.0f), {0, rear ? 0.42f : 0.2f, 0}));
+                    s.sink = 5.0f;
+                    s.age = 0, s.life = (rear ? 0.55f : 0.32f) * (0.7f + 0.6f * rnd());
+                    s.size0 = rear ? 0.5f : 0.35f, s.size1 = (rear ? 2.1f : 1.1f) * (0.8f + 0.4f * rnd());
+                    s.alpha0 = (rear ? 0.62f : 0.42f) * std::sqrt(k);
+                    s.rot = 0, s.streak = 1;
+                    spray.push_back(s);
+                }
+            // the plume
+            const float wide = fine ? 1.0f : gap / 2.0f;
+            s.p = at(-2.3f - back, (rnd() - 0.5f) * 1.5f, 0.45f + 0.6f * rnd());
+            const float lift = 4.6f * (0.45f + 0.75f * rnd()) * (0.12f + 0.88f * fast);
+            s.v = Vector3Add(Vector3Scale(vel, 0.30f + 0.14f * rnd()), {(rnd() - 0.5f) * 3.0f, lift, (rnd() - 0.5f) * 3.0f});
             s.axis = dir;
-            s.age = 0;
-            s.life = (1.1f + 1.3f * rnd()) * (0.6f + 0.7f * k);
-            s.size0 = 0.9f + 0.4f * rnd();
-            s.size1 = (3.2f + 3.2f * k + 1.4f * rnd()) * (gap > 3 ? 1.35f : 1.0f);
-            s.alpha0 = (0.32f + 0.20f * q->rain) * std::sqrt(k) * (0.7f + 0.5f * rnd());
-            s.rot = rnd() * 6.2832f;
+            s.sink = 0.8f;
+            s.life = (1.7f + 1.5f * rnd()) * (0.55f + 0.65f * k);
+            s.size0 = 1.2f + 0.9f * fast + 0.5f * rnd(), s.size1 = (2.4f + 5.4f * fast + 1.6f * rnd()) * std::sqrt(wide);
+            s.alpha0 = std::min(0.75f, (0.46f + 0.16f * q->rain) * std::sqrt(k) * (0.75f + 0.45f * rnd()));
+            s.rot = rnd() * 6.2832f, s.streak = 0;
             spray.push_back(s);
+            // the mist it leaves
+            if (rnd() < 0.22f * wide) {
+                s.p = at(-4.0f - back, (rnd() - 0.5f) * 3.0f, 1.0f + rnd());
+                s.v = Vector3Add(Vector3Scale(vel, 0.16f), {0, 0.9f, 0});
+                s.sink = 0.05f;
+                s.life = (3.5f + 2.5f * rnd()) * (0.5f + 0.5f * k);
+                s.size0 = 3.0f, s.size1 = 5.0f + 9.0f * fast;
+                s.alpha0 = (0.13f + 0.08f * q->rain) * k;
+                s.rot = rnd() * 6.2832f;
+                spray.push_back(s);
+            }
         }
         sprayCarry[i] = std::min(sprayCarry[i], gap);
     }
@@ -1105,14 +1138,15 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         list.reserve(spray.size());
         for (const Drop& s : spray) {
             const float t = s.age / s.life;
-            const float grow = std::sqrt(t), fade = std::min(1.0f, s.age / 0.05f) * (1.0f - t) * (1.0f - 0.5f * t);
-            const float young = std::max(0.0f, 1.0f - s.age / 0.7f);
+            const float grow = std::sqrt(t), fade = std::min(1.0f, s.age / (s.streak > 0 ? 0.02f : 0.06f)) * (1.0f - t) * (1.0f - 0.35f * t);
+            const float young = s.streak > 0 ? 1.4f : std::max(0.0f, 1.0f - s.age / 0.7f);
             const float lit = q.lamps ? (q.floodKey > 0 ? 0.12f + 0.88f * m.floodAt(s.p.x, s.p.z) : 1.0f) : 1.0f;
-            list.push_back({s.p, s.axis, s.size0 + (s.size1 - s.size0) * grow, 1.6f * young, s.alpha0 * fade, s.rot, {lit, lit, lit}});
+            list.push_back({s.p, s.axis, s.size0 + (s.size1 - s.size0) * grow, 1.6f * young, s.alpha0 * fade, s.rot, {lit, s.streak, std::fmod(s.alpha0 * 97.0f + s.life * 31.0f, 1.0f)}});
         }
         const Vector3 sun = gr.sun().irradiance;
-        const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 0.86f), Vector3Add(Vector3Scale(q.floodFill, 0.22f), Vector3Scale(sun, 0.07f)));
-        gr.drawSoft(list, light, 12.0f, false);
+        const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.12f), Vector3Add(Vector3Scale(q.floodFill, 0.22f), Vector3Scale(sun, 0.07f)));
+        const float grey = (light.x + light.y + light.z) / 3;  // water is white: only a hint of the sky's colour
+        gr.drawSoft(list, Vector3Lerp({grey * 0.98f, grey, grey * 1.03f}, light, 0.2f), 12.0f, false);
         list.clear();
     }
     if (q.wetness > 0) {
