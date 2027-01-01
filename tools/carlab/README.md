@@ -4,7 +4,7 @@
     CARLAB_FONTS=/path/to/fonts python3 build.py thornbury 2013 OUT_DIR      # about 15 s; --quick for a half-size picture
 
 Writes a car folder as the viewers read it (`body.glb`, `drs_flap.glb`, `wheel_front.glb`, `wheel_rear.glb`, `car.json`,
-`livery_default.png`). To try one, put it in place of an `assets/cars/f1_2013_NN` folder and take that folder's lines out of
+`livery_default.png`; with `--template` also `livery_template.png`). `--borrowed-wheels` writes no wheels. To try one, put it in place of an `assets/cars/f1_2013_NN` folder and take that folder's lines out of
 `assets/packed.txt`.
 
 | File | What it holds |
@@ -14,10 +14,18 @@ Writes a car folder as the viewers read it (`body.glb`, `drs_flap.glb`, `wheel_f
 | `body.py` | nose, tub, airbox, engine cover and sidepods as distance fields that flow into each other, then a light mesh |
 | `parts.py` | wings, floor, bargeboards, suspension, mirrors, steering wheel, wheels |
 | `paint.py` | badges, partners' names and the liveries, painted by place on the car rather than on a flat sheet |
+| `sheet.py` | the livery sheet: where every panel lies, and the template to paint over |
 | `build.py` | puts it together: unwraps, bakes the soft shadows into the paint, writes the files |
 
-Nothing is taken from another model: every shape is made here from figures. No real team, sponsor or maker appears, and names
+Dimensions and proportions follow the eleven 2013 cars in `assets/cars`, which were measured and looked at for it; no mesh, picture or
+logo of theirs is used: every shape is made here from figures. No real team, sponsor or maker appears, and names
 still need a proper trademark search before a release. Looks change nothing in the physics.
+
+## The livery sheet
+
+Both flanks whole, upright and the right way round at the top, then the car from above, then wings and small parts by group, each
+with its name on the template. One scale for all (379 texels a metre at 2048), only the underside and hidden faces at half. Left and
+right are separate. Flanks and top lie in the same place on every car, so a livery can be carried over; the small parts move about.
 
 A new team is a new DNA file and a livery function in `paint.py`; a new generation is another entry in `regs.py`, and the parts
 its rules ask for (a halo, tunnels under the floor).

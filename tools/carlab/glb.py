@@ -30,7 +30,7 @@ def write(path, prims, node="body", translation=None):
             imgs.append({"bufferView": view(p["picture"]), "mimeType": p["mime"]})
             texs.append({"source": len(imgs) - 1, "sampler": 0})
             seen[key] = len(texs) - 1
-        mats.append({"name": p["name"], "pbrMetallicRoughness": {"baseColorTexture": {"index": seen[key]}, "metallicFactor": 0.1, "roughnessFactor": 0.35}})
+        mats.append({"name": p["name"], "pbrMetallicRoughness": {"baseColorTexture": {"index": seen[key]}, "metallicFactor": 0.0 if "rough" in p else 0.1, "roughnessFactor": p.get("rough", 0.35)}})
         assert len(p["v"]) < 65536, p["name"]
         out.append({"attributes": {"POSITION": add(p["v"].astype("<f4"), "VEC3", 5126, 34962), "NORMAL": add(p["n"].astype("<f4"), "VEC3", 5126, 34962),
                                    "TEXCOORD_0": add(p["uv"].astype("<f4"), "VEC2", 5126, 34962)},

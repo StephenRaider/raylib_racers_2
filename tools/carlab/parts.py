@@ -8,10 +8,10 @@ from geom import Mesh, both, curve, flat, grid_mesh, outward, plate, strut, turn
 def front_wing(d):
     w, r, n = d["front_wing"], d["wing_front"], d["nose"]
     out, half, neutral, y = [], r["half"], r["neutral"], r["y"]
-    z0, c = w.get("z", 2.80), w["chord"]
+    z0, c = w.get("z", 2.77), w["chord"]
     # the plane every car has in the middle, as the rules draw it, going over into the team's own outside
     arch = lambda x: w["arch"] * np.sin(np.pi * np.clip((x - neutral) / (half - neutral), 0, 1)) + 0.02 * np.clip((x - 0.75) / 0.15, 0, 1) ** 2
-    sweep = lambda x: w.get("sweep", 0.10) * np.clip((x - 0.1) / 0.8, 0, 1) ** 1.3
+    sweep = lambda x: w.get("sweep", 0.05) * np.clip((x - 0.1) / 0.8, 0, 1) ** 1.3
     xs = np.array([0, neutral, neutral + 0.08, 0.5, 0.66, 0.80, half - 0.012])
     main = [(x, y + arch(x), z0 - sweep(x), c * (1 if x <= neutral else 1 - 0.10 * (x - neutral) / (half - neutral)), 2 if x <= neutral else 4) for x in xs]
     main[0] = (-0.0, *main[0][1:])
@@ -33,7 +33,7 @@ def front_wing(d):
         out += both(wing(sec, f"paint_flap{i}", n=7, thick=0.07, camber=0.10))
     # endplates
     xe = half - 0.008
-    za, zb = z0 - sweep(0.9) + 0.03, z0 - sweep(0.9) - 0.56
+    za, zb = z0 - sweep(0.9) + 0.03, z0 - sweep(0.9) - 0.58
     flare = {"curved": 0.045, "flat": 0.0, "split": 0.03}[w["endplate"]]
     lean = lambda z, yy: xe - flare * np.clip((z - zb) / (za - zb), 0, 1) ** 1.5 + 0.012 * np.clip((0.2 - yy) / 0.15, 0, 1)
     top = y + w["rise"] + 0.095
@@ -52,9 +52,14 @@ def front_wing(d):
         out += both(plate([(zz + 0.01, yy - 0.03), (zz - 0.02, yy + 0.03), (zz - 0.16, yy + 0.085), (zz - 0.16, yy - 0.05), (zz - 0.05, yy - 0.075)], x0, 0.005, "carbon_vane"))
     # pylons: from the nose down to the plane
     ty = n["tip_y"] - n["tip_h"] / 2 + 0.035
-    zp = n["tip_z"] - 0.07
-    px = n["tip_w"] / 2 - 0.022
-    out += both(plate([(zp, ty), (zp - 0.33, ty + 0.03), (zp - 0.30, y + 0.0), (z0 - 0.03, y - 0.005), (z0 - 0.02, y + 0.012)], lambda z, yy: px + (ty - yy) * w.get("pylon_flare", 0.12), 0.011, "paint_pylon"))
+    zp, pc = n["tip_z"] - 0.05, w.get("pylon_chord", 0.18)
+    t = np.linspace(0, 1, 7)
+    zp -= n["plan"] * 0.95
+    front_z = zp + (z0 - 0.05 - zp) * t ** 1.5
+    back_z = front_z - pc * (1.9 - 0.9 * np.sin(np.pi * np.minimum(t * 1.25, 1) / 2))
+    px = n["tip_w"] / 2 * 1.04 - 0.008
+    yy = ty + 0.05 + (y + 0.004 - ty - 0.05) * t
+    out += both(plate(list(zip(front_z, yy)) + list(zip(back_z, yy))[::-1], lambda z, h: px + (ty - h) * w.get("pylon_flare", 0.03), 0.016, "paint_pylon"))
     return out
 
 
@@ -161,8 +166,15 @@ def barge(d):
         for k in range(2 if b["kind"] == "double" else 3):
             dz, dh = 0.11 * k, 0.05 * k
             out += both(plate([(1.16 - dz, 0.10), (1.14 - dz, h - 0.02 - dh), (1.05 - dz, h + 0.01 - dh), (0.90 - dz, h * 0.6 - dh), (0.88 - dz, 0.10)], lambda zz, y, k=k: 0.20 + 0.07 * k + 0.18 * np.clip((1.16 - 0.11 * k - zz) / 0.3, 0, 1) ** 1.5, 0.006, "carbon_barge"))
+    for k in range(b.get("under", 0)):   # turning vanes that hang under the nose
+        zz, yu = 1.95 - 0.20 * k, d["nose"]["under"] + 0.03
+        out += both(plate([(zz, yu), (zz - 0.02, yu - 0.17), (zz - 0.05, yu - 0.23), (zz - 0.30, yu - 0.20), (zz - 0.26, yu)], lambda z, y, zz=zz: 0.085 + 0.035 * k + 0.16 * np.clip((zz - z) / 0.3, 0, 1) ** 1.6, 0.006, "carbon_barge"))
     # the upright vane at the corner of the sidepod
     x1 = s["out"] + 0.055
+    if b.get("mouth_split", True):
+        ym = 0.5 * (s["mouth"] + s["top"]) + 0.015
+        zm = s["inlet_z"] - s["lean"] * (ym - s["top"]) - 0.03
+        out += both(wing([(x, ym, zm - s["sweep"] * (x - 0.33), 0.10, 4) for x in (0.345, s["out"] - 0.03)], "carbon_mouth", n=5, thick=0.12, steps=1))
     if b.get("pod_vane", True):
         top = s["top"] + b.get("vane_rise", 0.0)
         out += both(plate([(z + 0.03, 0.06), (z + 0.055, 0.22), (z + 0.075, top - 0.06), (z + 0.05, top), (z - 0.02, top), (z - 0.005, top - 0.10), (z - 0.03, 0.22), (z - 0.075, 0.06)], lambda zz, y: x1 - 0.25 * np.clip(zz - z, 0, 1), 0.008, "paint_podvane"))
@@ -181,7 +193,7 @@ def mirrors(d):
         rows.append(np.stack([x + 0.072 * k * sq(np.cos(a), 0.6), y + 0.030 * k * sq(np.sin(a), 0.6), np.full(n, z + dz)], 1))
     out = both(outward(grid_mesh(np.array(rows), "paint_mirror", closed=True, caps=True)))
     if m["kind"] == "stalk":
-        out += both(strut((0.24, t["rim_y"] - 0.02, z + 0.02), (x - 0.03, y - 0.02, z), 0.045, 0.010, "carbon_mirror", wide2=0.03))
+        out += both(strut((0.24, t["rim_y"] - 0.03, z + 0.02), (x - 0.03, y - 0.02, z), 0.045, 0.010, "carbon_mirror", wide2=0.03))
     elif m["kind"] == "pod":    # standing on the sidepod
         out += both(strut((x + 0.02, d["pods"]["top"] - 0.02, z - 0.16), (x + 0.01, y - 0.02, z), 0.05, 0.010, "carbon_mirror", wide2=0.03))
         out += both(strut((0.25, t["rim_y"] - 0.01, z + 0.02), (x - 0.05, y, z), 0.03, 0.008, "carbon_mirror"))
@@ -236,10 +248,12 @@ def details(d):
     a = d["airbox"]
     # the camera on the roll hoop, and the small ones on the nose
     y = a["y"] + a["h"] / 2
-    out += both(wing([(0.0, y + 0.032, a["z"] - 0.10, 0.10, 0), (0.075, y + 0.032, a["z"] - 0.10, 0.10, 0)], "camera", n=7, thick=0.34, camber=0, steps=1))
-    out.append(plate([(a["z"] - 0.11, y - 0.02), (a["z"] - 0.13, y + 0.025), (a["z"] - 0.18, y + 0.025), (a["z"] - 0.20, y - 0.02)], 0.0, 0.02, "camera"))
+    zc = a["z"] - 0.09
+    out += both(wing([(0.0, y + 0.072, zc, 0.13, -2), (0.05, y + 0.074, zc - 0.005, 0.12, -2), (0.105, y + 0.080, zc - 0.02, 0.09, -2)], "carbon_camera", n=7, thick=0.26, camber=0, steps=1))
+    out += both(wing([(0.104, y + 0.080, zc - 0.018, 0.093, -2), (0.116, y + 0.081, zc - 0.022, 0.085, -2)], "camera", n=7, thick=0.34, camber=0, steps=1))
+    out.append(plate([(zc - 0.01, y - 0.02), (zc - 0.02, y + 0.07), (zc - 0.10, y + 0.07), (zc - 0.14, y - 0.02)], 0.0, 0.026, "carbon_camera"))
     n = d["nose"]
-    out += both(wing([(n["tip_w"] / 2 - 0.01, n["tip_y"] + 0.05, n["tip_z"] - 0.22, 0.09, 0), (n["tip_w"] / 2 + 0.065, n["tip_y"] + 0.055, n["tip_z"] - 0.22, 0.09, 0)], "camera", n=6, thick=0.30, camber=0, steps=1))
+    out += both(wing([(n["tip_w"] / 2 - 0.01, n["tip_y"] + 0.035, n["tip_z"] - 0.32, 0.09, 0), (n["tip_w"] / 2 + 0.065, n["tip_y"] + 0.04, n["tip_z"] - 0.32, 0.09, 0)], "camera", n=6, thick=0.30, camber=0, steps=1))
     # the windscreen's lip, the pitot tube, aerials
     out.append(strut((0, d["tub"]["bulkhead_y"] - 0.01, 1.22), (0, d["tub"]["bulkhead_y"] + 0.085, 1.24), 0.012, 0.006, "metal_pitot", n=5))
     out.append(plate([(1.21, d["tub"]["bulkhead_y"] + 0.078), (1.33, d["tub"]["bulkhead_y"] + 0.080), (1.33, d["tub"]["bulkhead_y"] + 0.085), (1.21, d["tub"]["bulkhead_y"] + 0.087)], 0, 0.006, "metal_pitot"))
@@ -285,41 +299,51 @@ def steering(d):
 
 
 def wheel(d, front, rim):
-    """Tyre and rim about the hub; the outside is +x. rim: {"spokes", "twin", "dish", "twist"}"""
+    """Tyre and rim about the hub; the outside is +x. rim: {"spokes", "twin", "dish", "twist", "lobes"}
+    The measures are the year's: 13 inch rims, a side wall that bulges past the tread, the spokes deep inside the barrel."""
     R, W = d["tyre_front" if front else "tyre_rear"]
-    h = W / 2
-    r0 = 0.1905
-    bead = 0.205
-    tread = [(-h + 0.014, R - 0.016), (-h + 0.030, R - 0.006), (-h * 0.5, R - 0.001), (0, R), (h * 0.5, R - 0.001), (h - 0.030, R - 0.006), (h - 0.014, R - 0.016)]
-    wall = [(h - 0.014, R - 0.016), (h - 0.003, R - 0.040), (h + 0.006, 0.5 * (R + bead) + 0.01), (h + 0.002, bead + 0.030), (h - 0.012, bead + 0.006), (h - 0.022, bead - 0.008)]
+    h, b = W / 2, 0.036 * W / 0.27
+    r0 = 0.199 if front else 0.209                      # the rim's edge
     N = 48
-    T = turned(tread, N, "tread")
-    S = turned(wall, N, "sidewall")
-    S2 = turned([(-x, r) for x, r in wall], N, "sidewall")
-    out = [face_from(T, (0, 0, 0)), face_from(S, (0, 0, 0)), face_from(S2, (0, 0, 0))]
-    lip = h - 0.020
-    barrel = turned([(lip, bead - 0.004), (lip + 0.006, bead - 0.010), (lip - 0.004, r0 - 0.006), (lip - 0.05, r0 - 0.014), (-h + 0.02, r0 - 0.014)], 40, "rim")
-    c, n = barrel.v[barrel.f].mean(1), np.cross(barrel.v[barrel.f[:, 1]] - barrel.v[barrel.f[:, 0]], barrel.v[barrel.f[:, 2]] - barrel.v[barrel.f[:, 0]])
-    inward = -c * np.array([0, 1, 1]) + np.array([0.1, 0, 0])
-    if np.einsum("ij,ij->i", n, inward).sum() < 0:
-        barrel.f = barrel.f[:, ::-1]
-    out.append(barrel)
-    xs, hubx = lip - 0.018, lip - rim["dish"]
-    k = rim["spokes"]
+    tread = [(-h, R - 0.034), (-h * 0.965, R - 0.022), (-h * 0.89, R - 0.0135), (-h * 0.70, R - 0.0065), (-h * 0.35, R - 0.0015), (0, R), (h * 0.35, R - 0.0015), (h * 0.70, R - 0.0065), (h * 0.89, R - 0.0135), (h * 0.965, R - 0.022), (h, R - 0.034)]
+    t = lambda q: r0 + 0.002 + (R - 0.034 - r0 - 0.002) * q
+    wall = [(h, t(1)), (h + b * 0.36, t(0.90)), (h + b * 0.74, t(0.74)), (h + b * 0.97, t(0.50)), (h + b, t(0.27)), (h + b * 0.86, t(0.10)), (h + b * 0.62, t(0.0)), (h + b * 0.40, t(-0.02))]
+    out = [face_from(turned(p, N, name), (0, 0, 0)) for p, name in ((tread, "tread"), (wall, "sidewall"), ([(-x, r) for x, r in wall], "sidewall"))]
+    lip = h + b * 0.60
+    deep = h - 0.040 - rim["dish"] * 0.4                 # where the spokes meet the barrel
+    def inside(profile, part, n=40):
+        m = turned(profile, n, part)
+        c = m.v[m.f].mean(1)
+        nn = np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]])
+        if np.einsum("ij,ij->i", nn, -c * np.array([0, 1, 1]) + np.array([0.1, 0, 0])).sum() < 0:
+            m.f = m.f[:, ::-1]
+        return m
+    out.append(inside([(lip - 0.006, r0 + 0.001), (lip, r0 - 0.003), (lip + 0.001, r0 - 0.013), (lip - 0.004, r0 - 0.020), (lip - 0.026, r0 - 0.025), (deep + 0.030, r0 - 0.029), (deep + 0.006, r0 - 0.041), (deep - 0.030, r0 - 0.043), (-h - 0.01, r0 - 0.030)], "rim", N))
+    back = face_from(turned([(-lip + 0.004, r0 + 0.001), (-lip, r0 - 0.004), (-lip, r0 - 0.022), (-lip + 0.03, r0 - 0.028)], 32, "rim"), (0, 0, 0))
+    out.append(back)
+    rs = r0 - 0.040
+    hubx, k = deep - 0.012 - rim["dish"] * 0.25, rim["spokes"]
     for i in range(k):
         for side in ((-1, 1) if rim["twin"] else (0,)):
-            a0 = 2 * np.pi * i / k + side * rim["twin"] * 0.25
-            a1 = a0 + rim["twist"] + side * rim["twin"]
-            p0 = np.array([hubx, 0.050 * np.cos(a0), 0.050 * np.sin(a0)])
-            p1 = np.array([xs, (r0 - 0.008) * np.cos(a1), (r0 - 0.008) * np.sin(a1)])
-            dr = (p1 - p0) / np.linalg.norm(p1 - p0)
-            sd = np.cross(dr, [1, 0, 0]); sd /= np.linalg.norm(sd)
-            up = np.cross(sd, dr)
-            w0, w1, t0 = 0.012, 0.0075, 0.011
-            ring = lambda p, w, t: np.array([p + sd * w + up * t * 0.2, p + sd * w * 0.55 + up * t, p - sd * w * 0.55 + up * t, p - sd * w + up * t * 0.2, p - sd * w * 0.8 - up * t, p + sd * w * 0.8 - up * t])
-            out.append(outward(grid_mesh(np.array([ring(p0, w0, t0), ring(p1, w1, t0)]), "rim", closed=True)))
-    nut = turned([(hubx - 0.03, 0.062), (hubx + 0.008, 0.058), (hubx + 0.012, 0.040), (hubx + 0.030, 0.034), (hubx + 0.034, 0.018), (hubx + 0.034, 0.0)], 16, "nut")
-    out.append(face_from(nut, (hubx - 0.02, 0, 0)))
-    disc = turned([(-0.035, 0.0), (-0.035, 0.139), (-0.005, 0.139), (-0.005, 0.0)], 24, "disc")
-    out.append(face_from(disc, (-0.02, 0, 0)))
+            a0 = 2 * np.pi * i / k + side * rim["twin"] * 0.62
+            a1 = a0 + rim["twist"] + side * rim["twin"] * 0.38
+            rows = []
+            for u, w, th in ((0.0, 0.0175, 0.012), (0.22, 0.0115, 0.012), (0.55, 0.0084, 0.0105), (0.86, 0.0082, 0.009), (1.0, 0.0145, 0.008)):
+                a, r = a0 + (a1 - a0) * u, 0.058 + (rs + 0.002 - 0.058) * u
+                p = np.array([hubx + (deep - hubx) * u ** 1.5 - 0.010 * np.sin(np.pi * u), r * np.cos(a), r * np.sin(a)])
+                sd = np.array([0, -np.sin(a), np.cos(a)])
+                up = np.array([1.0, 0, 0])
+                rows.append(np.array([p + sd * w, p + sd * w * 0.45 + up * th * 0.8, p - sd * w * 0.45 + up * th * 0.8, p - sd * w, p - sd * w * 0.8 - up * th * 1.3, p + sd * w * 0.8 - up * th * 1.3]))
+            out.append(outward(grid_mesh(np.array(rows), "rim", closed=True)))
+    # the centre: a lobed ring, a dark well and the nut
+    n = rim.get("lobes", 10)
+    a = np.arange(40) / 40 * 2 * np.pi
+    ring = lambda x, r, wob: np.stack([np.full(40, x), (r + wob * np.cos(n * a)) * np.cos(a), (r + wob * np.cos(n * a)) * np.sin(a)], 1)
+    hub = grid_mesh(np.array([ring(hubx - 0.03, 0.071, 0.0), ring(hubx + 0.004, 0.071, 0.0025), ring(hubx + 0.013, 0.062, 0.0025), ring(hubx + 0.016, 0.050, 0.0), ring(hubx + 0.012, 0.045, 0.0)]), "rim", closed=True)
+    out.append(face_from(hub, (hubx - 0.03, 0, 0)))
+    out.append(inside([(hubx + 0.012, 0.045), (hubx - 0.018, 0.040), (hubx - 0.020, 0.020)], "disc", 20))
+    out.append(face_from(turned([(hubx - 0.02, 0.026), (hubx + 0.018, 0.025), (hubx + 0.030, 0.021), (hubx + 0.037, 0.012), (hubx + 0.039, 0.0)], 12, "nut"), (hubx - 0.02, 0, 0)))
+    # the brake inside, which closes the view through the spokes
+    x0 = min(hubx - 0.045, 0.0)
+    out.append(face_from(turned([(x0 - 0.07, 0.148), (x0, 0.148), (x0, 0.085), (x0 - 0.02, 0.075), (x0 - 0.02, 0.0)], 28, "disc"), (x0 - 0.05, 0, 0)))
     return out

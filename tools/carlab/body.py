@@ -22,14 +22,15 @@ def body(d, step=0.011, target=13000):
 
     # ---- nose and tub: one long section
     tip, drop = n["tip_z"], n["tip_y"]
-    top = along(F, {tip: drop + n["tip_h"] / 2, tip - 0.16: n["top_mid"] * 0.45 + 0.55 * (drop + n["tip_h"] / 2), 2.05: n["top_mid"], 1.72: t["bulkhead_y"] - n["step"],
-                    1.60: t["bulkhead_y"], 1.05: t["bulkhead_y"] + 0.012, 0.78: t["rim_y"], 0.30: t["rim_y"] + 0.03, 0.0: t["rim_y"] + 0.05, -0.5: t["rim_y"]})
+    top = along(F, {tip: drop + n["tip_h"] / 2, tip - 0.20: n["top_mid"] * 0.55 + 0.45 * (drop + n["tip_h"] / 2), 2.05: n["top_mid"], 1.74: max(n["top_mid"], t["bulkhead_y"] - n["step"]),
+                    1.60: t["bulkhead_y"], 1.05: t["bulkhead_y"] + 0.012, 0.78: t["rim_y"], 0.30: t["rim_y"] + 0.045, 0.0: t["rim_y"] + 0.06, -0.5: t["rim_y"]})
     low = along(F, {tip: drop - n["tip_h"] / 2, tip - 0.22: drop - n["tip_h"] / 2 + 0.03, 2.05: n["under"], 1.60: t["under_front"], 1.0: t["under_front"] - 0.07, 0.55: 0.14, 0.1: 0.06, -0.5: 0.06})
-    half = along(F, {tip: n["tip_w"] / 2, tip - 0.10: n["tip_w"] / 2 * 1.06, 2.05: n["mid_w"] / 2, 1.60: t["front_w"] / 2, 1.0: t["front_w"] / 2 + 0.03, 0.55: 0.335, 0.1: 0.345, -0.5: 0.30})
+    half = along(F, {tip: n["tip_w"] / 2, tip - 0.10: n["tip_w"] / 2 * 1.06, 2.05: n["mid_w"] / 2, 1.60: t["front_w"] / 2, 1.0: t["front_w"] / 2 + 0.05, 0.70: 0.255, 0.40: 0.310, 0.1: 0.325, -0.5: 0.30})
     sharp = along(F, {tip: n["round"], 2.0: n["round"] + 0.3, 1.5: t["square"], 0.5: t["square"] + 0.4, -0.5: 3.0})
+    half = half * (1 - 0.94 * np.clip((F.z - (tip - n["plan"])) / n["plan"], 0, 1) ** n["plan_n"]) ** 0.5     # (the tip's shape from above)
     yc, hh = 0.5 * (top + low), 0.5 * (top - low)
     # (a keel: the section narrows towards the bottom by this much)
-    vee = 1 - along(F, {tip: 0, 1.9: t["vee"] * 0.6, 1.0: t["vee"], 0.3: 0.0}) * np.clip((yc + 0.3 * hh - F.y) / (1.3 * hh), 0, 1)
+    vee = 1 - along(F, {tip: 0, 1.9: t["vee"] * 0.6, 1.0: max(t["vee"], 0.42), 0.6: 0.35, 0.2: 0.0}) * np.clip((yc + 0.3 * hh - F.y) / (1.3 * hh), 0, 1)
     tub = superellipse(F, 0, yc, half * vee, hh, sharp)
     if n["ridge"]:   # two raised edges along the nose's top, as some had over the front suspension
         rz = along(F, {2.5: 0.0, 2.05: 0.6, 1.55: 1.0, 1.0: 0.5, 0.8: 0.0})
@@ -40,12 +41,12 @@ def body(d, step=0.011, target=13000):
     # ---- headrest and roll structure, then the airbox and the engine cover behind it
     g = lambda v: along(F, v)
     yt = g({0.10: a["y"] + a["h"] / 2 - 0.02, -0.15: a["y"] + a["h"] / 2, -0.60: c["y60"], -1.10: c["y110"], -1.60: c["y160"], -2.05: c["y205"], -2.30: c["y205"] - 0.06})
-    yb = g({-1.4: 0.10, -2.2: 0.31})
-    wb = g({0.10: 0.20, -0.25: 0.27, -0.8: c["w"], -1.4: c["w"] * 0.68, -1.9: c["tail_w"], -2.3: c["tail_w"] * 0.7})
-    up = np.clip((F.y - yb) / np.maximum(yt - yb, 0.05), 0, 1.4)
-    width = wb * np.clip(1 - up ** c["full"], 0, None) ** 0.55
-    spine = F.even(np.where(up < 1, np.abs(F.x) - width, np.abs(F.x) + (up - 1) * 0.5))
-    spine = smax(spine, F.z - 0.02, 0.06)
+    # (an upright blade that flares into the shoulders: half its width by the depth below the ridge, as that year's cars measure)
+    deep = yt - F.y
+    blade = curve({0.0: 0.0, 0.012: 0.030, 0.04: 0.055, 0.09: 0.076, 0.18: 0.090, 0.28: 0.125, 0.38: 0.215, 0.48: 0.31, 0.62: 0.38, 1.1: 0.40})
+    width = np.minimum(blade(np.clip(deep, 0, 1.1)).astype(np.float32) * g({0.1: c["full"], -0.6: c["full"], -1.4: c["full"] * 0.88, -2.0: c["full"] * 0.72, -2.3: c["full"] * 0.6}), g({0.10: 0.30, -0.5: c["w"] + 0.10, -1.1: c["w"], -1.6: c["w"] * 0.72, -2.1: c["w"] * 0.5}))
+    spine = F.even(np.where(deep > 0, np.abs(F.x) - width, np.abs(F.x) - deep))
+    spine = smax(spine, F.z + a["gap"] + 0.35 * (F.y - 0.75), 0.03)
     spine = smax(spine, -2.18 - F.z, 0.05)
     # the intake: an oval that runs back into the cover
     aw, ah = g({0.2: a["w"] / 2, -0.2: a["w"] / 2 * 1.05, -0.9: 0.05}), g({0.2: a["h"] / 2, -0.2: a["h"] / 2 * 1.02, -0.9: 0.05})
@@ -55,10 +56,12 @@ def body(d, step=0.011, target=13000):
     pod_in = superellipse(F, 0, ay, aw * tri, ah, a["n"])
     front = F.z - (a["z"] + a["rake"] * (F.y - a["y"]))
     intake = smax(smax(pod_in, front, 0.018), -0.9 - F.z, 0.05)
-    # the fairing in front of it, round the driver's head
-    rest = superellipse(F, 0, 0.50, g({0.35: 0.27, 0.0: 0.27, -0.45: 0.18}), g({0.42: 0.10, 0.25: 0.17, 0.0: 0.24, -0.45: 0.28}), 2.6)
+    # the shoulders behind the driver's head, low enough to leave a gap
+    rest = superellipse(F, 0, 0.50, g({0.35: 0.27, 0.0: 0.27, -0.45: 0.20}), g({0.42: 0.10, 0.20: 0.17, 0.0: a["y"] - a["h"] / 2 - 0.50 - 0.075, -0.45: 0.24}), 3.0)
     rest = smax(smax(rest, F.z - 0.40, 0.06), -0.6 - F.z, 0.05)
-    upper = smin(smin(spine, intake, a["blend"]), rest, 0.05)
+    lean = a["z"] - 0.055 + 0.35 * (F.y - a["y"])
+    leg = np.maximum(np.maximum(np.abs(np.abs(F.x) - a["w"] * 0.34 - 0.25 * np.clip(0.80 - F.y, 0, 1)) - 0.011, np.abs(F.z - lean) - 0.034), np.maximum(F.y - a["y"], 0.55 - F.y))
+    upper = smin(smin(spine, intake, a["blend"]), smin(rest, leg, 0.025), a["neck"])
 
     # ---- sidepods (drawn on the left, both by |x|)
     X = np.abs(F.x)
@@ -71,9 +74,9 @@ def body(d, step=0.011, target=13000):
     inn = 0.05
     under = np.clip((ptop - F.y) / np.maximum(ptop - pbot, 0.05), 0, 1)
     cut = g({z0: s["undercut"], -0.3: s["undercut"] * 0.9, -0.95: s["undercut"] * 0.35, -1.5: 0.0})
-    o = np.maximum(out - cut * under ** s["cut_shape"] - s["slope"] * (1 - under) ** 2, 0.09)
-    pod = superellipse(L, 0.5 * (inn + o), 0.5 * (ptop + pbot), 0.5 * (o - inn), 0.5 * (ptop - pbot), g({z0: s["n"], -0.9: 3.2, -1.7: 2.6}))
-    mouth = F.z - z0 + s["sweep"] * (X - 0.33) + s["lean"] * (F.y - s["top"])
+    o = np.maximum(out - cut * under ** s["cut_shape"] - g({z0: s["slope"], -0.35: s["slope"], -1.1: s["slope_rear"], -1.7: 0.08}) * (1 - under) ** 1.6, 0.09)
+    pod = superellipse(L, 0.5 * (inn + o), 0.5 * (ptop + pbot), 0.5 * (o - inn), 0.5 * (ptop - pbot), g({z0: s["n"], -0.8: s["n"] * 0.8, -1.3: 3.2, -1.7: 2.6}))
+    mouth = F.z - z0 + s["chin"] * np.clip(s["mouth"] - F.y, 0, 1) + s["sweep"] * (X - 0.33) + s["lean"] * (F.y - s["top"])
     shell = pod
     pod = smax(smax(pod, mouth, 0.022), -2.02 - F.z, 0.03)
     # the gearbox and the crash structure behind
@@ -87,6 +90,7 @@ def body(d, step=0.011, target=13000):
     e = d["exhaust"]
     b = ((X - e["x"]) / e["w"]) ** 2 + ((F.y - e["y"]) / e["h"]) ** 2 + ((F.z - e["z"]) / e["l"]) ** 2
     f = smin(f, F.even((np.sqrt(b) - 1) * e["h"]), 0.07)
+    whole = f      # (what the cuts below open up is the inside: bare carbon)
     # cooling vents in the top of the cover or the pods
     for v in d.get("gills", []):
         for k in range(v["count"]):
@@ -101,20 +105,27 @@ def body(d, step=0.011, target=13000):
     hole = np.maximum(hole, 0.22 + 0.10 * np.clip((0.35 - F.z) / 0.3, 0, 1) - F.y)
     hole = np.maximum(hole, F.y - 1.2)
     f = smax(f, -hole, 0.022)
+    cuts = hole
     rim = s["rim"]
     throat = smax(np.maximum(shell + rim, z0 - 0.42 - F.z), 0.352 + 0.25 * np.clip(0.42 - F.z, 0, 1) - X, 0.03)
-    f = smax(f, -np.maximum(throat, F.z - z0 - 0.2), 0.010)
+    throat = smax(throat, s["mouth"] - F.y, 0.04)      # (closed below: the air that goes under the pod)
+    throat = np.maximum(throat, F.z - z0 - 0.2)
+    f = smax(f, -throat, 0.010)
     bore = np.maximum(pod_in + a["rim"], np.maximum(a["z"] - 0.28 - F.z, F.z - 0.3))
     f = smax(f, -bore, 0.008)
+    cuts = np.minimum(np.minimum(cuts, throat), bore)
     if a["split"]:   # a strut in the middle of the intake
         f = np.minimum(f, smax(np.maximum(np.abs(F.x) - 0.007, np.maximum(pod_in, front + 0.03)), a["z"] - 0.25 - F.z, 0.01))
-    pipe = np.array([e["x"] + 0.02, e["y"] + 0.012, e["z"] - e["l"] * 0.55])
-    r = np.sqrt((X - pipe[0]) ** 2 + (F.y - pipe[1]) ** 2)
-    f = smax(f, -np.maximum(r - 0.036, np.abs(F.z - pipe[2] + 0.10) - 0.14), 0.006)
-    return to_mesh(F, f, target, d)
+    # the exhaust looks out of the blister's end into a hollow that runs down to the floor
+    q = F.z - (e["z"] - 0.30 * e["l"])
+    hollow = np.sqrt(((X - e["x"] - 0.030 + 0.10 * q) / (e["w"] * 0.62)) ** 2 + ((F.y - e["y"] - 0.012 - 0.22 * q) / (e["h"] * 0.72)) ** 2)
+    hollow = np.maximum(F.even((hollow - 1) * e["h"] * 0.6), np.maximum(q, -q - 0.42))
+    f = smax(f, -hollow, 0.012)
+    whole = whole + np.maximum(np.minimum(cuts, hollow), -0.002)      # (below 0 on what a cut made, above it on the outside)
+    return to_mesh(F, f, target, whole)
 
 
-def to_mesh(F, f, target, d):
+def to_mesh(F, f, target, whole):
     import fast_simplification
     from scipy.ndimage import map_coordinates
     from skimage.measure import marching_cubes
@@ -166,5 +177,30 @@ def to_mesh(F, f, target, d):
     cn = n2[t2]
     odd = np.einsum("ijk,ik->ij", cn, unit) < 0.55
     cn = np.where(odd[:, :, None], unit[:, None, :], cn)
-    m = Mesh(v2[t2].reshape(-1, 3), np.arange(len(t2) * 3).reshape(-1, 3), "body", cn.reshape(-1, 3))
+    # what the cuts opened up is carbon; the border is cut clean through the triangles, so that it does not show their zigzag
+    at = ((v2 - np.array([F.ax[0][0], F.ax[1][0], F.ax[2][0]])) / F.step).T
+    s = map_coordinates(whole, at, order=1, mode="nearest") + 0.001
+    s[np.abs(s) < 4e-4] = 4e-4
+    V, N, inside = cut(v2[t2], cn, s[t2])
+    m = Mesh(V.reshape(-1, 3), np.arange(len(V) * 3).reshape(-1, 3), np.where(inside, "carbon_inside", "body"), N.reshape(-1, 3))
     return [m, m.mirrored()]
+
+
+def cut(V, N, s):
+    """Triangles (corners V, normals N) cut where s changes sign -> the pieces and whether each is on the negative side."""
+    neg = s < 0
+    k = neg.sum(1)
+    out = [(V[k == 0], N[k == 0], np.zeros((k == 0).sum(), bool)), (V[k == 3], N[k == 3], np.ones((k == 3).sum(), bool))]
+    for lone, mask in ((True, k == 1), (False, k == 2)):
+        v, n, q = V[mask], N[mask], s[mask]
+        first = (neg[mask] == lone).argmax(1)      # the corner that is alone on its side comes first
+        o = (first[:, None] + np.arange(3)) % 3
+        r = np.arange(len(v))[:, None]
+        v, n, q = v[r, o], n[r, o], q[r, o]
+        t1, t2 = (q[:, 0] / (q[:, 0] - q[:, 1]))[:, None], (q[:, 0] / (q[:, 0] - q[:, 2]))[:, None]
+        mix = lambda a: (a[:, 0], a[:, 1], a[:, 2], a[:, 0] + (a[:, 1] - a[:, 0]) * t1, a[:, 0] + (a[:, 2] - a[:, 0]) * t2)
+        (a, b, c, p, w), (na, nb, nc, np_, nw) = mix(v), mix(n)
+        for x, y, side in (((a, p, w), (na, np_, nw), lone), ((p, b, c), (np_, nb, nc), not lone), ((p, c, w), (np_, nc, nw), not lone)):
+            out.append((np.stack(x, 1), np.stack(y, 1), np.full(len(v), side)))
+    V, N, inside = (np.concatenate([o[i] for o in out]) for i in range(3))
+    return V, N / np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-9), inside

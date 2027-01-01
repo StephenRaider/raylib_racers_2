@@ -178,6 +178,8 @@ def thornbury_2013(k, t, d):
     low = k.line([(-2.4, 0.33), (-1.6, 0.20), (-0.6, 0.155), (0.4, 0.17), (0.7, 0.25), (1.7, 0.375), (2.6, 0.30)], k.z)
     k.put(C["dark"], k.edge(k.y - low) * body)
     k.put(C["accent"], k.edge(np.abs(k.y - low - 0.016) - 0.0045) * body * (np.abs(up) < 0.93))
+    behind_exhaust(k, d, np.array([0.055, 0.056, 0.062]))
+    small_marks(k, d, C["ink"], [("solaria", (-1.22, 0.64), 0.036), ("kestrel", (0.62, 0.575), 0.030), ("tessaro", (0.98, 0.43), 0.034), ("orbis", (-1.62, 0.52), 0.034)])
     plates = k.on("paint_endplate", "paint_rearend")
     k.put(C["primary"], plates * 1.0)
     k.put(C["second"], plates * k.edge(np.abs(k.z + 2.20) - 0.5) * k.edge(0.875 - k.y))
@@ -189,7 +191,7 @@ def thornbury_2013(k, t, d):
     k.put(C["second"], k.on("paint_mirror"))
     w_ = C["ink"]
     k.stamp(word("THORNBURY", "Cinzel", weight=800, space=10), w_, body, "both", (-0.34, 0.415), 0.085, limit=k.y > 0.3)
-    k.stamp(partner("nordwind"), C["second"], body, "both", (-0.62, 0.70), 0.060, tilt=9)
+    k.stamp(partner("nordwind"), C["second"], body, "both", (-0.72, 0.835), 0.066, tilt=6)
     k.stamp(partner("halcyon"), w_, body, "both", (1.28, 0.505), 0.058)
     k.stamp(badge_thornbury(), C["second"], k.on("paint_rearend"), "both", (-2.205, 0.68), 0.20)
     k.stamp(partner("nordwind"), C["primary"], k.on("paint_rearflap"), "back", (0, 0.925), 0.055)
@@ -207,15 +209,19 @@ def valdoro_2013(k, t, d):
     k.put(C["dark"], k.edge(k.y - low) * body)
     k.put(C["second"], k.edge(np.abs(k.y - low - 0.012) - 0.006) * body * (k.z < 0.42))
     # the flash: a white blade from the headrest back along the cover
-    f0 = k.line([(-1.7, 0.50), (-1.1, 0.60), (-0.5, 0.655), (0.05, 0.66), (0.3, 0.66)], k.z)
-    f1 = k.line([(-1.7, 0.505), (-1.1, 0.665), (-0.5, 0.775), (0.05, 0.80), (0.3, 0.70)], k.z)
+    f0 = k.line([(-1.7, 0.50), (-1.1, 0.64), (-0.5, 0.74), (0.05, 0.70), (0.3, 0.66)], k.z)
+    f1 = k.line([(-1.7, 0.505), (-1.1, 0.73), (-0.5, 0.885), (0.05, 0.80), (0.3, 0.70)], k.z)
     k.put(C["second"], k.edge(np.maximum(f0 - k.y, k.y - f1)) * body * (k.z < 0.25) * (k.z > -1.7))
     k.put(C["second"], k.on("paint_fin"))
     k.put(C["primary"], k.on("paint_fin") * k.edge(-(k.z + 1.0) * 1.0 - (k.y - 0.72) * 1.2))
     # white blade on the nose
     n0 = k.line([(1.0, 0.0), (1.35, 0.045), (2.1, 0.06), (2.66, 0.105)], k.z)
     k.put(C["second"], k.edge(ax - n0) * body * (up > 0.2) * (k.z > 1.0))
-    k.put(C["dark"], k.on("paint_endplate", "paint_podvane"))
+    k.put(C["second"], k.edge(2.64 - k.z) * body)
+    behind_exhaust(k, d, np.array([0.055, 0.056, 0.062]))
+    small_marks(k, d, C["ink"], [("halcyon", (-1.45, 0.50), 0.036), ("solaria", (0.66, 0.60), 0.030), ("voltara", (1.02, 0.475), 0.030)])
+    k.put(C["dark"], k.on("paint_endplate"))
+    k.put(C["second"], k.on("paint_podvane") * k.edge(0.47 - k.y))
     k.put(C["second"], k.on("paint_flap3"))
     k.put(C["primary"], k.on("paint_flap0", "paint_flap1", "paint_flap2"))
     k.put(C["second"], k.on("paint_cascade"))
@@ -227,7 +233,7 @@ def valdoro_2013(k, t, d):
     k.put(C["primary"], k.on("paint_mirror", "paint_rearflap"))
     w_ = C["ink"]
     k.stamp(partner("meridio"), w_, body, "both", (-0.30, 0.445), 0.088, tilt=0, limit=k.y > 0.28)
-    k.stamp(word("VALDORO", "PlayfairDisplay", weight=900, space=6), C["primary"], body, "both", (-0.42, 0.715), 0.066, tilt=4)
+    k.stamp(word("VALDORO", "PlayfairDisplay", weight=900, space=6), C["primary"], body, "both", (-0.66, 0.805), 0.075, tilt=6)
     k.stamp(partner("aurelia"), w_, body, "both", (1.36, 0.535), 0.052)
     k.stamp(badge_valdoro(), C["accent"], body, "both", (0.72, 0.50), 0.10)
     k.stamp(car_number(d["number"], "BarlowCondensed-ExtraBoldItalic"), C["primary"], k.on("paint_fin"), "both", (-1.18, 0.80), 0.10)
@@ -263,6 +269,8 @@ def nightjar_2013(k, t, d):
     k.put(C["dark"], body * (up < -0.3) * (k.z > 0.6))
     k.put(C["second"], body * k.edge(-(k.z + 0.10)) * (k.y > 0.80))
     k.put(C["accent"], body * k.edge(np.abs(k.z + 0.112) - 0.007) * (k.y > 0.79))
+    behind_exhaust(k, d, np.array([0.055, 0.056, 0.062]))
+    small_marks(k, d, C["ink"], [("nordwind", (-1.15, 0.60), 0.040), ("tessaro", (-1.55, 0.47), 0.032), ("kestrel", (1.02, 0.44), 0.034), ("halcyon", (0.72, 0.56), 0.030)])
     k.put(C["second"], k.on("paint_endplate") * k.edge(k.y - 0.10 - 0.55 * (k.z - 2.30)))
     k.put(C["accent"], k.on("paint_flap2", "paint_cascade"))
     k.put(C["second"], k.on("paint_flap1", "paint_mirror"))
@@ -274,13 +282,60 @@ def nightjar_2013(k, t, d):
     k.put(C["second"], k.on("paint_rearflap"))
     w_ = C["ink"]
     k.stamp(partner("voltara"), w_, body, "both", (-0.16, 0.400), 0.080, limit=k.y > 0.25)
-    k.stamp(badge_nightjar(), w_, body, "both", (-0.52, 0.665), 0.115, tilt=10)
+    k.stamp(badge_nightjar(), w_, body, "both", (-0.58, 0.80), 0.125, tilt=6)
     k.stamp(word("NIGHTJAR", "RacingSansOne-Regular"), w_, body, "both", (1.20, 0.505), 0.075)
     k.stamp(car_number(d["number"], "RacingSansOne-Regular"), w_, body, "top", (0, 1.16), 0.15)
     k.stamp(badge_nightjar(), w_, body, "top", (0, 2.02), 0.11)
     k.stamp(partner("voltara"), C["primary"], k.on("paint_rearflap"), "back", (0, 0.925), 0.050)
     k.stamp(partner("orbis"), w_, k.on("paint_rearmain"), "top", (0, -2.14), 0.065)
     k.stamp(partner("orbis"), w_, k.on("paint_endplate"), "both", (2.33, 0.15), 0.040)
+
+
+def panels(k, d):
+    """Where the bodywork comes apart: thin dark lines with their screws."""
+    body, ax, up = k.on("body"), np.abs(k.x), np.abs(k.N[:, 1])
+    dark = np.array([0.02, 0.02, 0.025])
+    line = lambda dist, where, a=0.55: k.put(dark, a * np.clip(1.25 - np.abs(dist) / 0.0018, 0, 1) * where)
+    def screws(along, dist, where, gap=0.11):
+        r = np.hypot((along + gap / 2) % gap - gap / 2, dist - 0.012)
+        k.put(dark, 0.5 * np.clip((0.0045 - r) / 0.0015, 0, 1) * where)
+    line(k.z - 1.60, body)                                                     # the nose comes off here
+    screws(k.y, k.z - 1.60, body & (up < 0.6), 0.07)
+    s, z0 = d["pods"], d["pods"]["inlet_z"]
+    seam = k.line([(-2.1, 0.36), (-1.5, 0.43), (-0.9, 0.55), (-0.3, 0.655), (0.05, 0.69)], k.z)
+    hind = body & (k.z < 0.02) & (k.z > -2.0)
+    line(k.y - seam, hind & (up < 0.9)), screws(k.z, k.y - seam, hind & (up < 0.9), 0.16)   # the engine cover
+    line(k.z + 0.34, body & (k.y > seam))
+    line(k.z - z0 + 0.20, body & (ax > 0.36) & (k.y > 0.14))                      # the sidepod's front
+    line(k.z + 0.95, body & (k.y < seam) & (k.y > 0.12))
+    line(k.z - 0.98, body & (k.y > 0.55))                                       # the cockpit's own panel
+    for name, at in (("paint_rearend", 0.60), ("paint_endplate", None)):
+        w = k.on(name)
+        if at:
+            line(k.y - at, w, 0.4)
+
+
+def weave(P, N, base):
+    """Carbon cloth: a twill of small light and dark squares, as far as the sheet can show it."""
+    u = np.where(np.abs(N[:, 1]) > 0.6, P[:, 0], P[:, 1]) / 0.007
+    v = P[:, 2] / 0.007
+    return base * (1 + 0.12 * np.where((np.floor(u) + np.floor(v)) % 4 < 2, 1, -1))[:, None]
+
+
+def small_marks(k, d, ink, extra):
+    """What every car carries: the extinguisher's E in its ring, arrows, and a row of small partners."""
+    ring = draw((200, 200), lambda g, s: (g.ellipse((6 * s, 6 * s, 194 * s, 194 * s), outline=255, width=18 * s), g.rectangle((66 * s, 50 * s, 84 * s, 150 * s), fill=255), [g.rectangle((66 * s, y * s, 138 * s, (y + 18) * s), fill=255) for y in (50, 91, 132)]))
+    body = k.on("body")
+    k.stamp(ring, rgb("#e0262c"), body, "both", (-0.34, 0.765), 0.050)
+    for name, at, h in extra:
+        k.stamp(partner(name), ink, body, "both", at, h)
+
+
+def behind_exhaust(k, d, colour):
+    """The dark panel that takes the heat, from the exhaust to the tail."""
+    e = d["exhaust"]
+    top = k.line([(-2.45, 0.30), (-1.9, 0.335), (-1.3, e["y"] + 0.085), (-1.0, e["y"] + 0.075), (-0.86, e["y"] + 0.01), (-0.80, 0.10)], k.z)
+    k.put(colour, k.edge(k.y - top) * k.on("body") * (k.z < -0.78))
 
 
 LIVERIES = {("Thornbury", "2013"): thornbury_2013, ("Valdoro", "2013"): valdoro_2013, ("Nightjar", "2013"): nightjar_2013}
