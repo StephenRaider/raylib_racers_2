@@ -17,11 +17,11 @@ For whoever goes on with this, a person or another agent: read this first. The b
 | B | Mip levels that keep the road's grain | built, off until measured | `01fc934` | `--set mips=0..3` (0 is the default) |
 | C | HIGH without waste | built, to be measured | `d8cfc11` | `--set ao=1`, `--set compact=0`, `--set haze=1`, `--set softshadow=1` |
 | E | LOW: plain light for all but road and cars; all levels: for trees | built, to be measured | as C | `--set lite=0` |
-| D | Trees get simpler sooner: LOW at 65 % of the old distances, MEDIUM 85 %, and at night 55 % of that | built, to be measured | `TREES` | `--set trees=1` |
+| D | Trees get simpler sooner: LOW at 65 % of the old distances, MEDIUM 85 %, and at night 55 % of that | built, to be measured | `aed8d85` | `--set trees=1` |
 | F | Shadows: one look on plain surfaces, four on the rest | part of C and E | as C | as C and E |
 | G | Night and wet road | not begun | | |
 | H | 22 cars | not begun | | |
-| I | Levels changed without a restart | a level now holds whole until RESTART GAME, no more mixtures; EDGE SMOOTHING changes at once | `TREES` | |
+| I | Levels changed without a restart | a level now holds whole until RESTART GAME, no more mixtures; EDGE SMOOTHING changes at once | `aed8d85` | |
 
 ## What was done, and what it costs the eye
 
@@ -56,7 +56,7 @@ None on a phone yet: on 2 January the Pixel was not connected when the builds we
 | `00_baseline.apk` | `8b6d71b` | nothing, to compare with |
 | `01_edges.apk` | `01fc934` | A, and B switched off |
 | `02_high_and_light.apk` | `d8cfc11` | C and E |
-| `03_trees.apk` | `TREES` | D and I |
+| `03_trees.apk` | `aed8d85` | D and I |
 
 To compare by hand: same GRAPHICS level, RESOLUTION on BALANCED, phone below 37 C, OPTIONS, BENCHMARK in each, and SHARE the result. They all call
 themselves 0.6. Installing one over another keeps the settings.
