@@ -36,22 +36,25 @@ public:
     // heavy: wet, dusk or night. can40: the screen can do 120 Hz. fixedSize: the player chose the size, only the rate is ours.
     void start(Pace pace, bool heavy, bool can40, bool fixedSize) {
         pace_ = pace, heavy_ = heavy, can40_ = can40, fixed_ = fixedSize;
-        rate_ = pace == THIRTY || hot_ ? 30 : pace == FAST || !heavy ? 60 : can40 ? 40 : 30;
+        rate_ = pace == THIRTY ? 30 : hot_ ? lower(60) : pace == FAST || !heavy ? 60 : can40 ? 40 : 30;
         if (fixed_) level_ = 0;
         rateWait_ = kRateWait, upWait_ = kUpWait, trial_ = 0, from_ = -1, holdFor_ = 0;
         settle();
     }
-    void full() { level_ = heat_ = 0, hot_ = false, heatWait_ = 0; start(pace_, heavy_, can40_, fixed_); }
+    void full() { level_ = heat_ = 0, hot_ = false, heatWait_ = 0, coolFor_ = 3; start(pace_, heavy_, can40_, fixed_); }
 
     // One frame's time in s. True when look() or rate() has changed.
     bool frame(float dt) {
         if (dt <= 0 || dt > 0.25f) return false;
         const float ms = 1000 * dt, goal = goalMs();
         const int level = level_, rate = rate_;
-        if (hot_ != (heat_ >= 3)) {  // about to be throttled hard: an even 30 is better than what is left after that
+        if (heat_ >= 4 && rate_ > 30) { setRate(30); return true; }
+        // About to be throttled hard. An even 40 (a third less work than 60, and every picture as long as the next on a 120 Hz
+        // screen) cools the phone before it comes to that; 30 where the screen can't, or when 40 does not hold.
+        if (hot_ != (heat_ >= 3)) {
             hot_ = heat_ >= 3;
-            if (pace_ == FAST) setRate(hot_ ? 30 : 60);
-            else if (hot_) setRate(30);
+            if (pace_ == FAST) setRate(hot_ ? lower(60) : 60);
+            else if (hot_) setRate(std::min(rate_, lower(60)));
             return rate_ != rate;
         }
         mean_ += (std::min(ms, 2.5f * goal) - mean_) * std::min(1.0f, dt / 0.7f);
@@ -91,7 +94,7 @@ public:
             if (from_ < 0) from_ = level_, fromMs_ = mean_;
             level_ = std::min(last, level_ + (over > 1.3f ? 3 : over > 1.12f ? 2 : 1));
             settle();
-        } else if (slow_ > 3.0f && pace_ == EVEN && rate_ > 30) {
+        } else if (slow_ > 3.0f && (pace_ == EVEN || hot_) && rate_ > 30) {
             setRate(lower(rate_));
         } else if (good_ > upWait_ && level_ > least) {
             --level_, sinceUp_ = 0, from_ = -1;
@@ -109,13 +112,18 @@ public:
     // How hot the phone is, every ten seconds or so. headroom: 1 is where Android throttles hard, below 0: not known.
     // (0.85, 0.95 and 1.0 are the steps of Android's own advice.) status: 0 none .. 6 shutdown, below 0: not known.
     void heat(float headroom, int status) {
-        int want = status >= 3 ? 3 : status == 2 ? 2 : 0;
-        if (headroom >= 0) want = std::max(want, headroom > 1.0f ? 3 : headroom > 0.95f ? 2 : headroom > 0.85f ? 1 : 0);
-        if (want >= heat_) { heat_ = want, heatWait_ = 0; return; }
+        int want = status >= 4 ? 4 : status == 3 ? 3 : status == 2 ? 2 : 0;
+        if (headroom >= 0) want = std::max(want, headroom > 1.1f ? 4 : headroom > 1.0f ? 3 : headroom > 0.95f ? 2 : headroom > 0.85f ? 1 : 0);
+        if (want >= heat_) {
+            // (each time it gets this hot again it is given longer to cool, so that the rate does not swing to and fro)
+            if (want >= 3 && heat_ < 3) coolFor_ = std::min(2 * coolFor_, 24);
+            heat_ = want, heatWait_ = 0;
+            return;
+        }
         // cooler again: back one step at a time, each after half a minute, and only when clearly below
-        static constexpr float kBack[4] = {0, 0.80f, 0.90f, 0.95f};
+        static constexpr float kBack[5] = {0, 0.80f, 0.90f, 0.95f, 1.0f};
         heatWait_ = headroom < 0 || headroom < kBack[heat_] ? heatWait_ + 1 : 0;
-        if (heatWait_ >= 3) --heat_, heatWait_ = 0;
+        if (heatWait_ >= (heat_ == 3 ? coolFor_ : 3)) --heat_, heatWait_ = 0;
     }
 
     Look look() const {
@@ -139,14 +147,14 @@ private:
     // The slowest mean that is still good enough: 51 FPS in the clear, 40 in the wet and the dark (so that the slow frames of a
     // lap stay above 30 too); at an even rate, that rate.
     float goalMs() const { return pace_ == FAST && !hot_ ? (heavy_ ? 25.0f : 19.4f) : step() * 1.05f; }
-    int heatLevel() const { return heat_ == 0 ? 0 : heat_ == 1 ? 1 : heat_ == 2 ? 3 : 8; }
+    int heatLevel() const { return heat_ == 0 ? 0 : heat_ == 1 ? 1 : heat_ == 2 ? 3 : heat_ == 3 ? 5 : 8; }
     int lower(int r) const { return r == 60 && can40_ ? 40 : 30; }
     void setRate(int r) { rate_ = r, trial_ = 0; settle(); }
     void settle() { mean_ = std::min(goalMs(), 1000.0f / rate_), slow_ = good_ = since_ = 0; }
 
     Pace pace_ = FAST;
     bool heavy_ = false, can40_ = false, fixed_ = false, hot_ = false;
-    int level_ = 0, rate_ = 60, heat_ = 0, heatWait_ = 0;
+    int level_ = 0, rate_ = 60, heat_ = 0, heatWait_ = 0, coolFor_ = 3;  // (coolFor_: readings, ten seconds apart)
     float mean_ = 1000 / 60.0f, slow_ = 0, good_ = 0, since_ = 0, sinceUp_ = 99;
     float upWait_ = kUpWait, rateWait_ = kRateWait, trial_ = 0;
     int from_ = -1;                     // the level before it began to shrink, and the mean then

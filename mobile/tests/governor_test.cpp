@@ -134,12 +134,35 @@ int main() {
         run(g, p, 60, false, [&](float) { g.heat(0.97f, 2); });
         check(g.level() == 3 && g.rate() == 60, "hot: 9% smaller");
         run(g, p, 60, false, [&](float) { g.heat(1.05f, 3); });
-        check(g.level() == 8 && g.rate() == 30, "about to be throttled: an even 30");
+        check(g.level() == 5 && g.rate() == 30, "about to be throttled: an even 30");
         run(g, p, 300, false, [&](float) { g.heat(0.6f, 0); });
         check(g.level() == 0 && g.rate() == 60, "cool again: all of it back");
         g.heat(-1, -1), g.heat(-1, 0);
         run(g, p, 30, false);
         check(g.level() == 0, "a phone that tells nothing is left alone");
+    }
+    {
+        Governor g; Phone p{5, 7};
+        g.start(Governor::FAST, true, true, false);
+        run(g, p, 60, true, [&](float) { g.heat(0.99f, 3); });
+        check(g.rate() == 40, "about to be throttled on a 120 Hz screen: an even 40");
+        run(g, p, 60, true, [&](float) { g.heat(1.2f, 4); });
+        check(g.level() == 8 && g.rate() == 30, "hotter still: an even 30");
+        g.full();
+        int turns = 0, was = g.rate();  // a phone that is hot at 60 and cool enough at 40
+        for (int k = 0; k < 120; ++k) {
+            g.heat(g.rate() == 60 ? 1.01f : 0.93f, g.rate() == 60 ? 3 : 2);
+            for (int i = 0; i < 10 * g.rate(); ++i) g.frame(1.0f / g.rate());
+            turns += g.rate() != was, was = g.rate();
+        }
+        std::printf("       hot at 60 only: %d rate changes in 20 minutes\n", turns);
+        check(turns <= 14, "it does not swing to and fro");
+    }
+    {
+        Governor g; Phone p{27, 30};  // too slow for 40
+        g.start(Governor::FAST, true, true, false);
+        run(g, p, 120, true, [&](float) { g.heat(0.99f, 3); });
+        check(g.rate() == 30, "hot and too slow for 40: an even 30");
     }
     {
         Governor g; Phone p{12, 20};
