@@ -38,6 +38,7 @@ private:
     void begin();        // the next scene
     void finish();       // writes the results down
     void results(UI& ui);
+    std::string resolution() const;
     std::string report() const;  // the results as a text to send
 
     std::string phone_;          // what it ran on

@@ -13,10 +13,11 @@
 class Menu {
 public:
     enum Screen { MAIN, CAR, WEATHER, TIME, TYRES, EVENT, AIDS, AIDS_CUSTOM, CONTROLS, CONTROLS_CUSTOM, OPTIONS, PAUSED, SCREENS };
-    enum Out { STAY, GO, CONTINUE, RESTART, QUIT, BENCHMARK, EXIT };
+    enum Out { STAY, GO, CONTINUE, RESTART, QUIT, BENCHMARK, EXIT, RELAUNCH };
     void init(View* view, Drive* drive, Settings* s) { view_ = view, drive_ = drive, s_ = s; }
     void open(Screen s);
     void focus(int item) { chosen(item), pos_ = (float)item; }
+    bool changed() { const bool c = changed_; changed_ = false; return c; }  // a setting, since last asked
     Out frame(UI& ui, float dt);              // draws all of it, the picture above too
 
 private:
@@ -41,7 +42,7 @@ private:
     float pos_ = 0, t_ = 0;
     int grab_ = -1000;
     float grabPos_ = 0, speed_ = 0;
-    bool inRace_ = false, dragging_ = false;
+    bool inRace_ = false, dragging_ = false, changed_ = false;
     int shownCar_ = -1;
     float carFade_ = 0;  // 1: the car is seen, 0: black, while another is loaded
 };

@@ -14,5 +14,6 @@ int thermalStatus();
 float thermalHeadroom(int secondsAhead);
 int screenBestHz();  // the fastest refresh of the screen
 std::string deviceInfo();                  // maker, model, Android, memory, graphics chip, charging
+bool restartApp();                         // false: it can't
 void shareText(const std::string& text);   // opens Android's sheet for sending it on
 bool prepareData(const std::function<void(float)>& progress, std::string* err);

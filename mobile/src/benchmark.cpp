@@ -59,7 +59,7 @@ bool Benchmark::frame(UI& ui, float dt) {
         ui.end2D();
         return !leave;
     }
-    char b[96];
+    char b[160];
     if (card_) {  // said before the conditions load, which takes a moment
         BeginDrawing();
         ClearBackground(BLACK);
@@ -81,7 +81,7 @@ bool Benchmark::frame(UI& ui, float dt) {
     ui.begin2D();
     std::snprintf(b, sizeof b, "BENCHMARK %d / %d   %s", scene_ + 1, kCount, kScenes[scene_].name);
     ui.text(b, ui.W() * 0.5f, 50, 30, WHITE, 1, 4);
-    std::snprintf(b, sizeof b, "%.0f FPS   PAUSE TO STOP", fps);
+    std::snprintf(b, sizeof b, "%.0f FPS   %s   PAUSE TO STOP", fps, resolution().c_str());
     ui.text(ms_.empty() ? "GETTING UP TO SPEED" : b, ui.W() * 0.5f, 92, 26, Fade(WHITE, 0.75f), 1, 2);
     ui.end2D();
     if (t_ >= seconds) {
@@ -110,17 +110,25 @@ bool Benchmark::frame(UI& ui, float dt) {
 void Benchmark::finish() {
     done_ = true, tempAtEnd_ = batteryTemp();
     drive_->setAutopilot(false);
-    view_->audio.setMaster(0);  // (the next session sets it again)
+    view_->quiet();
     if (FILE* f = std::fopen((std::string(rrDataDir()) + "/benchmark.txt").c_str(), "w")) {
         std::fputs(report().c_str(), f);
         std::fclose(f);
     }
 }
 
+// The 3D picture as it is drawn and the screen it is stretched over.
+std::string Benchmark::resolution() const {
+    char b[96];
+    const float k = view_->scale();
+    std::snprintf(b, sizeof b, "%.0f x %.0f (%.0f%%) ON %d x %d", k * GetScreenWidth(), k * GetScreenHeight(), 100 * k, GetScreenWidth(), GetScreenHeight());
+    return b;
+}
+
 std::string Benchmark::report() const {
     char b[256];
     std::string s = "Raylib Racers GO " RR_VERSION ", benchmark" + std::string(stopped_ ? " (stopped early)" : "") + "\n" + phone_ + "\n";
-    std::snprintf(b, sizeof b, "Screen %d x %d, %d Hz. Graphics %s, picture %.0f%%, car %s\n", GetScreenWidth(), GetScreenHeight(), screenBestHz(), kQuality[std::clamp(s_.quality, 0, 2)], 100 * view_->scale(), view_->cars()[s_.car].team.c_str());
+    std::snprintf(b, sizeof b, "%s, graphics %s, screen up to %d Hz, %s\n", resolution().c_str(), kQuality[std::clamp(s_.quality, 0, 2)], screenBestHz(), view_->cars()[s_.car].team.c_str());
     s += b;
     float sum = 0;
     for (const Row& r : rows_) sum += r.fps;
@@ -140,7 +148,8 @@ void Benchmark::results(UI& ui) {
     float sum = 0;
     for (const Row& r : rows_) sum += r.fps;
     char b[160];
-    std::snprintf(b, sizeof b, "GRAPHICS %s, FULL PICTURE SIZE   AVERAGE %.0f FPS   BATTERY %s TO %s", kQuality[std::clamp(s_.quality, 0, 2)], rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(tempAtEnd_).c_str());
+    std::snprintf(b, sizeof b, "%s   GRAPHICS %s   AVERAGE %.0f FPS   BATTERY %s TO %s", resolution().c_str(), kQuality[std::clamp(s_.quality, 0, 2)], rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(tempAtEnd_).c_str());
+    view_->quiet();
     ui.text(phone_, mid, 110, 28, Fade(WHITE, 0.85f), 1, 1);
     ui.text(b, mid, 150, 26, dim, 1, 2);
     const char* const head[5] = {"CONDITIONS", "FPS", "SLOWEST 1%", "BATTERY", "HEAT"};

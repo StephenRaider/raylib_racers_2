@@ -65,7 +65,7 @@ bool View::init(const rr::Track& track, const rr::CarParams& car, const std::str
     r.budget.compact = quality <= 1;
     r.budget.lights = quality == 0 ? 3 : quality == 1 ? 6 : 12;
     r.budget.keepCars = quality > 0 ? 3 : 1;  // (some 65 MB each)
-    setQuality(quality);
+    setQuality(quality), started_ = quality_;
     if (!r.init(track, 1, assets, err)) return false;
     base_ = r.presets();
 
@@ -190,6 +190,7 @@ void View::studio(float dt) {
     if (!inStudio_) inStudio_ = r.enterStudio(own_ + "/sky", "studio");
     r.updateCamera(race, 0, CAM_CHASE, dt);
     angle_ += dt * 0.16f;
+    quiet();
     const rr::CarState& c = race.cars()[0].state;
     const float yaw = angle_ - c.yaw, dist = 11.5f, fov = 24.0f;
     const Vector3 o = Vector3Add(r.carOrigin(0), {0, 0.42f, 0});

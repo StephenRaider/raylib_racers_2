@@ -330,7 +330,12 @@ int main(int argc, char** argv) {
             }
         } else {
             const Menu::Out out = menu.frame(*ui, dt);
-            if (out != Menu::STAY && !test) saveSettings(settings);
+            if ((menu.changed() || out != Menu::STAY) && !test) saveSettings(settings);
+            if (out == Menu::RELAUNCH) {
+                TraceLog(LOG_INFO, "RRGO: restart from the menu");
+                if (IsAudioDeviceReady()) SetMasterVolume(0);
+                if (!restartApp()) TraceLog(LOG_WARNING, "RRGO: could not restart");
+            }
             if (out == Menu::GO) {
                 EndDrawing();
                 toTrack();

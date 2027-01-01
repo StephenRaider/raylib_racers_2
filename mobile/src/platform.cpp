@@ -121,6 +121,7 @@ void shareText(const std::string& text) {
     if (!here) act->vm->DetachCurrentThread();
 }
 float batteryTemp() { return askJava("batteryTenths", 0) / 10.0f; }
+bool restartApp() { return askJava("restart", 0) == 1; }
 int thermalStatus() { return askJava("thermalStatus", -1); }
 int screenBestHz() { return askJava("bestHz", 60); }
 float thermalHeadroom(int secondsAhead) {
@@ -141,6 +142,7 @@ float batteryTemp() { return 0; }
 int thermalStatus() { return -1; }
 float thermalHeadroom(int) { return -1; }
 int screenBestHz() { return 60; }
+bool restartApp() { return false; }
 std::string deviceInfo() { return "test computer"; }
 void shareText(const std::string& text) { std::puts(text.c_str()); }
 const char* rrDataDir() {

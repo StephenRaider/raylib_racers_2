@@ -109,7 +109,7 @@ bool Endurance::frame(UI& ui, float dt, float real) {
         if (lines_.empty()) line();
         summary();
         drive_->setAutopilot(false);
-        view_->audio.setMaster(0);
+        view_->quiet();
         BeginDrawing();  // (the menu comes with the next picture)
         ClearBackground(BLACK);
         return false;

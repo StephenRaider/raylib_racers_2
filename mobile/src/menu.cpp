@@ -89,6 +89,10 @@ void flag(Vector2 c, float k, Color w) {
             if ((x + y) % 2 == 0) soft::rect({c.x - k * 0.72f + x * s, c.y - k * 0.82f + y * s, s, s}, w);
     soft::frame({c.x - k * 0.72f, c.y - k * 0.82f, 4 * s, 3 * s}, 2.5f, w);
 }
+void again(Vector2 c, float k, Color w) {
+    soft::ring(c, k * 0.58f, k * 0.70f, -60, 210, 40, w);
+    soft::triangle({c.x + k * 0.05f, c.y - k * 1.0f}, {c.x + k * 0.05f, c.y - k * 0.28f}, {c.x + k * 0.6f, c.y - k * 0.64f}, w);
+}
 void leave(Vector2 c, float k, Color w) {
     soft::line({c.x - k * 0.6f, c.y - k * 0.6f}, {c.x + k * 0.6f, c.y + k * 0.6f}, 9, w);
     soft::line({c.x + k * 0.6f, c.y - k * 0.6f}, {c.x - k * 0.6f, c.y + k * 0.6f}, 9, w);
@@ -124,7 +128,7 @@ int Menu::current() const {
 }
 
 void Menu::chosen(int i) {
-    at_[screen_] = i;
+    at_[screen_] = i, changed_ = true;
     switch (screen_) {
         case CAR: s_->car = i; break;
         case WEATHER: s_->weather = i; break;
@@ -160,6 +164,8 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
                  {"CONTROLS", "The steering wheel on the glass or two arrows, and how they feel.", wheelIcon},
                  {"OPTIONS", "Picture and sound.", gear},
                  {"EXIT", "Close the game.", leave}};
+            // (only when there is something it would change)
+            if (s.quality != view_->startedAs()) v.insert(v.end() - 1, {"RESTART GAME", "Starts the game again with your new graphics setting.", again});
             break;
         case CAR:
             *title = "CHOOSE YOUR CAR";
@@ -276,7 +282,7 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
         case OPTIONS: {
             *title = "OPTIONS";
             static const char* q[3] = {"LOW", "MEDIUM", "HIGH"};
-            static const char* qa[3] = {"For older phones. Shadows and edges change at the next start of the game. Tap to change.", "For phones such as the Pixel 8a. Shadows and edges change at the next start of the game. Tap to change.", "Everything on. Shadows and edges change at the next start of the game. Tap to change."};
+            static const char* qa[3] = {"For older phones. Some of it changes with RESTART GAME in the main menu. Tap to change.", "For phones such as the Pixel 8a. Some of it changes with RESTART GAME in the main menu. Tap to change.", "Everything on. Some of it changes with RESTART GAME in the main menu. Tap to change."};
             static const char* vol[5] = {"OFF", "QUIET", "MEDIUM", "LOUD", "FULL"};
             v.push_back({std::string("GRAPHICS - ") + q[s.quality], qa[s.quality], [l = s.quality](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l + 1, 3); }});
             static const char* sz[4] = {"AUTO", "SHARP", "BALANCED", "FAST"};
@@ -294,7 +300,7 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
         case PAUSED:
             *title = "PAUSED";
             v = {{"CONTINUE", "Back to the car.", [](Vector2 c, float k, Color w) { soft::triangle({c.x - k * 0.5f, c.y - k * 0.75f}, {c.x - k * 0.5f, c.y + k * 0.75f}, {c.x + k * 0.75f, c.y}, w); }},
-                 {"RESTART", "From the grid, with the clock at zero.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.58f, k * 0.70f, -60, 210, 40, w); soft::triangle({c.x + k * 0.05f, c.y - k * 1.0f}, {c.x + k * 0.05f, c.y - k * 0.28f}, {c.x + k * 0.6f, c.y - k * 0.64f}, w); }},
+                 {"RESTART", "From the grid, with the clock at zero.", again},
                  {"DRIVING AIDS", "How much the car helps you.", shield},
                  {"CONTROLS", "The steering wheel on the glass or two arrows, and how they feel.", wheelIcon},
                  {"OPTIONS", "Picture and sound.", gear},
@@ -308,10 +314,12 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
 Menu::Out Menu::enter(int i) {
     Settings& s = *s_;
     AssistSettings& a = s.assists;
+    changed_ = true;
     auto up = [](int& v, int n) { v = (v + 1) % n; };
     switch (screen_) {
         case MAIN:
-            if (i == 4) return EXIT;
+            if (i == 4 && s.quality != view_->startedAs()) return RELAUNCH;
+            if (i >= 4) return EXIT;
             go(i == 0 ? CAR : i == 1 ? AIDS : i == 2 ? CONTROLS : OPTIONS);
             break;
         case CAR: go(WEATHER); break;
@@ -398,6 +406,7 @@ Menu::Out Menu::frame(UI& ui, float dt) {
         const bool other = shownCar_ != s_->car, rest = screen_ != CAR || (grab_ == -1000 && std::fabs(pos_ - s_->car) < 0.02f);
         carFade_ = clampf(carFade_ + (other ? -dt / 0.16f : dt / 0.35f), 0, 1);
         if (shownCar_ < 0 || (other && carFade_ <= 0 && rest)) shownCar_ = s_->car, view_->setCar(s_->car);
+        view_->setTyre(s_->tyre);
         view_->studio(dt);
     }
     ui.begin2D();
