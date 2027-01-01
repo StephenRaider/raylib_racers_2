@@ -71,7 +71,7 @@ public:
         int nearMap = 4096, farMap = 2048, carMap = 2048;
         bool ao = true, motionBlur = true, hazeBlur = true;
         float upscale = 0;                                // see gfx::PostParams
-        unsigned leaveOut = 0;                            // to find out what costs what: 1 trees, 2 scenery, 4 cars, 8 shadows, 16 sky and fences, 32 what lies over the picture
+        unsigned leaveOut = 0;                            // to find out what costs what: 1 trees, 2 scenery, 4 cars, 8 shadows, 16 sky and fences, 32 what lies over the picture, 64 the hidden sets
         bool compact = false;                             // see gfx::Renderer::setTargets
         int lights = 24;                                  // floodlights and rear lights that shine in wet or worn road (24 at most)
         bool farWhole = false;                            // phones, read by init(): the far shadow map drawn once for the whole circuit

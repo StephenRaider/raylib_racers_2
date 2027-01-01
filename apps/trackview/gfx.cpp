@@ -3116,9 +3116,13 @@ void Renderer::openShadowMap(int map, Vector3 focus, float radius, bool clear) {
     covers(true);
 }
 
+#if defined(RR_ES3)
+Drawn drawn;
+#endif
 namespace {
 void drawRanges(const Ranges& w) {
 #if defined(RR_ES3)
+    drawn.tris += w.indices / 3, drawn.calls += (long long)w.count.size();
     // (no multi draw with a base vertex: StaticMesh::build has made the indices 32 bits, with the base in them)
     for (size_t i = 0; i < w.count.size(); ++i) gl::drawElements(4, w.count[i], 0x1405 /* UNSIGNED_INT */, (const void*)(2 * (size_t)w.offset[i]));
 #else
@@ -3480,6 +3484,9 @@ void unbindInstances() {
 
 void Renderer::drawInstanced(const Mesh& m, const Material& mat, unsigned instances, int count, Vector2 morph) {
     if (count <= 0) return;
+#if defined(RR_ES3)
+    drawn.instanced += (long long)m.triangleCount * count;
+#endif
     prof::draw((long long)m.triangleCount * count);
     bindMaterial(mat, kInstanced, MatrixIdentity(), viewProj_);
 #if defined(RR_ES3)
@@ -4350,6 +4357,17 @@ void StaticMesh::build(std::vector<Mesh>& meshes, bool keepOrder, int few, bool 
                 c.count2[k] = (int)wide.size() - c.first2[k];
             }
         }
+        // (a corner moved to the middle of its cell may leave its cluster's box)
+        for (Group& g : groups)
+            for (int q = g.first; q < g.first + g.count; ++q) {
+                Cluster& c = clusters[q];
+                Vector3 lo = Vector3Subtract(c.c, c.h), hi = Vector3Add(c.c, c.h);
+                for (int k = 0; k < kCoarser; ++k)
+                    for (int i = c.first2[k]; i < c.first2[k] + c.count2[k]; ++i) lo = Vector3Min(lo, pos[wide[i]]), hi = Vector3Max(hi, pos[wide[i]]);
+                c.c = Vector3Scale(Vector3Add(lo, hi), 0.5f), c.h = Vector3Scale(Vector3Subtract(hi, lo), 0.5f);
+                lo = Vector3Min(lo, Vector3Subtract(g.c, g.h)), hi = Vector3Max(hi, Vector3Add(g.c, g.h));
+                g.c = Vector3Scale(Vector3Add(lo, hi), 0.5f), g.h = Vector3Scale(Vector3Subtract(hi, lo), 0.5f);
+            }
     }
 #endif
     vao = rlLoadVertexArray();

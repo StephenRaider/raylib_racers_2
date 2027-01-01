@@ -296,6 +296,9 @@ bool TrackScene::build(const rr::Track& track, const std::string& assetsDir, uns
     gfx::tick("shade");
     findOccluders();
     if (placed) placed();
+#if defined(RR_ES3)
+    findHidden(assetsDir + "/hidden/spa.hid");
+#endif
     for (Part& p : parts_) gfx::tick("upload"), finishPart(p);
     return true;
 }
@@ -343,12 +346,73 @@ void TrackScene::findOccluders() {
 #endif
 }
 
+#if defined(RR_ES3)
+std::string TrackScene::bakeHiddenTo;
+
+// (while the meshes still have their vertices)
+void TrackScene::findHidden(const std::string& file) {
+    HiddenMap::Land& l = land_;
+    l = {};
+    const Grid* const grids[2] = {&nearGrid_, &farGrid_};
+    for (int k = 0; k < 2; ++k) {
+        const Grid& g = *grids[k];
+        l.x0[k] = g.x0, l.z0[k] = g.z0, l.x1[k] = g.x0 + (g.nx - 1) * g.step, l.z1[k] = g.z0 + (g.nz - 1) * g.step;
+    }
+    l.ground = [this](float x, float z) { return groundHeight(x, z); };
+    l.stretches = (int)std::ceil(own_.length() / HiddenMap::kStretch);
+    l.stretch = [this](float x, float z) {
+        float d;
+        const int i = nearest({x, -z}, 60.0f, &d);
+        if (i < 0) return -1;
+        const auto& a = own_.at(i);
+        const int side = rr::dot(Vec2{x, -z} - a.p, a.n) > 0 ? 1 : -1;
+        return d < own_.barrierOffset(a.s, side, a.halfWidth) + HiddenMap::kBeyond ? (int)(a.s / HiddenMap::kStretch) : -1;
+    };
+    // (buildTerrain comes first: part 0 is the near land, 1 the far)
+    auto each = [](const std::vector<Mesh>& meshes, const auto& f) {
+        for (const Mesh& m : meshes)
+            for (int t = 0; t < m.triangleCount * 3; t += 3) {
+                const auto* v = (const Vector3*)m.vertices;
+                const Vector3 a[3] = {v[m.indices[t]], v[m.indices[t + 1]], v[m.indices[t + 2]]};
+                f(a);
+            }
+    };
+    for (int k = 0; k < 2; ++k)
+        for (const auto* meshes : {&parts_[k].meshes, &parts_[k].lod}) {
+            int n = 0;
+            for (const Mesh& m : *meshes) n += m.triangleCount;
+            l.stable.push_back(n);
+        }
+    if (!bakeHiddenTo.empty()) {
+        l.triangles = [&](const auto& put) {
+            for (int k = 0; k < 2; ++k)
+                for (const auto* meshes : {&parts_[k].meshes, &parts_[k].lod}) each(*meshes, [&](const Vector3* v) { put(k, v); });
+        };
+        l.flat = [&](const auto& put) {
+            for (const Part& p : parts_)
+                if (p.mat.ground) each(p.meshes, put), each(p.lod, put);
+        };
+        const bool ok = HiddenMap::bake(bakeHiddenTo, l);
+        l.triangles = nullptr, l.flat = nullptr;
+        TraceLog(LOG_INFO, "RRGO: hidden: %s %s", ok ? "baked" : "could not write", bakeHiddenTo.c_str());
+        return;
+    }
+    std::string why;
+    const bool ok = hidden_.load(file, l, &why);
+    TraceLog(ok ? LOG_INFO : LOG_WARNING, "RRGO: hidden: %s%s", ok ? "" : "not used, all is drawn: ", why.c_str());
+}
+#endif
+
 void TrackScene::finishPart(Part& p) {
     p.boxes.clear();
     for (Mesh& mesh : p.meshes) p.boxes.push_back(GetMeshBoundingBox(mesh));
     if (!p.cutout) {
         const bool blended = p.mat.decal || p.late || p.mat.alphaCut > 0;  // (cut-outs blend at their edges)
+#if defined(RR_ES3)
+        const int few = p.mat.ground == 1 ? 200 : 96;  // (smaller ones: more of them are wholly hidden)
+#else
         const int few = p.mat.ground == 1 ? 600 : 96;  // (the land is an even grid)
+#endif
         p.geo.build(p.meshes, blended, few, !p.mat.ground && !p.mat.decal && !p.late && p.mat.depthBias == 0);  // (what lies on the road keeps to it)
         if (!p.lod.empty()) p.geoLod.build(p.lod, blended, few);
         return;
@@ -364,6 +428,9 @@ void TrackScene::finishPart(Part& p) {
 }
 
 void TrackScene::unload() {
+#if defined(RR_ES3)
+    hidden_.clear(), hiding_ = false;
+#endif
     for (Part& p : parts_) {
         for (Mesh& m : p.meshes) UnloadMesh(m);
         for (Mesh& m : p.lod) UnloadMesh(m);
@@ -1134,10 +1201,16 @@ void TrackScene::buildTerrain(unsigned seed) {
                         for (size_t i = 0; i + 1 < xs.size(); ++i) cell(xs[i], zs[j], xs[i + 1], zs[j + 1]);
                 }
                 if (skirts) {
+                    if (err && stride > 1) {  // (a thinned edge: the skirt hangs from the very corners it has left, or there are slits)
+                        xs.clear(), zs.clear();
+                        for (int v = cx; v <= ex; ++v) xs.push_back(v);
+                        for (int v = cz; v <= ez; ++v) zs.push_back(v);
+                    }
                     auto edge = [&](const std::vector<int>& along, int fixed, bool alongX) {
                         int prevTop = -1, prevBot = -1;
                         for (int q : along) {
                             const int k = alongX ? fixed * nx + q : q * nx + fixed;
+                            if (err && idx[k] < 0) continue;
                             Vertex low = make(k);
                             low.p.y -= 3.0f;
                             int top = vertex(k), bot = mb.add(low);
@@ -1864,26 +1937,43 @@ template <class In>
 void TrackScene::gather(const Part& p, float maxDist, Vector3 cam, bool coarse, bool byDistance, int slice, int slices, In in) const {
     for (gfx::Ranges& r : ranges_) r.clear();
     for (gfx::Ranges& r : band_) r.clear();
+#if defined(RR_ES3)
+    // where the last cluster went and at what detail; none once one is passed over that others will draw
+    gfx::Ranges* last = nullptr;
+    int lastDetail = -1;
+    auto known = [&](gfx::Ranges& to, int detail) { to.bridge = last == &to && lastDetail == detail, last = &to, lastDetail = detail; };
+    auto forget = [&] { last = nullptr; };
+#else
+    auto known = [](gfx::Ranges&, int) {};
+    auto forget = [] {};
+#endif
+    bool wasLow = false;
     for (size_t g = 0; g < p.boxes.size(); ++g) {
         const float d = boxDistance(p.boxes[g], cam);
-        if (maxDist > 0 && d >= maxDist) continue;
+        if (maxDist > 0 && d >= maxDist) { forget(); continue; }
         const bool low = !p.geoLod.groups.empty() && (coarse || d > p.lodDist * nearReach_);
         const gfx::StaticMesh& m = low ? p.geoLod : p.geo;
+        if (low != wasLow) forget(), wasLow = low;  // (the other copy's boxes say nothing about this one's)
         const auto& grp = m.groups[g];
         if (!in(grp.c, grp.h)) continue;
         for (int k = grp.first; k < grp.first + grp.count; ++k) {
             const auto& c = m.clusters[k];
-            if (slices > 1 && (int)((long long)k * slices / (long long)m.clusters.size()) != slice) continue;
+            if (slices > 1 && (int)((long long)k * slices / (long long)m.clusters.size()) != slice) { forget(); continue; }
             if (!in(c.c, c.h)) continue;
             const float dx = std::max(std::fabs(c.c.x - cam.x) - c.h.x, 0.0f), dz = std::max(std::fabs(c.c.z - cam.z) - c.h.z, 0.0f), d2 = dx * dx + dz * dz;
-            gfx::Ranges& to = !byDistance || low ? ranges_[low] : band_[d2 < 40.0f * 40 ? 0 : d2 < 120.0f * 120 ? 1 : d2 < 350.0f * 350 ? 2 : 3];
+#if defined(RR_ES3)
+            const int band = d2 < 150.0f * 150 ? 0 : 1;  // (each band breaks up runs that one draw call could take)
+#else
+            const int band = d2 < 40.0f * 40 ? 0 : d2 < 120.0f * 120 ? 1 : d2 < 350.0f * 350 ? 2 : 3;
+#endif
+            gfx::Ranges& to = !byDistance || low ? ranges_[low] : band_[band];
             if (c.count2[0] >= 0) {  // (only made for phones)
                 const float d = std::sqrt(d2) / std::max(nearReach_, 0.5f);
                 int k = coarse ? 1 : -1;
                 while (!coarse && k + 1 < gfx::StaticMesh::kCoarser && d > gfx::StaticMesh::kFrom[k + 1]) ++k;
-                if (k >= 0) { to.addCoarser(c, k); continue; }
+                if (k >= 0) { known(to, k), to.addCoarser(c, k); continue; }
             }
-            to.add(c);
+            known(to, -1), to.add(c);
         }
     }
     if (byDistance)
@@ -1927,11 +2017,16 @@ void TrackScene::draw(gfx::Renderer& r) const {
         };
         std::stable_sort(order_.begin(), order_.end(), [&](int a, int b) { return rank(a) < rank(b); });
     }
+#if defined(RR_ES3)
+    stretch_ = useHidden_ ? hidden_.stretchAt(cam, land_) : -1;
+    hiding_ = stretch_ >= 0;
+    if (hiding_) hidden_.use(stretch_);
+#endif
     for (int late = 0; late < 2; ++late) {
         for (int i : order_) {
             const Part& p = parts_[i];
             if (p.late != (late == 1) || p.cutout || (p.night && !lampsOn_)) continue;
-            gather(p, p.maxDist, cam, false, !p.mat.decal && p.mat.alphaCut <= 0, 0, 1, [&](Vector3 c, Vector3 h) { return r.inView(c, h); });
+            gather(p, p.maxDist, cam, false, !p.mat.decal && p.mat.alphaCut <= 0, 0, 1, [&](Vector3 c, Vector3 h) { return r.inView(c, h) && !hides(c, h, p.mat.ground > 0); });
             r.draw(p.geo, ranges_[0], p.mat);
             r.draw(p.geoLod, ranges_[1], p.mat);
         }
@@ -1975,14 +2070,21 @@ void TrackScene::fillTrees(const TreeType& tt, int pass, int level, const std::v
 void TrackScene::drawTreesNear(gfx::Renderer& r) const {
     const float f = std::pow(nearReach_, 0.6f), kEnd[4] = {98.0f * f, 164.0f * f, 253.0f * f, 365.0f * f}, kZone = kEnd[3] + kWideMove;
     const float kFar = 3200.0f * farReach_, kBush = 500.0f * std::sqrt(nearReach_);
-    TreeType::Look now{true, r.cameraPosition(), r.viewMatrix(), r.viewAngles(), nearReach_, farReach_};
+    TreeType::Look now{true, r.cameraPosition(), r.viewMatrix(), r.viewAngles(), nearReach_, farReach_, stretch_};
     // how much of its margin a gathering has used up (1: all)
     auto used = [&](const TreeType::Look& l, float move, float turn) {
         if (!l.valid || l.near != now.near || l.far != now.far) return 1e9f;
+        float gone = 0;  // stretches since: what it left out is hidden from one either side
+        if (l.stretch >= 0) {
+            if (now.stretch < 0) return 1e9f;
+            const int n = hidden_.count(), d = std::abs(l.stretch - now.stretch);
+            if (std::min(d, n - d) > 1) return 1e9f;
+            gone = d ? 0.6f : 0;
+        }
         const Matrix &a = l.view, &b = now.view;
         const float trace = a.m0 * b.m0 + a.m1 * b.m1 + a.m2 * b.m2 + a.m4 * b.m4 + a.m5 * b.m5 + a.m6 * b.m6 + a.m8 * b.m8 + a.m9 * b.m9 + a.m10 * b.m10;
         const float angle = std::acos(std::clamp(0.5f * (trace - 1), -1.0f, 1.0f)) + std::max(std::fabs(l.angles.x - now.angles.x), std::fabs(l.angles.y - now.angles.y));
-        return std::max(Vector3Distance(l.at, now.at) / move, angle / turn);
+        return std::max({gone, Vector3Distance(l.at, now.at) / move, angle / turn});
     };
     // the tiles in view, with the margin round it, nearest first (they hide the others)
     auto look = [&](std::vector<std::pair<float, int>>& out, float move, float turn, float from, float to) {
@@ -1993,7 +2095,7 @@ void TrackScene::drawTreesNear(gfx::Renderer& r) const {
             if (d < from || d > to) continue;
             const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), h = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
             const float m = move + turn * Vector3Distance(c, now.at);
-            if (r.inView(c, {h.x + m, h.y + m, h.z + m})) out.push_back({d, (int)i});
+            if (r.inView(c, {h.x + m, h.y + m, h.z + m}) && !treeHidden(c, h)) out.push_back({d, (int)i});
         }
         std::sort(out.begin(), out.end());
     };
@@ -2028,6 +2130,7 @@ void TrackScene::drawTreesNear(gfx::Renderer& r) const {
                 for (const gfx::SmallInstance& in : t.small[k]) {
                     const float away = std::hypot(in.at.x - now.at.x, in.at.z - now.at.z), h = in.h / 1024.0f, m = kNearMove + kNearTurn * away;
                     if (!r.inView({in.at.x, in.at.y + h, in.at.z}, {1.3f * h + m, h + m, 1.3f * h + m})) continue;
+                    if (treeHidden({in.at.x, in.at.y + h, in.at.z}, {1.3f * h, h, 1.3f * h})) continue;
                     // (the third step can be seen: not all of a wood at once)
                     const float jitter = 0.9f + 0.2f / 31 * (in.tint[0] & 31);
                     pick_[away < kEnd[0] ? 0 : away < kEnd[1] ? 1 : away < kEnd[2] * jitter ? 2 : 3].push_back(in);

@@ -27,6 +27,12 @@ Whoever changes one of the pictures gets a warning from `collect_assets.py`, and
 [astcenc](https://github.com/ARM-software/astc-encoder), Apache 2.0; needs numpy and Pillow). The road, land, wall and car pictures are drawn without their mip
 levels, as they always were (raylib only uses them once TRILINEAR is asked for); `--set mips=1` turns them on, to measure or to look at.
 
+## What the hills hide
+`mobile/assets/hidden/spa.hid` says, for every 20 m of track, how high things may stand in each square of the country and still be out of sight behind the
+land (`apps/trackview/hidden.hpp`); the game leaves them out. Changed the land (track file, venue file's land, `buildTerrain`) or the cameras' reach? Re-bake, about
+5 minutes: `./build-mobile/rr_mobile --bake-hidden $PWD/mobile/assets/hidden/spa.hid`, then `--check-hidden 48 [--no-trees]` with `RR_DATA` set to a collected folder: it
+compares pictures with and without, and must find no pixel that differs. With an old or missing file all is drawn (`RRGO: hidden:` in the log says which).
+
 ## Layout
 - `src/view.cpp` RR2's renderer set up for a phone: quality levels, automatic resolution, weather and time mixes, the menu's studio
 - `src/drive.cpp` a session: start sequence, controls, physics steps, racing line, HUD

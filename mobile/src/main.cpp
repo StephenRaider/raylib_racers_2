@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "benchmark.hpp"
+#include "check_hidden.hpp"
 #include "drive.hpp"
 #include "endurance.hpp"
 #include "gfx.hpp"
@@ -19,6 +20,7 @@
 #include "parallel.hpp"
 #include "platform.hpp"
 #include "settings.hpp"
+#include "track_scene.hpp"
 #include "ui.hpp"
 #include "view.hpp"
 #include "rlgl.h"
@@ -34,14 +36,14 @@ struct Args {
     float compare = 0;
     float endurance = 0;
     int pace = -1, hint = -1, size = -1, level = -1;
-    std::string shot, touch;
+    std::string shot, touch, bake;
     std::vector<std::pair<std::string, float>> set;
     int screen = -1;          // a Menu::Screen, or 100: straight to the track
     int frames = 3, w = 1200, h = 540;
     int cam = -1, weather = -1, tod = -1, car = -1, quality = -1, control = -1, preset = -1, tyre = -1, item = -1, phaseMs = 0, loading = -1;
-    bool autopilot = false, headless = false, intro = false, trace = false, pause = false, clean = false, prof = false, bench = false;
+    bool autopilot = false, headless = false, intro = false, trace = false, pause = false, clean = false, prof = false, bench = false, noTrees = false;
     float seconds = 0, startS = -1, speed = 0;
-    int laps = 0;
+    int laps = 0, checkHidden = 0;
 };
 
 Args parse(int argc, char** argv) {
@@ -75,6 +77,9 @@ Args parse(int argc, char** argv) {
             const size_t eq = kv.find('=');
             if (eq != std::string::npos) a.set.push_back({kv.substr(0, eq), (float)std::atof(kv.c_str() + eq + 1)});
         }
+        else if (is("--bake-hidden")) a.bake = next();  // writes what the land hides (mobile/README.md) and stops
+        else if (is("--check-hidden")) a.checkHidden = std::atoi(next()), a.screen = 100, a.clean = true;
+        else if (is("--no-trees")) a.noTrees = true;  // (for --check-hidden)
         else if (is("--pause")) a.pause = true;
         else if (is("--seconds")) a.seconds = (float)std::atof(next());
         else if (is("--start-s")) a.startS = (float)std::atof(next());
@@ -196,7 +201,9 @@ int main(int argc, char** argv) {
     loading.map = [&](UI& u, Rectangle r) { drive->drawMap(u, r, false, 5, WHITE); };
     gfx::loadTick = [&](const char* step) { loading.step(step); };
     parallelIdleThread = std::this_thread::get_id(), parallelIdle = [&] { loading.again(); };
+    TrackScene::bakeHiddenTo = args.bake;
     if (!view->init(track, drive->params(), "assets", own, settings.quality, &err)) return fail("graphics: " + err);
+    if (!args.bake.empty()) return 0;
     drive->setView(view.get());
     gfx::loadTick = nullptr, parallelIdle = nullptr;
     loading.set(1, "Ready");
@@ -226,6 +233,7 @@ int main(int argc, char** argv) {
         drive->skipTime(args.phaseMs * 0.001f);
         if (args.startS >= 0) drive->placeAt(args.startS, args.speed);
     }
+    if (args.checkHidden > 0) return checkHidden(*view, *drive, args.checkHidden, args.noTrees);
     // Between the menu and the track: the work is done under the screen, which then stays long enough to be read.
     auto toTrack = [&] {
         static const char* weather[W_COUNT] = {"Clear", "Partly cloudy", "Overcast", "Damp", "Rain", "Heavy rain"};

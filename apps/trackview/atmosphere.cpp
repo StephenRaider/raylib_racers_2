@@ -55,7 +55,7 @@ void TrackScene::drawCutouts(gfx::Renderer& r) const {
             for (size_t i = 0; i < p.meshes.size(); ++i) {
                 const BoundingBox& b = p.boxes[i];
                 const float dx = std::max({b.min.x - cam.x, 0.0f, cam.x - b.max.x}), dz = std::max({b.min.z - cam.z, 0.0f, cam.z - b.max.z});
-                if (r.inView(b) && (p.maxDist <= 0 || dx * dx + dz * dz < p.maxDist * p.maxDist)) r.draw(p.meshes[i], p.mat, MatrixIdentity());
+                if (r.inView(b) && !hides(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)) && (p.maxDist <= 0 || dx * dx + dz * dz < p.maxDist * p.maxDist)) r.draw(p.meshes[i], p.mat, MatrixIdentity());
             }
 }
 

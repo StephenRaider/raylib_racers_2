@@ -7,6 +7,9 @@
 #include <vector>
 
 #include "gfx.hpp"
+#if defined(RR_ES3)
+#include "hidden.hpp"
+#endif
 #include "occluders.hpp"
 #include "track.hpp"
 
@@ -53,6 +56,30 @@ public:
     const rr::Track& track() const { return own_; }  // the scene's own copy
     // Everything that stands beside the track, for the cameras' line of sight.
     const Occluders& occluders() const { return occluders_; }
+
+#if defined(RR_ES3)
+    // What the land hides (hidden.hpp): used unless told otherwise; a bake writes the file instead, at the next build().
+    void useHidden(bool yes) {
+        if (yes != useHidden_)
+            for (const TreeType& t : treeTypes_) t.look[0].valid = t.look[1].valid = false;
+        useHidden_ = yes;
+    }
+    static std::string bakeHiddenTo;
+
+private:
+    mutable HiddenMap hidden_;
+    HiddenMap::Land land_;
+    bool useHidden_ = true;
+    mutable bool hiding_ = false;  // this frame's camera is on a known stretch
+    void findHidden(const std::string& file);
+    // The one question for the colour pass (never the shadows): a box that cannot be seen.
+    bool hides(Vector3 c, Vector3 h, bool flat = false) const { return hiding_ && hidden_.hides(c, h, flat); }
+    // For trees, whose gathering is kept for a while: hidden from the next stretches too.
+    bool treeHidden(Vector3 c, Vector3 h) const { return hiding_ && hidden_.hidesAround(c, h); }
+    mutable int stretch_ = -1;     // that stretch
+#else
+    bool hides(Vector3, Vector3, bool = false) const { return false; }
+#endif
 
 private:
     rr::Track own_;  // a copy: the scene outlives the race it was built for (a restart brings a new one)
@@ -104,7 +131,7 @@ private:
         mutable unsigned long long key[3] = {};      // which tiles those are
 #if defined(RR_ES3)
         // The camera the trees of pass 0 were gathered for, [0] up close and [1] the flat ones far off.
-        struct Look { bool valid = false; Vector3 at{}; Matrix view{}; Vector2 angles{}; float near = 0, far = 0; };
+        struct Look { bool valid = false; Vector3 at{}; Matrix view{}; Vector2 angles{}; float near = 0, far = 0; int stretch = -1; };
         mutable Look look[2];
         mutable unsigned small[3][5] = {};           // the buffers, and what they have room for
         mutable int room[3][5] = {}, count[3][5] = {};

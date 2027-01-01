@@ -1668,6 +1668,9 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     // under floodlights only the cars throw shadows: the light comes from masts all round, over the fences and trees
     const bool night = (p.pre() && p.pre()->floodKey > 0.5f) || (budget.leaveOut & 8);
     p.scene.leaveOutTrees(budget.leaveOut & 1);
+#if defined(RR_ES3)
+    p.scene.useHidden(!(budget.leaveOut & 64));
+#endif
     const Vector3 middle = Vector3Add(cam.position, Vector3Scale(fwd, 60.0f));
     bool drawNear = true;
 #if defined(RR_ES3)

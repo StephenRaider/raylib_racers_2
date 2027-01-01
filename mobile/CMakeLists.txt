@@ -49,11 +49,11 @@ if(ANDROID)
 endif()
 
 set(RR_MOBILE_SRC
-  src/main.cpp src/view.cpp src/platform.cpp src/assist.cpp src/benchmark.cpp src/drive.cpp src/endurance.cpp src/hud.cpp src/loading.cpp src/menu.cpp src/pacer.cpp src/settings.cpp src/shapes.cpp src/ui.cpp)
+  src/main.cpp src/view.cpp src/platform.cpp src/assist.cpp src/benchmark.cpp src/check_hidden.cpp src/drive.cpp src/endurance.cpp src/hud.cpp src/loading.cpp src/menu.cpp src/pacer.cpp src/settings.cpp src/shapes.cpp src/ui.cpp)
 # RR2's renderer and sound, as the desktop has them (RR_ES3: their few differences on phones)
 set(A ${RR_ROOT}/apps)
 list(APPEND RR_MOBILE_SRC
-  ${A}/trackview/gfx.cpp ${A}/trackview/track_scene.cpp ${A}/trackview/track_features.cpp ${A}/trackview/venue.cpp
+  ${A}/trackview/gfx.cpp ${A}/trackview/track_scene.cpp ${A}/trackview/hidden.cpp ${A}/trackview/track_features.cpp ${A}/trackview/venue.cpp
   ${A}/trackview/venue_a.cpp ${A}/trackview/venue_b.cpp ${A}/trackview/atmosphere.cpp
   ${A}/viewer2/renderer2.cpp ${A}/viewer2/car_render.cpp ${A}/viewer2/decals.cpp ${A}/viewer2/presets.cpp
   ${A}/viewer/effects.cpp ${A}/viewer/liveries.cpp

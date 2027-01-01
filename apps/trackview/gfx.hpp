@@ -40,6 +40,11 @@ void bind();
 void upload(long long bytes);
 }  // namespace prof
 
+#if defined(RR_ES3)
+struct Drawn { long long tris = 0, calls = 0, instanced = 0; };  // of static scenery, and instanced triangles, since last cleared (for tests)
+extern Drawn drawn;
+#endif
+
 // One PBR texture set (assets/materials/<name>/albedo.jpg, normal.jpg, orm.jpg).
 struct TextureSet {
     Texture2D albedo{}, normal{}, orm{};
@@ -150,10 +155,21 @@ struct Ranges {  // what to draw of a StaticMesh; neighbours merge
     std::vector<const void*> offset;
     int end = -1;
     long long indices = 0;
+#if defined(RR_ES3)
+    static constexpr int kBridge = 200;  // triangles
+    bool bridge = false;                 // for the next add()
+#endif
     void clear() { count.clear(), base.clear(), offset.clear(), end = -1, indices = 0; }
     bool empty() const { return count.empty(); }
     void add(const StaticMesh::Cluster& c) {
+#if defined(RR_ES3)
+        // (the indices have the base in them). What lies between this and the last range may be drawn along with them when
+        // that is little and the caller says (bridge) that nobody can see it: a draw call costs more than a few triangles out of sight.
+        const int gap = c.first - end;
+        if (end >= 0 && (gap == 0 || (bridge && gap > 0 && gap <= 3 * kBridge))) count.back() += gap + c.count, indices += gap;
+#else
         if (c.first == end && base.back() == c.base) count.back() += c.count;
+#endif
         else count.push_back(c.count), base.push_back(c.base), offset.push_back((const void*)((size_t)c.first * 2));
         end = c.first + c.count;
         indices += c.count;

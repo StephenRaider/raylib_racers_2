@@ -145,6 +145,7 @@ const Variant kVariants[] = {
     {"no edge smoothing", [](B& b) { b.msaa = 1; }},
     {"a tiny picture", [](B& b) { b.scale *= 0.3f; }},
     {"no trees", [](B& b) { b.leaveOut = 1; }},
+    {"with what hills hide", [](B& b) { b.leaveOut = 64; }},
     {"no scenery, no trees", [](B& b) { b.leaveOut = 2; }},
     {"no car", [](B& b) { b.leaveOut = 4; }},
     {"no scenery shadows", [](B& b) { b.leaveOut = 8; }},
