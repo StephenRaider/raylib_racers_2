@@ -19,8 +19,9 @@ struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, b
 Tier kTiers[3] = {
     {0.60f, 1, 0, 1024, 2048, 512, false, false, false, 0.30f, 0.55f, 2, true, 1},
     {0.65f, 1, 1, 2048, 2048, 1024, false, true, false, 0.85f, 1.0f, 2, true, 2},
-    {0.90f, 1, 2, 2048, 2048, 1024, true, true, true, 1.0f, 1.0f, 2, false, 2},
+    {0.90f, 1, 2, 2048, 2048, 1024, false, true, false, 1.0f, 1.0f, 2, false, 2},
 };
+bool gWide = false;
 }  // namespace
 
 bool View::init(const rr::Track& track, const rr::CarParams& car, const std::string& assets, const std::string& ownAssets, int quality, std::string* err) {
@@ -53,7 +54,7 @@ bool View::init(const rr::Track& track, const rr::CarParams& car, const std::str
     r.budget.nearMap = t.nearMap, r.budget.farMap = t.farMap, r.budget.carMap = t.carMap, r.budget.farWhole = t.farWhole;
     reach_ = t.nearReach, r.budget.farReach = t.farReach;
     r.budget.tvCameras = false;
-    r.budget.compact = quality <= 1;
+    r.budget.compact = !gWide;
     r.budget.lights = quality == 0 ? 3 : quality == 1 ? 6 : 12;
     r.budget.keepCars = quality > 0 ? 3 : 1;  // (some 65 MB each)
     setQuality(quality), started_ = quality_, startedSafe_ = gfx::gSafe;
@@ -112,6 +113,9 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "smokehalf") gfx::gSmokeHalf = v > 0;
     else if (what == "cloudtex") gfx::gCloudTex = v > 0;
     else if (what == "safe") gfx::gSafe = v > 0;
+    else if (what == "lite") gfx::gLite = v > 0;            // (0: every surface with the full light, as up to 0.6)
+    else if (what == "softshadow") gfx::gSoftShadows = v > 0;  // (1: HIGH's wide shadow filter, as up to 0.6)
+    else if (what == "compact") gWide = v <= 0;             // (0: HIGH's light in 64 bits, as up to 0.6)
     else if (what == "kinds") gfx::gKinds = v > 0;
     else if (what == "mips") gfx::gMips = (int)v;  // (gfx.hpp; whatever the level; before the textures load)
 }

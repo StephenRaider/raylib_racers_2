@@ -10,8 +10,8 @@ group EDGES
 none                      | msaa=1 edges=0
 quick                     | msaa=1 edges=1
 fine                      | msaa=1 edges=2
-fine, picture 75%         | msaa=1 edges=2 scale=75
-fine, picture 80%         | msaa=1 edges=2 scale=80
+fine at 75%         | msaa=1 edges=2 scale=75
+fine at 80%         | msaa=1 edges=2 scale=80
 
 place day         weather=0 time=0 s=600 : EDGES
 place rain_night  weather=4 time=2 s=600 : EDGES

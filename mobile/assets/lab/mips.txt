@@ -5,13 +5,13 @@ seconds 2.5
 shots 2
 
 group MIPS
-smooth, none              | mips=0 aniso=1
-trilinear, 4 samples      | mips=1 aniso=4
-trilinear, 2 samples      | mips=1 aniso=2
+smooth none              | mips=0 aniso=1
+trilinear 4 samples      | mips=1 aniso=4
+trilinear 2 samples      | mips=1 aniso=2
 nearest level             | mips=2 aniso=1 shader=BIAS0
-nearest level, 1 finer    | mips=2 aniso=1 shader=BIAS1
-nearest level, 2 finer    | mips=2 aniso=1 shader=BIAS2
-bilinear, 1 finer         | mips=3 aniso=1 shader=BIAS1
+nearest level 1 finer    | mips=2 aniso=1 shader=BIAS1
+nearest level 2 finer    | mips=2 aniso=1 shader=BIAS2
+bilinear 1 finer         | mips=3 aniso=1 shader=BIAS1
 
 place day         weather=0 time=0 s=600 : MIPS
 place rain_night  weather=4 time=2 s=600 : MIPS

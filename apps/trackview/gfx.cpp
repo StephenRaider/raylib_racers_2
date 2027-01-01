@@ -49,6 +49,7 @@ bool gSmokeTest = false;
 #if defined(RR_ES3)
 int gDetail = 2;
 bool gHalf = true, gKinds = true, gSafe = false, gCloudTex = true, gSmokeHalf = true;
+bool gLite = true, gSoftShadows = false;
 std::string gTrouble;
 int gTroubles = 0;
 bool gLab = false;
@@ -331,6 +332,14 @@ const char* kSkyCommon = R"(
 #if PHONE >= 2
 #define LEAN 1
 #endif
+// LITE: plain matt light for whatever is not the road or a car: no highlights, mirrors or fine normals, one look at the shadow map
+#if defined(LITE_KIND) // (Renderer::setBudget, by level)
+#define LITE 1
+#endif
+// FOUR_TAPS: shadows with four looks for each map
+#if !defined(SOFT_SHADOWS) // (gfx::gSoftShadows)
+#define FOUR_TAPS 1
+#endif
 #endif
 // NORMAL: the precision of directions. Half floats do for them, but not for the mirror finish of a car, whose highlights would
 // show the steps. (On the desktop "mediump" means nothing.)
@@ -529,8 +538,11 @@ mediump float shadowIn(sampler2DShadow map, mat4 vp, vec3 n, float offset, float
     rim = p.z < 1.0 ? smoothstep(0.42, 0.48, max(m.x, m.y)) : 1.0;
     if (rim >= 1.0) return 1.0;
     vec2 texel = 1.0 / vec2(textureSize(map, 0));
+#ifdef LITE
+    if (r == 1) return texture(map, vec3(p.xy, p.z - bias));
+#endif
 #ifdef PHONE
-#if PHONE >= 2
+#ifdef FOUR_TAPS
     // (four taps on the corners of the 3x3 tent: under half the reads, nearly the same edge)
     if (r == 1) {
         vec2 o = texel * spread * 0.62;
@@ -558,7 +570,7 @@ mediump float shadow(vec3 n) {
     if (carShadow != 0) {
         float up = clamp(dot(n, normalize(sunDir)), 0.0, 1.0);
         // (the car's own skin needs the whole width of the filter, or it shades itself in fine stripes)
-#ifdef LEAN
+#ifdef FOUR_TAPS
         // (four taps each)
         if (clearcoat > 0.0) sc = shadowIn(shadowMap2, lightVP[2], n, 0.016 + 0.06 * sqrt(1.0 - up * up), 0.00006, 1, 1.9, rim);
         else sc = shadowIn(shadowMap2, lightVP[2], n, 0.012 + 0.03 * (1.0 - up), 0.00004, 1, 1.9, rim);
@@ -700,7 +712,11 @@ void groundLand(float dist, inout Surface s) {
     s.n = vec3(0.0, 0.0, 1.0);
     if (dist < 130.0) {
         mediump float k = 1.0 - smoothstep(70.0, 130.0, dist);
+#ifdef LITE
+        bool near = false;
+#else
         bool near = dist < 40.0;
+#endif
         mediump float kn = 1.0 - smoothstep(20.0, 40.0, dist);
         vec2 u0 = p / (layerScale.x * (beyond > 0.7 ? 1.7 : 1.0)), u1 = p / layerScale.y, u2 = p / layerScale.z;
         if (wg > 0.01) {
@@ -809,7 +825,11 @@ void main() {
     wts /= max(wts.r + wts.g + wts.b, 1e-4);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0));
     float camDist = length(viewPos - fragPos);
+#ifdef LITE
+    bool detail = false;
+#else
     bool detail = camDist < 90.0;
+#endif
 #ifdef ROAD
     if (ground == 4) groundPaint(camDist, s);
     else groundTarmac(camDist, s);
@@ -873,7 +893,7 @@ void main() {
     NORMAL vec3 N = !gl_FrontFacing && translucency <= 0.0 ? -Ng : Ng;  // (leaves carry the crown\'s normal on both faces)
     mediump vec2 carOcc = blobCount > 0 ? carOcclusion(N) : vec2(1.0);
     ao *= carOcc.x;
-#ifdef FLAT
+#if defined(FLAT) || defined(LITE)
     NORMAL vec3 n = N;
 #else
     NORMAL vec3 T = fragTangent.xyz - N * dot(N, fragTangent.xyz);
@@ -887,6 +907,33 @@ void main() {
 
     vec3 V = normalize(viewPos - fragPos);
     NORMAL float NoV = clamp(dot(n, V), 1e-4, 1.0);  // (a dot product of unit vectors can round to more than 1, and pow() of less than 0 is NaN)
+#ifdef LITE
+    mediump vec3 f0 = mix(vec3(0.04), albedo, metal);
+    mediump vec3 diffuseColor = albedo * (1.0 - metal);
+    vec3 L = normalize(sunDir);
+    float NoL = clamp(dot(n, L), 0.0, 1.0);
+    mediump float shRaw = (NoL > 0.0 || translucency > 0.0) ? shadow(Ng) : 0.0;
+    if (translucency > 0.0) shRaw = 0.22 + 0.78 * shRaw;
+#ifdef WEATHER
+    if (ground > 0 || grime > 0.0) shRaw = mix(shRaw, mix(shRaw, 1.0, 0.6) * fan, floodFill.a);
+#endif
+    mediump float sh = (NoL > 0.0 ? shRaw : 0.0) * carOcc.y;
+    vec3 col = diffuseColor / PI * sunC * NoL * sh;
+    if (translucency > 0.0) {
+        mediump float back = max(dot(-n, L), 0.0) * (0.5 + 0.5 * pow(max(dot(-V, L), 0.0), 4.0));
+        col += diffuseColor / PI * sunC * back * translucency * shRaw * fragColor.a;
+    }
+    mediump vec3 E = irradianceSH(n);
+#ifdef WEATHER
+    E += floodFill.rgb * flood * (0.7 + 0.3 * n.y) * (0.35 + 0.65 * fan);
+#endif
+    mediump float sunStrength = clamp((sunColor.g - 0.8) / 2.5, 0.0, 1.0);
+    mediump float inShade = clamp(1.0 - sh, 0.0, 1.0) * sunStrength;
+    mediump vec3 amb = E / PI * ao * (diffuseColor * (1.0 - shadowDeepen * inShade) * mix(vec3(1.0), shadeColour, inShade) + f0);
+#ifdef WEATHER
+    amb += glowCol;
+#endif
+#else
     // paint under lacquer hardly reflects by itself: there is next to no step in the refractive index
     mediump vec3 f0 = mix(vec3(0.04 - 0.034 * clearcoat), albedo, metal);
     mediump vec3 diffuseColor = albedo * (1.0 - metal);
@@ -976,6 +1023,7 @@ void main() {
     if (lightCount > 0 && (film > 0.05 || clearcoat > 0.0))
         amb += lampGlints(clearcoat > 0.0 ? N : n, V, clearcoat > 0.0 ? 0.13 : max(rough, 0.16), clearcoat > 0.0 ? clearcoat : film) * carOcc.y;
     amb += glowCol;
+#endif
 #endif
     col += amb;
     // the one gate before the blurs and the bloom, which would make a disc of a single bad pixel; the target holds 65504
@@ -2003,7 +2051,7 @@ std::string sceneShader(bool weather, bool cut) {
 struct Kind { const char* name; const char* defines; const char* fixed; };
 const Kind kKinds[] = {  // by Renderer::Prog
     {"scene", "", "ground clearcoat alphaCut translucency"},
-    {"scene, instanced", "#define CUT 1\n#define FLAT 1\n", "ground clearcoat grime weathering decal detile"},
+    {"scene, instanced", "#define CUT 1\n#define FLAT 1\n#define TREES 1\n", "ground clearcoat grime weathering decal detile"},
     {"scene, cut out", "#define CUT 1\n#define FLAT 1\n", "ground clearcoat grime weathering detile"},
     {"scene, land", "", "clearcoat alphaCut translucency grime weathering decal detile vertexTint"},
     {"scene, road", "#define ROAD 1\n", "clearcoat alphaCut translucency grime weathering decal detile vertexTint"},
@@ -2021,7 +2069,7 @@ const LabEdit kLabEdits[] = {
     {"UNLIT", "    mediump float grimeDust = 0.0;", "    finalColor = vec4(albedo, decal != 0 ? fragColor.a * texture(albedo0, fragUV / layerScale.x).a : outAlpha); if (albedo.r > -1.0) return;\n    mediump float grimeDust = 0.0;"},
     {"SIMPLE", "    mediump float grimeDust = 0.0;", "    finalColor = vec4(albedo * (sh[0] * 0.282095 * 3.14 + sunColor * max(dot(normalize(fragNormal), sunDir), 0.0)) / 3.14159, decal != 0 ? fragColor.a * texture(albedo0, fragUV / layerScale.x).a : outAlpha); if (albedo.r > -1.0) return;\n    mediump float grimeDust = 0.0;"},
     {"SIMPLE_SHADOW", "    mediump float grimeDust = 0.0;", "    finalColor = vec4(albedo * (sh[0] * 0.282095 * 3.14 + sunColor * max(dot(normalize(fragNormal), sunDir), 0.0) * shadow(normalize(fragNormal))) / 3.14159, decal != 0 ? fragColor.a * texture(albedo0, fragUV / layerScale.x).a : outAlpha); if (albedo.r > -1.0) return;\n    mediump float grimeDust = 0.0;"},
-    {"FLATCOL", "    bool detail = camDist < 90.0;\n#ifdef ROAD", "    bool detail = false;\n    s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.8, 0.0), s.albedo = ground != 0 ? layerMean[0] : vec3(0.22);\n#if 1\n#elif defined(ROAD)"},
+    {"FLATCOL", "    bool detail = camDist < 90.0;\n#endif\n#ifdef ROAD", "    bool detail = false;\n#endif\n    s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.8, 0.0), s.albedo = ground != 0 ? layerMean[0] : vec3(0.22);\n#if 1\n#elif defined(ROAD)"},
     {"PLAINROAD", "    if (ground == 4) groundPaint(camDist, s);\n    else groundTarmac(camDist, s);", "    s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.9, 0.0), s.albedo = layerMean[0] * grain(albedo0, fragUV / layerScale.x, layerTint[0], 0.45);"},
     {"PLAINLAND", "    if (ground == 1) groundLand(camDist, s);", "    if (ground == 1) s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.95, 0.0), s.albedo = layerMean[0] * grain(albedo0, fragPos.xz / layerScale.x, layerTint[0], 1.0);"},
     {"NO_NORMALMAP", "s.n += (detail ? texture(nm, uv, kMipBias).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0)) * w;", "s.n.z += w;"},
@@ -2048,9 +2096,13 @@ const LabEdit kLabEdits[] = {
     {"NO_WETMIRROR", "    if (film > 0.0) envSpec = wetMirror", "    if (false) envSpec = wetMirror"},
     // (HIGH's scene shader on MEDIUM and LOW, and the other way round)
     {"FULL", "#if PHONE >= 2\n#define LEAN 1", "#if 0\n#define LEAN 1"},
-    {"FULL", "#if PHONE >= 2\n    // (four taps", "#if 0\n    // (four taps"},
+    {"FULL", "#if !defined(SOFT_SHADOWS)", "#if 0"},
     {"LEAN", "#if PHONE >= 2\n#define LEAN 1", "#if 1\n#define LEAN 1"},
-    {"LEAN", "#if PHONE >= 2\n    // (four taps", "#if 1\n    // (four taps"},
+    {"LEAN", "#if !defined(SOFT_SHADOWS)", "#if 1"},
+    {"SOFT", "#if !defined(SOFT_SHADOWS)", "#if 0"},
+    {"NOLITE", "#if defined(LITE_KIND)", "#if 0"},
+    {"LITE", "#if defined(LITE_KIND)", "#if !defined(CAR) && !defined(ROAD)"},
+    {"LITETREES", "#if defined(LITE_KIND)", "#if defined(TREES)"},
     {"BIAS0", "const float kMipBias = ", "const float kMipBias = 0.0, kWas = "},
     {"BIAS1", "const float kMipBias = ", "const float kMipBias = -1.0, kWas = "},
     {"BIAS2", "const float kMipBias = ", "const float kMipBias = -2.0, kWas = "},
@@ -2075,6 +2127,9 @@ std::string kindFS(int kind, bool weather) {
     if (!gKinds) return sceneShader(weather, std::strstr(kKinds[kind].defines, "CUT"));
     std::string s = sceneShader(weather, false);
     s.insert(s.find('\n') + 1, kKinds[kind].defines);
+    // (LOW: all but road and cars; the other levels: the instanced trees, which are matt anyway)
+    if (gLite && !gSafe && kind != 4 && kind != 5 && (gDetail == 0 || kind == 1)) s.insert(s.find('\n') + 1, "#define LITE_KIND 1\n");
+    if (gSoftShadows && gDetail >= 2) s.insert(s.find('\n') + 1, "#define SOFT_SHADOWS 1\n");
     std::stringstream names(kKinds[kind].fixed);
     for (std::string n; names >> n;) {
         const bool whole = n == "ground" || n == "decal" || n == "detile" || n == "vertexTint";

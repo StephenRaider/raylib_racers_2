@@ -27,6 +27,7 @@ extern bool gSafe;             // before Renderer::init: only the plainest ways 
 extern std::string gTrouble;   // what its compiler said against our shaders (nothing, if all is well)
 extern int gTroubles;           // how often
 extern bool gLab;               // measuring (set before the cars are loaded): they keep their full shadow meshes too
+extern bool gLite, gSoftShadows;  // phones, before Renderer::init: plain light for trees (LOW: for all but road and cars); HIGH's wide shadow filter of up to 0.6
 extern bool gHalf, gKinds;  // for measuring, before Renderer::init: false: shaders in full precision; one scene shader for all materials
 // (every extra sample of a slanting texture is paid for on a phone; few are seen on its small screen)
 inline TextureFilter aniso(TextureFilter f) { return gDetail <= 1 && f > TEXTURE_FILTER_ANISOTROPIC_4X ? TEXTURE_FILTER_ANISOTROPIC_4X : f; }

@@ -1,0 +1,18 @@
+# Plain light for what is neither road nor car, and HIGH's old parts one at a time. For --quality 0, 1 and 2.
+rounds 3
+norest 1
+seconds 2.5
+shots 2
+
+group LIGHT
+full light everywhere     | shader=NOLITE
+plain light on trees      | shader=LITETREES
+plain light as on LOW       | shader=LITE
+wide shadow filter        | shader=SOFT
+occlusion                 | ao=1
+64-bit light              | compact=0
+haze blur                 | hazeblur=1
+
+place day         weather=0 time=0 s=600 : LIGHT
+place rain_night  weather=4 time=2 s=600 : LIGHT
+place forest_day  weather=0 time=0 s=3000 : LIGHT
