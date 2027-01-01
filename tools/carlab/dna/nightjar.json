@@ -1,0 +1,25 @@
+{
+  "name": "Nightjar", "full_name": "Nightjar Grand Prix", "country": "Austria", "number": [33, 34],
+  "philosophy": "Aggressive, experimental aerodynamics: everything small, low and wrapped tight, with odd solutions tried first.",
+  "colours": {"primary": "#15184a", "second": "#ff4b3e", "accent": "#27d3c3", "dark": "#0b0c18", "ink": "#ffffff"},
+  "livery_language": "Young and loud: midnight blue, coral feathers that break up towards the tail, a little turquoise.",
+  "tendencies": {"nose": "low, flat and wide-tipped", "pods": "low, sloping down to the floor", "engine cover": "shrink-wrapped", "wings": "curled, with a spoon at the back"},
+  "evolution": {"2010": "two coral stripes", "2014": "feathers on the nose", "2022": "matt blue, large bird", "2026": "turquoise takes over"},
+  "generations": {
+    "2013": {
+      "nose": {"tip_z": 2.69, "tip_y": 0.34, "tip_h": 0.085, "tip_w": 0.33, "top_mid": 0.50, "under": 0.375, "mid_w": 0.33, "round": 3.2, "step": 0.03, "ridge": 0.004, "blunt": 0.04},
+      "tub": {"square": 3.0, "vee": 0.35, "under_front": 0.37, "front_w": 0.39, "bulkhead_y": 0.615},
+      "airbox": {"w": 0.185, "h": 0.145, "n": 2.0, "tri": 0.0, "y": 0.878, "rake": -0.1, "blend": 0.045},
+      "cover": {"y60": 0.80, "y110": 0.60, "y160": 0.44, "y205": 0.375, "w": 0.215, "tail_w": 0.065, "full": 1.15, "fin": 0.0},
+      "pods": {"inlet_z": 0.34, "out": 0.645, "belly": 0.03, "top": 0.535, "hump": 0.0, "top70": 0.395, "top115": 0.285, "top165": 0.24, "out70": 0.565, "out115": 0.38, "out165": 0.17, "bottom": 0.285, "undercut": 0.20, "slope": 0.13, "n": 2.7, "sweep": -0.14, "lean": 0.20, "blend": 0.09},
+      "exhaust": {"x": 0.345, "y": 0.285, "z": -1.0, "h": 0.07, "w": 0.095, "l": 0.34},
+      "gills": [{"x": 0.10, "y": 0.66, "z": -0.80, "w": 0.10, "count": 3, "gap": 0.06}],
+      "front_wing": {"flaps": 3, "cascade": 1, "arch": 0.055, "endplate": "curved", "chord": 0.28, "angle": 10, "curl": 0.25, "sweep": 0.15, "taper": 0.5, "rise": 0.13},
+      "rear_wing": {"louvres": 3, "pylon": "single", "spoon": 0.04, "chord": 0.20, "angle": 10, "waist": 0.13, "plate_low": 0.40},
+      "floor": {"slots": 2, "strakes": 3, "mid_w": 0.70}, "barge": {"kind": "double", "h": 0.36, "pod_vane": true, "vane_rise": 0.03},
+      "mirror": {"kind": "pod", "x": 0.50, "y": 0.695, "z": 0.58}, "suspension": {"front_rod": "pull", "rear_rod": "pull", "upper_front_y": 0.55, "anhedral": 0.06},
+      "extras": ["pod_winglets"],
+      "rim": {"spokes": 7, "twin": 0.0, "dish": 0.075, "twist": 0.35, "colour": "#25272d"}
+    }
+  }
+}
