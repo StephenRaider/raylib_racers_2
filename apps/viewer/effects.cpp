@@ -72,6 +72,9 @@ void Effects::update(const rr::Race& race, float dt) {
     }
     parts_.erase(std::remove_if(parts_.begin(), parts_.end(), [](const Particle& q) { return q.age >= q.life; }), parts_.end());
     if (level_ <= 0 || !moved) return;
+    dustDue_ = std::min(dustDue_ + dt, 0.1f);
+    const bool puff = !thinDust || dustDue_ >= 0.04f;
+    if (puff) dustDue_ = std::max(0.0f, dustDue_ - 0.04f);
 
     for (size_t i = 0; i < race.cars().size(); ++i) {
         const rr::Car& c = race.cars()[i];
@@ -80,7 +83,7 @@ void Effects::update(const rr::Race& race, float dt) {
         wheelPos(c, now, 0.0f);
         const float speed = std::hypot(c.state.vx, c.state.vy);
         if (c.dnf || c.pitState != RR_PIT_NONE) { L.valid = false; continue; }
-        const float jump = L.valid ? Vector3Distance(now[2], L.p[2]) : 0.0f;
+        const float jump = L.valid ? std::hypot(now[2].x - L.p[2].x, now[2].z - L.p[2].z) : 0.0f;  // (level: now[] gets its height below)
         const bool join = L.valid && jump < 25.0f;  // a fast-forward or a reset leaves a gap
         const bool sliding = c.state.slipAngle[0] > 1.15f || c.state.slipAngle[1] > 1.15f;
         const bool locking = c.control.brake > 0.85f && speed > 15 && c.state.ax < -30;
@@ -91,7 +94,7 @@ void Effects::update(const rr::Race& race, float dt) {
         for (int w = 0; w < 4; ++w) {
             if (heights_) now[w].y = tr.heightAt(c.trackS, c.wheelLat[w]) + lift;
             const int sf = c.wheelSurf[w];
-            L.loose[w] = sf == RR_SURF_GRASS || sf == RR_SURF_GRAVEL || sf == RR_SURF_DIRT;
+            L.loose[w] = sf == RR_SURF_GRASS || sf == RR_SURF_GRAVEL || sf == RR_SURF_DIRT || dustTest;
         }
         if (join && c.onTrack) {
             if (sliding || locking || spinning) {
@@ -115,9 +118,9 @@ void Effects::update(const rr::Race& race, float dt) {
                 if (!heights_) a.y = b.y = 0.009f;
                 const Color tone = sf == RR_SURF_GRAVEL ? Color{60, 52, 42, 255} : (sf == RR_SURF_DIRT ? Color{70, 52, 36, 255} : Color{58, 66, 34, 255});
                 if (std::fabs(a.x - b.x) + std::fabs(a.z - b.z) < 3.0f) addMark(tracks_, trackHead_, kTrackCap, a, b, 0.28f, 105, tone);
-                if (level_ >= 2 && speed > 6) {
+                if (level_ >= 2 && speed > 6 && puff) {
                     const Color dust = sf == RR_SURF_GRAVEL ? Color{186, 166, 130, 95} : (sf == RR_SURF_DIRT ? Color{160, 124, 88, 105} : Color{132, 128, 88, 70});
-                    emit(1, now[w], v, speed > 25 ? 2 : 1, dust);
+                    emit(1, now[w], v, speed > 25 && !thinDust ? 2 : 1, dust);
                 }
             }
         }

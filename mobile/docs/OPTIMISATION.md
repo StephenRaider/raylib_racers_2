@@ -66,3 +66,14 @@ Two rounds each; "as it is" itself varies by about 5 %, so less than 6 % is not 
 edge smoothing 27 / 26 / 28 / 29 / 31 (elsewhere on the track 14-39), 2x costs the same as 4x; all lighting 22 / 26 / 44 / 41 / 48; all shadows 22 / 17 / 25 / 18 / 20 (reading 11-15, drawing 1-9); trees 33 / 28 (forest: none);
 sky light with reflections 14 / - / 26 / 23 / 30; wet road 10 by day, 17 at night; lamps 17 dry, 11 wet; plain road and land 15; mipmaps on 7 (the tarmac loses its grain); after-effects 8-14; 22 cars 12-16, their shadow maps 0-5, contact shadows 8-13.
 Picture 100 % costs +63 (day) to +77 % (rain night); at 5 % the frame is 6.5-8.3 ms (processor). Hot (41 C) the same view is about 45 % slower than at 37 C.
+
+## Dust off the track (2027-01-01)
+
+Reported by the owner on the Pixel 8a with 0.6: the frame rate collapses as soon as the car raises dust. Found in the code:
+up to 700 puffs, two per wheel and *frame*, each drawn with the full lit road shader, at full size, multisampled, over one
+another. Now they are soft clouds like the spray (half size on MEDIUM and LOW, at most 3 screens of them), one per wheel every
+0.04 s, and a locked wheel on grass or gravel makes no tyre smoke on top. Also fixed: above 25 m of height the "has the car
+jumped" check always said yes, so there was no dust and no skid mark at all there.
+
+Compare with `--set dust=1` (every wheel raises dust all the time) and `--set dust=1 --set dustcheap=0` (the old way).
+Measured on a phone: not yet.

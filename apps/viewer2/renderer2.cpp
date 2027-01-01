@@ -1173,6 +1173,7 @@ void Renderer::Impl::updateSmoke(const rr::Race& race, float dt) {
                     const Vector3 a = tr.last[w], b = now4[w];
                     const float len = Vector3Distance(a, b);
                     if (len > 25.0f || len < 1e-4f) continue;
+                    if (Effects::thinDust && (c.wheelSurf[w] == RR_SURF_GRASS || c.wheelSurf[w] == RR_SURF_GRAVEL || c.wheelSurf[w] == RR_SURF_DIRT)) continue;  // (dust there, no smoke)
                     tr.carry[w] += len;
                     while (tr.carry[w] >= kSpacing && smoke.size() < 600) {
                         tr.carry[w] -= kSpacing;
@@ -1421,6 +1422,28 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         const float blown = (float)std::fmod(race.time(), 600.0);
         gr.drawSoft(list, Vector3Lerp({grey * 0.98f, grey, grey * 1.03f}, light, 0.2f), sprayScreens, false, Vector3Scale(sun, 0.20f), {1.6f * blown, 0.5f * blown, 0.7f * blown});
         list.clear();
+    }
+    // phones: dust off the grass and the gravel as clouds too, each tone in a go of its own (puffs lit like the road, hundreds over one another, were far too slow)
+    if (Effects::thinDust && !gfx::lab.noSpray) {
+        const Vector3 sun = gr.sun().irradiance, sky = Vector3Scale(gr.ambientColor(), 1.1f);
+        const float blown = (float)std::fmod(race.time(), 600.0);
+        std::vector<Color> tones;
+        for (const Effects::Particle& s : fx.particles())
+            if (s.kind == 1 && std::none_of(tones.begin(), tones.end(), [&](const Color& c) { return c.r == s.col.r && c.b == s.col.b; })) tones.push_back(s.col);
+        for (const Color& c : tones) {
+            for (const Effects::Particle& s : fx.particles()) {
+                if (s.kind != 1 || s.col.r != c.r || s.col.b != c.b) continue;
+                const float t = s.age / s.life, fade = std::min(1.0f, s.age / 0.08f) * std::pow(1.0f - t, 1.3f);
+                const float lit = q.lamps && q.floodKey > 0 ? 0.12f + 0.88f * scene.groundMap().floodAt(s.p.x, s.p.z) : 1.0f;
+                list.push_back({s.p, {0, 1, 0}, 2.0f * s.size * 1.5f, 0, c.a / 255.0f * fade * 0.28f, {0.9f * lit, 0, 0.9f * lit}});
+            }
+            auto lin = [](unsigned char v) { return std::pow(v / 255.0f, 2.2f); };
+            const float pale = (lin(c.r) + lin(c.g) + lin(c.b)) / 3;  // (fine dust is paler than the ground it comes from)
+            const Vector3 tone = Vector3Scale(Vector3Lerp({lin(c.r), lin(c.g), lin(c.b)}, {pale, pale, pale}, 0.55f), 1.5f);
+            const Vector3 light = Vector3Add(sky, Vector3Scale(q.floodFill, 0.22f));
+            gr.drawSoft(list, Vector3Multiply(light, tone), std::min(sprayScreens, 3.0f) / tones.size(), false, Vector3Scale(Vector3Multiply(sun, tone), 0.30f), {1.6f * blown, 0.5f * blown, 0.7f * blown});
+            list.clear();
+        }
     }
     if (q.wetness > 0 && !gfx::lab.noHalos) {
         const float on = rainLight(race.time()), mist = 0.25f + 0.75f * q.spray;
@@ -1778,7 +1801,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     }
     gfx::prof::mark("resolve");
     p.gr.endScene();
-    if (p.pre() && (weather || !p.smoke.empty() || !p.softWarm)) {
+    if (p.pre() && (weather || !p.smoke.empty() || (Effects::thinDust && !p.fx.particles().empty()) || !p.softWarm)) {
         gfx::prof::mark("spray, halos");
         gfx::prof::pass("spray, rain, halos");
         if (weather) p.updateSpray(race);

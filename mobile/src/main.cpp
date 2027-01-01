@@ -12,6 +12,7 @@
 #include "benchmark.hpp"
 #include "check_hidden.hpp"
 #include "drive.hpp"
+#include "effects.hpp"
 #include "endurance.hpp"
 #include "gfx.hpp"
 #include "lab.hpp"
@@ -142,6 +143,7 @@ int fail(const std::string& why) {
 
 int main(int argc, char** argv) {
     Args args;
+    Effects::thinDust = true;
 #if defined(RR_ANDROID)
     (void)argc, (void)argv;
     {   // flags over USB, for measuring: adb shell setprop debug.rrgo "--bench --drive --autopilot"

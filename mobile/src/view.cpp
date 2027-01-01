@@ -6,6 +6,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "effects.hpp"
 #include "liveries.hpp"
 #include "mini_json.hpp"
 #include "pacer.hpp"
@@ -102,6 +103,8 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "nearevery") t.nearEvery = std::max(1, (int)v);  // (1: the near shadows are drawn every frame)
     else if (what == "half") gfx::gHalf = v > 0;
     else if (what == "smoke") gfx::gSmokeTest = v > 0;       // every tyre smokes all the time
+    else if (what == "dust") Effects::dustTest = v > 0;       // every tyre throws up dust all the time
+    else if (what == "dustcheap") Effects::thinDust = v > 0;  // (0: as before 0.6.1, lit puffs)
     else if (what == "smokehalf") gfx::gSmokeHalf = v > 0;
     else if (what == "cloudtex") gfx::gCloudTex = v > 0;
     else if (what == "safe") gfx::gSafe = v > 0;

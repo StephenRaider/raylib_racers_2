@@ -3481,7 +3481,9 @@ void Renderer::beginScene(const Camera3D& cam) {
     viewProj_ = vp;
     viewPlanes_.from(vp);
     sweep_ = false;
+#if defined(RR_ES3)
     useLab();
+#endif
     if (lab.motion > 0) prevViewProj_ = MatrixMultiply(MatrixMultiply(view_, MatrixTranslate(0, 0, -lab.motion)), proj_);
     if (weather.on && !pbr_[1][kSolid].id) {
         loadScenePrograms(true);
@@ -3629,9 +3631,9 @@ unsigned labPicture(unsigned id, int slot) {
 }
 }  // namespace
 
+#if defined(RR_ES3)
 // The programs for lab.shader: made once, then kept, so that going back and forth costs nothing.
 void Renderer::useLab() {
-#if defined(RR_ES3)
     if (lab.shader != labNow_) {
         Programs& old = labPrograms_[labNow_];
         std::memcpy(old.pbr, pbr_, sizeof pbr_), std::memcpy(old.plain, L_, sizeof L_), std::memcpy(old.wet, Lw_, sizeof Lw_), std::memcpy(old.warm, warm_, sizeof warm_);
@@ -3643,8 +3645,8 @@ void Renderer::useLab() {
         loadScenePrograms(false);
         for (int k = 0; k < kProgs; ++k) lookUp(pbr_[0][k], L_[k]);
     }
-#endif
 }
+#endif
 
 void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix mvp) {
     if (prog == kSolid && mat.alphaCut > 0) prog = kCut;
