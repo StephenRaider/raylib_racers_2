@@ -237,7 +237,7 @@ int main(int argc, char** argv) {
 #endif
     enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK, IN_COMPARE, IN_ENDURANCE, IN_LAB } state = IN_MENU;
     if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.shots = args.shots, benchmark.start(settings, view.get(), drive.get());
-    view->setPicture(settings.size, settings.motionBlur), view->setPace(settings.pace);
+    view->setPicture(settings.size, settings.motionBlur), view->setPace(settings.pace), view->setEdges(settings.edges);
     if (args.level >= 0) view->setLevel(args.level);
     if (args.endurance > 0) state = IN_ENDURANCE, endurance.start(view.get(), drive.get(), settings, args.endurance);
     if (args.compare > 0) state = IN_COMPARE, compare.seconds = args.compare, compare.start(view.get(), drive.get(), settings);

@@ -74,6 +74,7 @@ bool labSet(Renderer::Budget& b, const std::string& key, const std::string& valu
     auto is = [&](const char* k) { return key == k; };
     if (is("msaa")) b.msaa = n;
     else if (is("scale")) b.scale = v / 100;  // (% of the screen's side)
+    else if (is("edges")) b.edges = n;  // (0 none, 1 quick, 2 fine; with msaa=1)
     else if (is("sharpen")) b.upscale = v;
     else if (is("blur")) b.motionBlur = n != 0;
     else if (is("ao")) b.ao = n != 0;

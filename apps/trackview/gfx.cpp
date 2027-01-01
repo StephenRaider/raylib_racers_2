@@ -599,31 +599,32 @@ WEATHER_FUNCTIONS
 #else
 #define sunC sunColor
 #endif
+const float kMipBias = 0.0;  // (phones, gMips 2: one level finer than asked for)
 struct Surface { mediump vec3 albedo; mediump vec3 n; mediump vec3 orm; };
 
 // one texture layer; the normal map only where it is large enough to see
 void sampleLayer(mediump sampler2D a, mediump sampler2D nm, mediump sampler2D o, float scale, mediump vec3 lt, mediump float w, bool detail, inout Surface s) {
     if (w <= 0.001) return;
     vec2 uv = fragUV / scale;
-    mediump vec3 al = texture(a, uv).rgb;
+    mediump vec3 al = texture(a, uv, kMipBias).rgb;
     if (detile != 0) al *= 0.84 + 0.26 * texture(noiseMap, fragPos.xz * 0.0045).r;
     s.albedo += pow(al, vec3(2.2)) * lt * w;
 #ifdef FLAT
     // (no normal map; the other one often is a single colour)
     mediump vec3 finish = vec3(1.0);
-    if (ormMap != 0) finish = texture(o, uv).rgb;
+    if (ormMap != 0) finish = texture(o, uv, kMipBias).rgb;
     s.n.z += w;
     s.orm += finish * w;
 #else
-    s.n += (detail ? texture(nm, uv).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0)) * w;
-    s.orm += texture(o, uv).rgb * w;
+    s.n += (detail ? texture(nm, uv, kMipBias).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0)) * w;
+    s.orm += texture(o, uv, kMipBias).rgb * w;
 #endif
 }
 
 // ---- the ground. Its textures only give the grain, divided by their mean colour (layerTint); the colour itself
 // is layerMean, varied here. Far off the grain is not fetched at all.
 mediump vec3 grain(mediump sampler2D t, vec2 uv, mediump vec3 norm, mediump float amount) {
-    mediump vec3 c = texture(t, uv).rgb;
+    mediump vec3 c = texture(t, uv, kMipBias).rgb;
     return mix(vec3(1.0), c * c * norm, amount);
 }
 // a stripe of half-width w metres at distance d, faded out as it gets thinner than a pixel (px metres)
@@ -1359,6 +1360,70 @@ void main() {
 }
 )";
 
+// Edge smoothing on the finished picture, in place of multisampling (phones). Written for this game after the published ideas of
+// FXAA (T. Lottes, NVIDIA white paper, 2011); no code taken from it. Both kinds leave at once where nothing has contrast.
+// Quick: five looks tell which way an edge runs, four more along it are averaged. FINE: finds the two ends of the edge and moves
+// the look across it by as much as the staircase is off there, so that long shallow steps go too; thin lines are softened a little.
+const char* kEdgeFS = R"(#version 330
+in vec2 fragTexCoord;
+uniform mediump sampler2D texture0;
+uniform vec2 texel;
+uniform vec2 edge;     // the last place that belongs to the picture
+out vec4 finalColor;
+mediump float lum(mediump vec3 c) { return dot(c, vec3(0.30, 0.59, 0.11)); }
+mediump vec3 at(vec2 p) { return texture(texture0, min(p, edge)).rgb; }
+void main() {
+    vec2 p = fragTexCoord;
+    mediump vec3 m = texture(texture0, p).rgb;
+    mediump float lm = lum(m);
+#ifndef FINE
+    mediump float a = lum(at(p + texel * vec2(-0.5, -0.5))), b = lum(at(p + texel * vec2(0.5, -0.5)));
+    mediump float c = lum(at(p + texel * vec2(-0.5, 0.5))), d = lum(at(p + texel * vec2(0.5, 0.5)));
+    mediump float lo = min(lm, min(min(a, b), min(c, d))), hi = max(lm, max(max(a, b), max(c, d)));
+    if (hi - lo < max(0.035, hi * 0.11)) { finalColor = vec4(m, 1.0); return; }
+    mediump vec2 dir = vec2(c + d - a - b, a + c - b - d);  // along the edge
+    mediump float small = 1.0 / (min(abs(dir.x), abs(dir.y)) + max((a + b + c + d) * 0.03, 0.008));
+    vec2 o = clamp(dir * small, -6.0, 6.0) * texel;
+    mediump vec3 near = 0.5 * (at(p - o * 0.1667) + at(p + o * 0.1667));
+    mediump vec3 wide = 0.5 * near + 0.25 * (at(p - o * 0.5) + at(p + o * 0.5));
+    mediump float lw = lum(wide);
+    finalColor = vec4(lw < lo || lw > hi ? near : wide, 1.0);
+#else
+    mediump float n = lum(at(p + vec2(0.0, -texel.y))), s = lum(at(p + vec2(0.0, texel.y)));
+    mediump float w = lum(at(p + vec2(-texel.x, 0.0))), e = lum(at(p + vec2(texel.x, 0.0)));
+    mediump float lo = min(lm, min(min(n, s), min(w, e))), hi = max(lm, max(max(n, s), max(w, e)));
+    mediump float range = hi - lo;
+    if (range < max(0.030, hi * 0.10)) { finalColor = vec4(m, 1.0); return; }
+    mediump float nw = lum(at(p - texel)), se = lum(at(p + texel));
+    mediump float ne = lum(at(p + vec2(texel.x, -texel.y))), sw = lum(at(p + vec2(-texel.x, texel.y)));
+    mediump float gh = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * lm) + abs(ne + se - 2.0 * e);
+    mediump float gv = abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * lm) + abs(sw + se - 2.0 * s);
+    bool level = gh >= gv;
+    mediump float l1 = level ? n : w, l2 = level ? s : e;
+    mediump float g1 = abs(l1 - lm), g2 = abs(l2 - lm);
+    vec2 across = level ? vec2(0.0, texel.y) : vec2(texel.x, 0.0), along = level ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);
+    if (g1 >= g2) across = -across;
+    mediump float mean = 0.5 * (lm + (g1 >= g2 ? l1 : l2)), limit = 0.25 * max(g1, g2);
+    vec2 q = p + 0.5 * across;
+    float dn = 0.0, dp = 0.0, stepOf = 1.0;
+    mediump float en = 0.0, ep = 0.0;
+    bool doneN = false, doneP = false;
+    for (int i = 0; i < 6; ++i) {   // 1, 2, 3.5, 5.5, 8.5, 12.5 texels
+        if (!doneN) dn += stepOf, en = lum(at(q - along * dn)) - mean, doneN = abs(en) >= limit;
+        if (!doneP) dp += stepOf, ep = lum(at(q + along * dp)) - mean, doneP = abs(ep) >= limit;
+        if (doneN && doneP) break;
+        stepOf = i == 0 ? 1.0 : i == 1 ? 1.5 : i == 2 ? 2.0 : i == 3 ? 3.0 : 4.0;
+    }
+    mediump float endAt = dn < dp ? en : ep;
+    mediump float shift = (endAt < 0.0) != (lm - mean < 0.0) ? 0.5 - min(dn, dp) / (dn + dp) : 0.0;
+    mediump float thin = clamp(abs((2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0 - lm) / range, 0.0, 1.0);
+    thin = thin * thin * (3.0 - 2.0 * thin);
+    shift = max(shift, thin * thin * 0.6);
+    finalColor = vec4(at(p + across * shift), 1.0);
+#endif
+}
+)";
+
 // The way from the camera to the living room: a picture a little softer than the screen, colour at half its sharpness,
 // faint texture wiped away by the encoder where nothing has an edge, edges drawn again with a thin halo, a shorter range
 // from black to white, a glow round what is bright, and a trace of sensor noise.
@@ -1926,6 +1991,9 @@ std::string sceneShader(bool weather, bool cut) {
     std::string b = kPbrFS;
     const std::string mark = "WEATHER_FUNCTIONS";
     b.replace(b.find(mark), mark.size(), weather ? kWeatherFS : "");
+#if defined(RR_ES3)
+    if (gMips == 2) b.replace(b.find("kMipBias = 0.0"), 14, "kMipBias = -1.0");
+#endif
     return std::string("#version 330\n") + (weather ? "#define WEATHER 1\n" : "") + (cut ? "#define CUT 1\n" : "") + kSkyCommon + b;
 }
 
@@ -1956,11 +2024,11 @@ const LabEdit kLabEdits[] = {
     {"FLATCOL", "    bool detail = camDist < 90.0;\n#ifdef ROAD", "    bool detail = false;\n    s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.8, 0.0), s.albedo = ground != 0 ? layerMean[0] : vec3(0.22);\n#if 1\n#elif defined(ROAD)"},
     {"PLAINROAD", "    if (ground == 4) groundPaint(camDist, s);\n    else groundTarmac(camDist, s);", "    s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.9, 0.0), s.albedo = layerMean[0] * grain(albedo0, fragUV / layerScale.x, layerTint[0], 0.45);"},
     {"PLAINLAND", "    if (ground == 1) groundLand(camDist, s);", "    if (ground == 1) s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.95, 0.0), s.albedo = layerMean[0] * grain(albedo0, fragPos.xz / layerScale.x, layerTint[0], 1.0);"},
-    {"NO_NORMALMAP", "s.n += (detail ? texture(nm, uv).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0)) * w;", "s.n.z += w;"},
+    {"NO_NORMALMAP", "s.n += (detail ? texture(nm, uv, kMipBias).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0)) * w;", "s.n.z += w;"},
     {"NO_NORMALMAP", "        bool near = dist < 40.0;", "        bool near = false;"},
     {"NO_NORMALMAP", "        if (dist < 30.0) s.n.xy =", "        if (false) s.n.xy ="},
-    {"NO_FINISHMAP", "    s.orm += texture(o, uv).rgb * w;", "    s.orm += vec3(1.0, 0.8, 0.0) * w;"},
-    {"NO_FINISHMAP", "    if (ormMap != 0) finish = texture(o, uv).rgb;", "    finish = vec3(1.0, 0.8, 0.0);"},
+    {"NO_FINISHMAP", "    s.orm += texture(o, uv, kMipBias).rgb * w;", "    s.orm += vec3(1.0, 0.8, 0.0) * w;"},
+    {"NO_FINISHMAP", "    if (ormMap != 0) finish = texture(o, uv, kMipBias).rgb;", "    finish = vec3(1.0, 0.8, 0.0);"},
     {"NO_SHADOW", "? shadow(Ng) : 0.0;", "? 1.0 : 0.0;"},
     {"NO_CARMAP", "    if (carShadow != 0) {", "    if (false) {"},
     {"ONE_TAP", "    if (rim >= 1.0) return 1.0;", "    if (rim >= 0.0) return rim >= 1.0 ? 1.0 : texture(map, vec3(p.xy, p.z - bias));"},
@@ -1983,6 +2051,9 @@ const LabEdit kLabEdits[] = {
     {"FULL", "#if PHONE >= 2\n    // (four taps", "#if 0\n    // (four taps"},
     {"LEAN", "#if PHONE >= 2\n#define LEAN 1", "#if 1\n#define LEAN 1"},
     {"LEAN", "#if PHONE >= 2\n    // (four taps", "#if 1\n    // (four taps"},
+    {"BIAS0", "const float kMipBias = ", "const float kMipBias = 0.0, kWas = "},
+    {"BIAS1", "const float kMipBias = ", "const float kMipBias = -1.0, kWas = "},
+    {"BIAS2", "const float kMipBias = ", "const float kMipBias = -2.0, kWas = "},
     {"NO_FLOOD", "    mediump vec3 fillE = floodFill.rgb", "    mediump vec3 fillE = vec3(0.0); // floodFill.rgb"},
 };
 std::string labShader(std::string s) {
@@ -2411,7 +2482,9 @@ Counts counts;
 // ---------------------------------------------------------------- textures
 
 #if defined(RR_ES3)
-bool gMips = false;
+int gMips = 0;
+// NEAREST (always the full picture), LINEAR_MIPMAP_LINEAR, NEAREST_MIPMAP_NEAREST, LINEAR_MIPMAP_NEAREST
+static const int kMinFilter[4] = {0x2600, 0x2703, 0x2700, 0x2701};
 
 std::string packedFile(const std::string& picture) {
     if (!gl::astc) return "";
@@ -2456,8 +2529,8 @@ Texture2D loadPacked(const std::string& file) {
         // A raylib texture made from a PNG takes the nearest texel of the full picture until TRILINEAR is asked for, and only the
         // leaves and the boards do that (ANISOTROPIC alone does not, though the rest have mip levels too). The grain of the road
         // comes from that, so it stays the same here, unless gMips.
-        gl::texParameteri(gl::TEXTURE_2D, 0x2800 /* TEXTURE_MAG_FILTER */, gMips ? 0x2601 /* LINEAR */ : (int)gl::NEAREST);
-        gl::texParameteri(gl::TEXTURE_2D, 0x2801 /* TEXTURE_MIN_FILTER */, gMips && head.levels > 1 ? 0x2703 /* LINEAR_MIPMAP_LINEAR */ : (int)gl::NEAREST);
+        gl::texParameteri(gl::TEXTURE_2D, 0x2800 /* TEXTURE_MAG_FILTER */, gMips == 1 || gMips == 3 ? 0x2601 /* LINEAR */ : (int)gl::NEAREST);
+        gl::texParameteri(gl::TEXTURE_2D, 0x2801 /* TEXTURE_MIN_FILTER */, head.levels > 1 ? kMinFilter[std::clamp(gMips, 0, 3)] : (int)gl::NEAREST);
         const unsigned char* p = blocks;
         for (int l = 0; l < head.levels; p += bytes(l++))
             gl::compressedTexImage2D(gl::TEXTURE_2D, l, (unsigned)format, std::max(1, head.w >> l), std::max(1, head.h >> l), 0, bytes(l), p);
@@ -2528,7 +2601,7 @@ bool loadTextureSets(const std::vector<std::pair<std::string, TextureSet*>>& set
         if (im.data) return gfx::loadTex(im);
         Texture2D t = packedTexture(sets[i / 3].first + names[i % 3]);
         // (raylib's SetTextureWrap puts the anisotropy back to none, and does so after a PNG as well)
-        if (t.id && gMips) SetTextureFilter(t, aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
+        if (t.id && gMips == 1) SetTextureFilter(t, aniso(TEXTURE_FILTER_ANISOTROPIC_16X));
         return t;
     };
 #else
@@ -2774,6 +2847,8 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
     sky_ = loadProgram(kSkyVS, withSkyCommon(kSkyFS).c_str());
     tonemap_ = loadProgram(nullptr, kTonemapFS);
     upscale_ = loadProgram(nullptr, kUpscaleFS);
+    edge_[0] = loadProgram(nullptr, kEdgeFS);
+    edge_[1] = loadProgram(nullptr, (std::string("#version 330\n#define FINE 1\n") + (std::strchr(kEdgeFS, '\n') + 1)).c_str());
     tvCam_ = loadProgram(nullptr, kTvFS);
     const std::string common = std::string("#version 330\n") + kPostCommon;
     auto withPost = [&](const char* fs) { return std::string(fs).replace(0, 13, common); };  // (swaps the "#version 330\n" line)
@@ -2980,7 +3055,7 @@ void Renderer::fitParts() {
     };
     if (w_ == fullW_ && h_ == fullH_) {
         auto whole = [](Target& t) { t.w = t.fullW, t.h = t.fullH; };
-        whole(ppA_), whole(ppB_), whole(softT_), whole(ldr_);
+        whole(ppA_), whole(ppB_), whole(softT_), whole(ldr_), whole(ldr2_);
         halve();
         for (int i = 0; i < kBloomLevels; ++i) whole(bloomDown_[i]), whole(bloomUp_[i]);
         return;
@@ -2989,7 +3064,7 @@ void Renderer::fitParts() {
         t.w = t.fullW ? std::max(1, (int)((long)t.fullW * w_ / fullW_)) : 0;
         t.h = t.fullH ? std::max(1, (int)((long)t.fullH * h_ / fullH_)) : 0;
     };
-    fit(ppA_), fit(ppB_), fit(softT_), fit(ldr_);
+    fit(ppA_), fit(ppB_), fit(softT_), fit(ldr_), fit(ldr2_);
     halve();
     for (int i = 0; i < kBloomLevels; ++i) fit(bloomDown_[i]), fit(bloomUp_[i]);
 }
@@ -2998,7 +3073,7 @@ void Renderer::makeTarget(Target& t, int w, int h) {
     t.w = t.fullW = w;
     t.h = t.fullH = h;
     t.fbo = rlLoadFramebuffer();
-    t.tex = &t == &ldr_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1) : &t == &softT_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1) : lightTexture(w, h);  // (the spray needs its alpha)
+    t.tex = &t == &ldr_ || &t == &ldr2_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1) : &t == &softT_ ? rlLoadTexture(nullptr, w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1) : lightTexture(w, h);  // (the spray needs its alpha)
     rlTextureParameters(t.tex, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(t.tex, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
     rlTextureParameters(t.tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
@@ -3022,6 +3097,7 @@ void Renderer::freeTargets() {
     fbo_ = color_ = depth_ = 0;
     freeTarget(softT_);
     freeTarget(ldr_);
+    freeTarget(ldr2_);
     softLive_ = false;
 #if defined(RR_ES3)
     if (msFbo_ && tileMs_) {  // (its attachments were fbo_'s)
@@ -3070,7 +3146,7 @@ void Renderer::shutdown() {
     for (auto& set : pbr_)
         for (Shader& s : set)
             if (s.id) UnloadShader(s), s = Shader{};
-    for (Shader* s : {&depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &upscale_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &soft_, &softMix_, &rain_})
+    for (Shader* s : {&depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &upscale_, &edge_[0], &edge_[1], &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &soft_, &softMix_, &rain_})
         if (s->id) UnloadShader(*s), s->id = 0;
     if (noiseTex_.id) UnloadTexture(noiseTex_), noiseTex_ = Texture2D{};
 #if defined(RR_ES3)
@@ -3628,8 +3704,8 @@ unsigned labPicture(unsigned id, int slot) {
     int top = 1000;
     get(gl::TEXTURE_2D, 0x813D /* MAX_LEVEL */, &top);
     gl::texParameteri(gl::TEXTURE_2D, 0x813C /* BASE_LEVEL */, std::min(lab.level, top > 20 ? 4 : top));
-    gl::texParameteri(gl::TEXTURE_2D, 0x2801, lab.mips < 0 ? w.min : lab.mips ? 0x2703 : 0x2601);
-    gl::texParameteri(gl::TEXTURE_2D, 0x2800, lab.mips < 0 ? w.mag : 0x2601);
+    gl::texParameteri(gl::TEXTURE_2D, 0x2801, lab.mips < 0 ? w.min : lab.mips ? kMinFilter[std::min(lab.mips, 3)] : 0x2601);
+    gl::texParameteri(gl::TEXTURE_2D, 0x2800, lab.mips < 0 ? w.mag : lab.mips == 2 ? 0x2600 : 0x2601);
     setFloat(gl::TEXTURE_2D, 0x84FE, lab.aniso < 0 ? std::max(w.most, 1.0f) : (float)lab.aniso);
     w.level = lab.level, w.mips = lab.mips, w.aniso = lab.aniso;
     return id;
@@ -4151,7 +4227,8 @@ void Renderer::present(int x, int y, int width, int height) {
     Target* tv = P.camera > 0 ? &nextTarget() : nullptr;
     // (and so does the upscaling; the tone mapping is then paid for by the small picture's pixels)
     const bool up = !tv && P.upscale > 0 && w_ < width;
-    if (up) {
+    Shader* smooth = !tv && P.edges > 0 && edge_[P.edges > 1].id != rlGetShaderIdDefault() ? &edge_[P.edges > 1] : nullptr;
+    if (up || smooth) {
         if (!ldr_.fbo) makeTarget(ldr_, fullW_, fullH_), fitParts();
         tv = &ldr_;
     }
@@ -4177,14 +4254,35 @@ void Renderer::present(int x, int y, int width, int height) {
     EndShaderMode();
     covers(false);
     EndTextureMode();
+    unsigned done = ldr_.tex;
+    if (smooth) {
+        prof::pass("edge smoothing");
+        if (up) {
+            if (!ldr2_.fbo) makeTarget(ldr2_, fullW_, fullH_), fitParts();
+            BeginTextureMode(RenderTexture2D{ldr2_.fbo, Texture2D{ldr2_.tex, ldr2_.w, ldr2_.h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8}, {}});
+            forget();
+        } else wipeWindow();
+        set2(*smooth, "texel", 1.0f / w_, 1.0f / h_);
+        set2(*smooth, "edge", 1.0f - 0.5f / w_, 1.0f - 0.5f / h_);
+        setPart(*smooth, "texture0", ldr_.tex);
+        BeginShaderMode(*smooth);
+        DrawTexturePro(Texture2D{ldr_.tex, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8}, {0, 0, (float)w_, (float)-h_},
+                       up ? Rectangle{0, 0, (float)w_, (float)h_} : Rectangle{(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
+        covers(true);
+        EndShaderMode();
+        covers(false);
+        if (!up) return;
+        EndTextureMode();
+        done = ldr2_.tex;
+    }
     if (up) {
         prof::pass("enlarging, display");
         set2(upscale_, "texel", 1.0f / w_, 1.0f / h_);
         set1(upscale_, "sharp", P.upscale);
-        setPart(upscale_, "texture0", ldr_.tex);
+        setPart(upscale_, "texture0", done);
         wipeWindow();
         BeginShaderMode(upscale_);
-        DrawTexturePro(Texture2D{ldr_.tex, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8}, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
+        DrawTexturePro(Texture2D{done, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8}, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
         covers(true);
         EndShaderMode();
         covers(false);

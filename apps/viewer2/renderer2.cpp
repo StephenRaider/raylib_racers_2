@@ -1488,7 +1488,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
 
 void Renderer::fitTargets() {
     p_->gr.setTargets(budget.msaa, budget.compact);
-    p_->gr.post.upscale = budget.upscale;
+    p_->gr.post.upscale = budget.upscale, p_->gr.post.edges = budget.edges;
     p_->scene.setReach(budget.nearReach, budget.farReach);
     const int w = std::max(2, (int)(GetScreenWidth() * budget.scale + 0.5f)), h = std::max(2, (int)(GetScreenHeight() * budget.scale + 0.5f));
 #if defined(RR_ES3)

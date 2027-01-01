@@ -13,6 +13,7 @@ struct Settings {
     int quality = 1;             // 0 low, 1 medium, 2 high
     bool safe = false;           // plain graphics for a phone that shows a broken picture (gfx::gSafe)
     int size = 0;                // the picture: 0 by the frame rate, 1 sharp, 2 balanced, 3 fast
+    int edges = 0;               // edge smoothing: 0 as the graphics level has it, 1 none, 2 quick, 3 fine, 4 multisampling
     bool motionBlur = true;
     int pace = 0;                // frames a second: 0 up to 60, 1 always even, 2 an even 30 (Governor::Pace)
     bool perfHint = true;        // tell Android the main thread's work time (not in the menu: --hint 0 turns it off)

@@ -15,11 +15,11 @@
 
 namespace {
 // What each quality level pays for. Scale is of a 1080-line picture.
-struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; int nearEvery = 2; bool farWhole = false; };
+struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; int nearEvery = 2; bool farWhole = false; int edges = 0; };
 Tier kTiers[3] = {
-    {0.60f, 2, 0, 1024, 2048, 512, false, false, false, 0.30f, 0.55f, 2, true},
-    {0.65f, 4, 1, 2048, 2048, 1024, false, true, false, 0.85f, 1.0f, 2, true},
-    {0.90f, 4, 2, 2048, 2048, 1024, true, true, true, 1.0f, 1.0f},
+    {0.60f, 1, 0, 1024, 2048, 512, false, false, false, 0.30f, 0.55f, 2, true, 1},
+    {0.65f, 1, 1, 2048, 2048, 1024, false, true, false, 0.85f, 1.0f, 2, true, 2},
+    {0.90f, 1, 2, 2048, 2048, 1024, true, true, true, 1.0f, 1.0f, 2, false, 2},
 };
 }  // namespace
 
@@ -49,7 +49,7 @@ bool View::init(const rr::Track& track, const rr::CarParams& car, const std::str
     car_ = 0;
 
     const Tier& t = kTiers[std::clamp(quality, 0, 2)];
-    r.budget.msaa = t.msaa, r.budget.detail = t.detail;
+    r.budget.detail = t.detail;
     r.budget.nearMap = t.nearMap, r.budget.farMap = t.farMap, r.budget.carMap = t.carMap, r.budget.farWhole = t.farWhole;
     reach_ = t.nearReach, r.budget.farReach = t.farReach;
     r.budget.tvCameras = false;
@@ -85,6 +85,9 @@ void View::setQuality(int quality) {
     r.budget.nearReach = reach_ * look.reach;
     r.budget.ao = t.ao, r.budget.motionBlur = t.blur && blur_, r.budget.upscale = 1.6f, r.budget.hazeBlur = t.haze;
     r.budget.nearEvery = t.nearEvery;
+    // (edge smoothing: as the level says, or none, quick, fine, or the multisampling there was up to 0.6)
+    static const int kEdges[5][2] = {{0, 0}, {1, 0}, {1, 1}, {1, 2}, {4, 0}};  // (samples, smoothing of the finished picture)
+    r.budget.msaa = edges_ ? kEdges[edges_][0] : t.msaa, r.budget.edges = edges_ ? kEdges[edges_][1] : t.edges;
     plain_ = r.budget;
 }
 
@@ -92,6 +95,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     Tier& t = kTiers[std::clamp(quality, 0, 2)];
     if (what == "scale") t.scale = v;
     else if (what == "msaa") t.msaa = (int)v;
+    else if (what == "edges") t.edges = (int)v;  // (0 none, 1 quick, 2 fine; goes with msaa=1)
     else if (what == "detail") t.detail = (int)v;
     else if (what == "near") t.nearMap = (int)v;
     else if (what == "blur") t.blur = v > 0;
@@ -109,7 +113,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "cloudtex") gfx::gCloudTex = v > 0;
     else if (what == "safe") gfx::gSafe = v > 0;
     else if (what == "kinds") gfx::gKinds = v > 0;
-    else if (what == "mips") gfx::gMips = v > 0;  // (whatever the level; before the textures load)
+    else if (what == "mips") gfx::gMips = (int)v;  // (gfx.hpp; whatever the level; before the textures load)
 }
 
 void View::setPicture(int size, bool blur) {
@@ -117,6 +121,8 @@ void View::setPicture(int size, bool blur) {
     governed_ = -1;
     setQuality(quality_);
 }
+
+void View::setEdges(int edges) { edges_ = std::clamp(edges, 0, 4), setQuality(quality_); }
 
 void View::setPace(int pace) { pace_ = std::clamp(pace, 0, 2), governed_ = -1; }
 

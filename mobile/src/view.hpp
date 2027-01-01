@@ -36,6 +36,7 @@ public:
     void setPicture(int size, bool blur);      // size: 0 by the frame rate, 1..3 always sharp, balanced, fast
     void setPace(int pace);                    // Governor::Pace
     void adapt(float dt);                      // while driving: what the governor makes of this frame's time, s
+    void setEdges(int edges);                 // edge smoothing: 0 as the graphics level says, 1 none, 2 quick, 3 fine, 4 multisampling
     void setLevel(int level) { governor_.put(level), setQuality(quality_); }  // for tests: Governor::look()
     int rate() const { return governor_.rate(); }  // the frames a second to aim at
     const Governor& governor() const { return governor_; }
@@ -56,7 +57,7 @@ private:
     std::vector<CarInfo> cars_;
     int started_ = 1;
     bool startedSafe_ = false;
-    int quality_ = 1, car_ = -1, weather_ = -1, tod_ = -1;
+    int edges_ = 0, quality_ = 1, car_ = -1, weather_ = -1, tod_ = -1;
     bool inStudio_ = false;
     std::vector<Preset> base_;                 // as loaded, before any mixing
     float angle_ = 0.55f;

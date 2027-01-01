@@ -70,6 +70,7 @@ public:
         int msaa = 4, detail = 2;                         // detail: see gfx::Renderer::setBudget
         int nearMap = 4096, farMap = 2048, carMap = 2048;
         bool ao = true, motionBlur = true, hazeBlur = true;
+        int edges = 0;                                    // phones: smooth the edges of the finished picture, 1 quickly, 2 finely; then msaa can be 1
         float upscale = 0;                                // see gfx::PostParams
         unsigned leaveOut = 0;                            // to find out what costs what: 1 trees, 2 scenery, 4 cars, 8 shadows, 16 sky and fences, 32 what lies over the picture, 64 the hidden sets, 128 the cars' shadow, 256 wet road and floodlights
         bool compact = false;                             // see gfx::Renderer::setTargets

@@ -1,0 +1,18 @@
+# Edge smoothing: multisampling against smoothing the finished picture, at the same size and at larger ones. For --quality 0, 1 and 2.
+rounds 3
+norest 1
+seconds 2.5
+shots 2
+
+group EDGES
+4x MSAA (as up to 0.6)    | msaa=4 edges=0
+2x MSAA                   | msaa=2 edges=0
+none                      | msaa=1 edges=0
+quick                     | msaa=1 edges=1
+fine                      | msaa=1 edges=2
+fine, picture 75%         | msaa=1 edges=2 scale=75
+fine, picture 80%         | msaa=1 edges=2 scale=80
+
+place day         weather=0 time=0 s=600 : EDGES
+place rain_night  weather=4 time=2 s=600 : EDGES
+place forest_day  weather=0 time=0 s=3000 : EDGES

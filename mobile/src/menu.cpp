@@ -297,6 +297,9 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             v.push_back({std::string("FRAME RATE - ") + pc[s.pace], pca[s.pace], [l = s.pace](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, 3 - l, 3); }});
             onoff("SAFE GRAPHICS", s.safe, "Only if the 3D picture looks broken on your phone. Needs RESTART GAME in the main menu. Tap to change.", shield);
             onoff("MOTION BLUR", s.motionBlur, "The road streaks past at speed. LOW graphics never has it. Tap to change.", [](Vector2 c, float k, Color w) { for (int i = -1; i <= 1; ++i) soft::line({c.x - k * (i ? 0.5f : 0.8f), c.y + i * k * 0.4f}, {c.x + k * 0.7f, c.y + i * k * 0.4f}, 7, w); });
+            static const char* ed[5] = {"AUTO", "OFF", "QUICK", "FINE", "4X MSAA"};
+            static const char* eda[5] = {"How stair steps along edges are smoothed: as your graphics level has it. Tap to change.", "No smoothing at all: fastest, edges show their steps. Tap to change.", "The finished picture is smoothed in one quick look. Tap to change.", "Also follows long edges to their ends; a little more work. Tap to change.", "The old way: steadiest thin wires and fences, and by far the most work for the phone. Tap to change."};
+            v.push_back({std::string("EDGE SMOOTHING - ") + ed[s.edges], eda[s.edges], [](Vector2 c, float k, Color w) { for (int i = 0; i < 3; ++i) soft::line({c.x + (i - 1.5f) * k * 0.5f, c.y + (0.6f - i * 0.5f) * k}, {c.x + (i - 0.5f) * k * 0.5f, c.y + (0.6f - i * 0.5f) * k}, 6, w); soft::line({c.x - k * 0.75f, c.y + k * 0.85f}, {c.x + k * 0.85f, c.y - k * 0.75f}, 4, w); }});
             v.push_back({std::string("SOUND - ") + vol[s.volume], "Tap to change.", [l = s.volume](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l, 4); }});
             static const char* vib[3] = {"OFF", "ON", "NOT ON KERBS"};
             static const char* viba[3] = {"The phone never shakes. Tap to change.", "The phone shakes with the kerbs, a locked wheel, ABS and the grass. Tap to change.", "The phone shakes with a locked wheel, ABS and the grass; the kerbs are only heard. Tap to change."};
@@ -380,9 +383,10 @@ Menu::Out Menu::enter(int i) {
             else if (i == 2) up(s.pace, 3), view_->setPace(s.pace);
             else if (i == 3) s.safe = !s.safe;
             else if (i == 4) s.motionBlur = !s.motionBlur, view_->setPicture(s.size, s.motionBlur);
-            else if (i == 5) up(s.volume, 5);
-            else if (i == 6) up(s.vibrate, 3);
-            else if (i == 7) s.showFps = !s.showFps;
+            else if (i == 5) up(s.edges, 5), view_->setEdges(s.edges);
+            else if (i == 6) up(s.volume, 5);
+            else if (i == 7) up(s.vibrate, 3);
+            else if (i == 8) s.showFps = !s.showFps;
             else return BENCHMARK;
             break;
         case PAUSED:

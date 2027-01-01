@@ -107,7 +107,9 @@ inline void smoothFilter(Texture2D t, TextureFilter f = TEXTURE_FILTER_ANISOTROP
 std::string packedFile(const std::string& picture);  // "" when it is not packed, or this chip cannot read ASTC
 Texture2D loadPacked(const std::string& file);       // id 0 when that fails
 inline Texture2D packedTexture(const std::string& picture) { return loadPacked(packedFile(picture)); }
-extern bool gMips;                                   // use the levels of the surfaces' and cars' pictures (see loadPacked)
+// The smaller levels of the surfaces' and cars' pictures (see loadPacked): 0 never, always the full picture; 1 smoothly; 2 the
+// nearest level, a finer one than asked for (kMipBias): keeps the road's grain, and the texture cache; 3 between 1 and 2.
+extern int gMips;
 bool packedMean(unsigned id, Vector3* mean);         // a packed texture's mean colour, squared (it cannot be read back)
 bool packedUnreadable();                             // the game's pictures are packed and this chip cannot read them
 bool dumping();                                      // for the tool: RR_DUMP_TEXTURES=dir writes the pictures out
@@ -383,6 +385,7 @@ public:
     // Post effects for the next present(): depth of field and a far haze blur, camera motion blur
     // and bloom. All off by default (a plain tone-mapped picture); the viewer sets them per frame.
     struct PostParams {
+    int edges = 0;      // smooth the edges of the finished picture: 1 quickly, 2 finely (in place of multisampling)
     float upscale = 0;  // over 0: a picture smaller than the screen is enlarged along its edges and sharpened this much (0: plainly stretched)
         // thin-lens depth of field, sizes in pixels at 1080 lines (scaled to the real height)
         float focusDist = 0;    // m to the plane in focus; 0 = no lens blur
@@ -493,7 +496,7 @@ private:
     int bloomLevels_ = 0;
     Shader dof_{}, mblur_{}, bloomDownS_{}, bloomUpS_{}, puff_{}, ssao_{}, aoApply_{}, soft_{}, softMix_{}, rain_{};
     Target softT_;               // spray and halos, on their own: laid over the picture once the lens has blurred it
-    Target ldr_;  // the finished picture before upscaling
+    Target ldr_, ldr2_;  // the finished picture before upscaling, and with its edges smoothed
     bool softLive_ = false;
     bool softHeld_ = false, softOpen_ = false, softHalf_ = false;
     void beginSoft();
@@ -509,7 +512,7 @@ private:
     void setPart(Shader& s, const char* sampler, unsigned tex);  // tells the shader which part of that target is in use
     int cascade_ = 0;
     Matrix lightVP_[kCascades] = {}, viewProj_{};
-    Shader depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{}, upscale_{}, tvCam_{};
+    Shader depth_s_{}, depthCut_{}, depthInst_{}, sky_{}, tonemap_{}, upscale_{}, edge_[2]{}, tvCam_{};
     int tvFrame_ = 0;
     Texture2D skyTex_{}, specTex_{};
     Vector3 sh_[9]{};
