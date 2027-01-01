@@ -81,7 +81,7 @@ def body(d, step=0.011, target=13000):
     under = np.clip((ptop - F.y) / np.maximum(ptop - pbot, 0.05), 0, 1)
     cut = g({z0: s["undercut"], -0.3: s["undercut"] * 0.9, -0.95: s["undercut"] * 0.35, -1.5: 0.0})
     o = np.maximum(out - cut * under ** s["cut_shape"] - g({z0: s["slope"], -0.35: s["slope"], -1.1: s["slope_rear"], -1.7: 0.08}) * (1 - under) ** 1.6, 0.09)
-    pod = superellipse(L, 0.5 * (inn + o), 0.5 * (ptop + pbot), 0.5 * (o - inn), 0.5 * (ptop - pbot), g({z0: s["n"], 0.1: s["n"] * 0.75, -0.3: 3.8, -0.8: 2.9, -1.3: 2.6, -1.7: 2.5}))
+    pod = superellipse(L, 0.5 * (inn + o), 0.5 * (ptop + pbot), 0.5 * (o - inn), 0.5 * (ptop - pbot), g({z0: s["n"] * 0.8, 0.2: 4.2, -0.3: 3.3, -0.8: 2.9, -1.3: 2.6, -1.7: 2.5}))
     mouth = F.z - z0 + s["chin"] * np.clip(s["mouth"] - F.y, 0, 1) + s["sweep"] * (X - 0.33) + s["lean"] * (F.y - s["top"])
     shell = pod
     pod = smax(smax(pod, mouth, 0.022), -2.02 - F.z, 0.03)
@@ -111,7 +111,7 @@ def body(d, step=0.011, target=13000):
 
     # ---- what is cut away: cockpit, mouths, intake, exhaust
     # (wide where the arms work, narrow between the pads beside the helmet)
-    half_open = curve({0.0: 0.0, 0.03: 0.10, 0.07: 0.135, 0.15: 0.158, 0.34: 0.168, 0.43: 0.215, 0.50: 0.232, 0.74: 0.222, 0.83: 0.19, 0.865: 0.13, 0.88: 0.0})(F.ax[2])
+    half_open = curve({0.0: 0.0, 0.03: 0.10, 0.07: 0.125, 0.15: 0.145, 0.34: 0.160, 0.43: 0.215, 0.50: 0.232, 0.74: 0.222, 0.83: 0.19, 0.865: 0.13, 0.88: 0.0})(F.ax[2])
     hole = np.maximum(F.even(X - half_open[None, None, :].astype(np.float32)), np.maximum(F.z - 0.875, 0.02 - F.z))
     hole = np.maximum(hole, 0.22 + 0.10 * np.clip((0.35 - F.z) / 0.3, 0, 1) - F.y)
     hole = np.maximum(hole, F.y - 1.2)

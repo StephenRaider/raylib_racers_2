@@ -87,7 +87,8 @@ def rear_wing(d):
     # endplates with their slots
     zr, zf = -2.385, -1.905
     ws, lo = w.get("waist", 0.05), w.get("plate_low", 0.20)
-    shape = [(zf + 0.005, top - 0.02), (zf, top), (zr + 0.14, top), (zr + 0.02, top - 0.012), (zr, top - 0.05), (zr + 0.012, 0.62), (zr, 0.40), (zr + 0.03, lo), (zf - 0.10, lo + 0.03), (zf - 0.03, 0.40),
+    nk = w.get("notch", 0.05)
+    shape = [(zf, top - 0.03 - nk), (zf - 0.035, top - nk), (zf - 0.085, top - nk * 0.75), (zf - 0.125, top - nk * 0.2), (zf - 0.16, top), (zr + 0.14, top), (zr + 0.02, top - 0.012), (zr, top - 0.05), (zr + 0.012, 0.62), (zr, 0.40), (zr + 0.03, lo), (zf - 0.10, lo + 0.03), (zf - 0.03, 0.40),
              (zf - 0.015, 0.52), (zf - 0.02 - ws * 0.6, 0.64), (zf - ws, 0.72), (zf - ws * 0.5, 0.80), (zf, 0.86)]
     from shapely.geometry import Polygon
     p = Polygon(shape)
