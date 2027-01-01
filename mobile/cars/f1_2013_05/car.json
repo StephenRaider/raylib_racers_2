@@ -4,6 +4,11 @@
  "source_material": "Paint",
  "livery_of": "Kingsmere Racing",
  "number": 5,
+ "finish": {
+  "metalness": 0.1,
+  "roughness": 0.3,
+  "clearcoat": 1.0
+ },
  "convention": "metres; +Y up; +Z forward (nose); +X = car's left; origin on the ground at the centre of the wheelbase",
  "dimensions": {
   "length": 5.348,

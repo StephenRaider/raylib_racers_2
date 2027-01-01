@@ -4,7 +4,8 @@
   "country": "Germany",
   "number": [9, 10],
   "philosophy": "Engineering first: smooth, tidy surfaces, a strong engine, nothing that does not measure.",
-  "colours": {"primary": "#8d949b", "second": "#00a096", "accent": "#e9edf0", "dark": "#1b1e22", "ink": "#ffffff", "deep": "#666d75"},
+  "colours": {"primary": "#b9bfc5", "second": "#00a096", "accent": "#e9edf0", "dark": "#1b1e22", "ink": "#ffffff", "deep": "#666d75"},
+  "finish": {"metalness": 0.75, "roughness": 0.24},
   "livery_language": "Cool and technical: silver with one teal current that runs along the car.",
   "generations": {
     "2013": {

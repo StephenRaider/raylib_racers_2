@@ -276,6 +276,8 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
     int steerMat = -1;
     for (size_t k = 0; k < mats.size(); ++k)
         if (mats[k].str().rfind("Wheel1Mtl", 0) == 0) steerMat = (int)k + 1;
+    if (const mjson::Value& f = j["finish"]; f.type == mjson::Value::Object)
+        hasFinish_ = true, finish_.metalness = (float)f["metalness"].num(0.1), finish_.roughness = (float)f["roughness"].num(0.3), finish_.clearcoat = (float)f["clearcoat"].num(1);
     liveryFile_ = FileExists((dir + "/livery.png").c_str()) ? dir + "/livery.png" : std::string();
     // every model of the pack has the same wheels, so only the Mercedes' folder carries them
     const auto wheelFile = [&](const char* name) {
@@ -346,6 +348,7 @@ void CarRender::shareFrom(const CarRender& src) {
     drsPivot_ = src.drsPivot_;
     drsAxis_ = src.drsAxis_;
     drsMax_ = src.drsMax_;
+    finish_ = src.finish_, hasFinish_ = src.hasFinish_;
     wheel_parts_[0] = src.wheel_parts_[0];
     wheel_parts_[1] = src.wheel_parts_[1];
     for (int k = 0; k < kSolids; ++k) solid_[k] = src.solid_[k], solidCoarse_[k] = src.solidCoarse_[k];

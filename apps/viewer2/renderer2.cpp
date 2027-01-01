@@ -213,7 +213,8 @@ struct Renderer::Impl {
         if (!cars[i]) return;
         CarRender::Finish f;
         f.roughness = 0.3f, f.metalness = 0.1f;
-        if (carPaint[i].a == 0 && carModel[i] == 8) {
+        if (carPaint[i].a == 0 && cars[i]->ownFinish(&f)) {
+        } else if (carPaint[i].a == 0 && carModel[i] == 8) {
             f.metalness = 1.0f, f.roughness = 0.08f, f.clearcoat = 0.01f;  // (still a car to the shader: it mirrors tarmac)
         } else if (carPaint[i].a == 0 && carModel[i] == 2) {  // the Mercedes' metallic silver under the lacquer
             f.metalness = 0.7f, f.roughness = 0.28f;

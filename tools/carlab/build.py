@@ -392,7 +392,7 @@ def build(team, gen, out, quick=False):
         x, y, z = d[hub]
         hubs[name] = {"hub": [sg * x, y, z], "radius": d[tyre][0], "width": d[tyre][1], "file": "wheel_front.glb" if name[0] == "F" else "wheel_rear.glb", "mirrored": sg < 0}
     lo, hi = everything.v.min(0), everything.v.max(0)
-    car = {"id": f"{team}_{gen}", "source": "tools/carlab (made for this project)", "source_material": "Paint", "livery_of": t["full_name"], "number": d["number"],
+    car = {"id": f"{team}_{gen}", "source": "tools/carlab (made for this project)", "source_material": "Paint", "livery_of": t["full_name"], "number": d["number"], "finish": {"metalness": 0.1, "roughness": 0.3, "clearcoat": 1.0, **t.get("finish", {})},
            "convention": "metres; +Y up; +Z forward (nose); +X = car's left; origin on the ground at the centre of the wheelbase",
            "dimensions": {"length": round(hi[2] - lo[2], 3), "width": round(hi[0] - lo[0], 3), "height": round(hi[1], 3), "wheelbase": round(d["hub_front"][2] - d["hub_rear"][2], 4)},
            "wheels": hubs, "materials": ["Carbon", "Wheel1Mtl", "Paint"], "rain_light": {"centre": [0, round(d["tail"]["y"] + d["tail"]["light"][2], 4), round(d["tail"]["end"] - 0.0092, 4)], "width": d["tail"]["light"][0], "height": d["tail"]["light"][1], "tilt_deg": 0},

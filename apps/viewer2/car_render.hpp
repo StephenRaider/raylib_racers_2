@@ -37,6 +37,7 @@ public:
     // paint plain black (livery_default.png and livery_mask.png). Does nothing when the folder has a livery.png of its own.
     // The finish of the bodywork's paint (this car only, even when it shares meshes with another).
     void setFinish(const Finish& f);
+    bool ownFinish(Finish* f) const { return hasFinish_ ? *f = finish_, true : false; }  // (car.json may name the finish of its paint)
     void setPaint(Color c, int scheme = 0, int number = 0);
     void clearPaint();   // back to the model's own livery
     static Color secondColour(Color team);   // what goes with a team colour: white, black, navy or gold
@@ -124,6 +125,8 @@ private:
     // the head turns on the neck: into the corner ahead, against the forces, shaken by speed and bumps
     void moveHead(const rr::Car& car, const rr::Track& track, float dt);
     Matrix headM_ = MatrixIdentity();
+    Finish finish_;
+    bool hasFinish_ = false;
     float headYaw_ = 0, headPitch_ = 0, headRoll_ = 0, headTime_ = 0, rough_ = 0;
     Vector3 elbow_[2]{}, wrist_[2]{};
     Matrix armM_[2]{};

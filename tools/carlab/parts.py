@@ -12,11 +12,19 @@ def front_wing(d):
     # the plane every car has in the middle, as the rules draw it, going over into the team's own outside
     arch = lambda x: w["arch"] * np.sin(np.pi * np.clip((x - neutral) / (half - neutral), 0, 1)) + 0.02 * np.clip((x - 0.75) / 0.15, 0, 1) ** 2
     sweep = lambda x: w.get("sweep", 0.05) * np.clip((x - 0.1) / 0.8, 0, 1) ** 1.3
+    # where the endplate stands, so that every wing ends on it and not beyond
+    xe = half - 0.030
+    za, zb = z0 - sweep(0.9) + 0.03, z0 - sweep(0.9) - 0.58
+    flare = {"curved": 0.045, "flat": 0.0, "split": 0.03}[w["endplate"]]
+    lean = lambda z, yy: xe - flare * np.clip((z - zb) / (za - zb), 0, 1) ** 1.5 + 0.012 * np.clip((0.2 - yy) / 0.15, 0, 1)
+    def upto(m):
+        m.v[:, 0] = np.minimum(m.v[:, 0], lean(m.v[:, 2], m.v[:, 1]) - 0.001)
+        return m
     xs = np.array([0, neutral, neutral + 0.08, 0.5, 0.66, 0.80, half - 0.012])
     main = [(x, y + arch(x), z0 - sweep(x), c * (1 if x <= neutral else 1 - 0.10 * (x - neutral) / (half - neutral)), 2 if x <= neutral else 4) for x in xs]
     main[0] = (-0.0, *main[0][1:])
     m = wing(main, "carbon_wing" if w.get("dark_main", True) else "paint_wing", thick=0.10, camber=0.05)
-    out += both(m)
+    out += both(upto(m))
     # the flaps, each behind and above the last
     k = w["flaps"]
     step_z, rise = (0.50 - 0.04 * (k < 3)) / (k + 1.6), w["rise"] / k
@@ -30,12 +38,8 @@ def front_wing(d):
             chord = (0.135 - 0.008 * i) * (0.55 if j == 0 else 1.0) * (1 + w.get("taper", 0.0) * (0.5 - t))
             tip = w.get("curl", 0.0) * max(0, t - 0.72) ** 2 * 6
             sec.append((x, y + arch(x) + 0.010 + rise * (i + 0.35) + tip, z0 - sweep(x) - c * 0.72 - step_z * i * 0.62, chord, ang * (0.45 if j == 0 else 1)))
-        out += both(wing(sec, f"paint_flap{i}", n=7, thick=0.07, camber=0.10))
+        out += both(upto(wing(sec, f"paint_flap{i}", n=7, thick=0.07, camber=0.10)))
     # endplates
-    xe = half - 0.030
-    za, zb = z0 - sweep(0.9) + 0.03, z0 - sweep(0.9) - 0.58
-    flare = {"curved": 0.045, "flat": 0.0, "split": 0.03}[w["endplate"]]
-    lean = lambda z, yy: xe - flare * np.clip((z - zb) / (za - zb), 0, 1) ** 1.5 + 0.012 * np.clip((0.2 - yy) / 0.15, 0, 1)
     top = w.get("plate_top", 0.282)
     shape = [(za, 0.055), (za - 0.005, 0.15), (za - 0.055, top - 0.035), (za - 0.16, top - 0.012), (zb + 0.03, top), (zb, top - 0.025), (zb + 0.03, 0.17), (zb + 0.01, 0.055)]
     if w["endplate"] == "split":  # in two pieces, the rear one further out, with a gap for the air
@@ -46,11 +50,11 @@ def front_wing(d):
     out += both(flat([(half - 0.075, za - 0.03), (half, za - 0.01), (half, zb + 0.01), (half - 0.11, zb + 0.01)], 0.058, 0.006, "carbon_foot"))
     out += both(plate([(za - 0.05, 0.058), (za - 0.09, 0.098), (zb + 0.04, 0.105), (zb + 0.02, 0.058)], lambda z, yy: half - 0.004 + 0 * z, 0.006, "carbon_foot"))
     # a fence inside the plate, and the small wings on top
-    out += both(plate([(za - 0.05, 0.10), (za - 0.07, 0.20), (za - 0.20, top - 0.035), (za - 0.34, top - 0.05), (za - 0.34, 0.12)], lambda z, yy: 0.775 + 0.10 * np.clip((za - z) / 0.34, 0, 1) ** 2, 0.005, "paint_endplate2"))
+    out += both(plate([(za - 0.05, 0.10), (za - 0.07, 0.20), (za - 0.20, top - 0.035), (za - 0.34, top - 0.05), (za - 0.34, 0.12)], lambda z, yy: np.minimum(0.775 + 0.10 * np.clip((za - z) / 0.34, 0, 1) ** 2, lean(z, 0.2) - 0.014), 0.005, "paint_endplate2"))
     for i in range(w["cascade"]):
-        x0, x1, yy, zz = (0.62, half - 0.02, top - 0.050, z0 - 0.13) if i == 0 else (0.50, 0.60, top - 0.072, z0 - 0.16)
-        out += both(wing([(x0, yy, zz, 0.115, 8), (0.5 * (x0 + x1), yy + 0.003, zz - 0.01, 0.12, 11), (x1, yy, zz - 0.02, 0.125, 14)], "paint_cascade", n=6, thick=0.07, camber=0.12))
-        out += both(wing([(x0 + 0.02, yy + 0.024, zz - 0.095, 0.075, 22), (x1, yy + 0.024, zz - 0.105, 0.08, 25)], "paint_cascade", n=6, thick=0.07, camber=0.12))
+        x0, x1, yy, zz = (0.62, half - 0.02, top - 0.050, z0 - 0.13) if i == 0 else (0.50, 0.60, top - 0.072, z0 - 0.16)  # (up to the plate, not through it)
+        out += both(upto(wing([(x0, yy, zz, 0.115, 8), (0.5 * (x0 + x1), yy + 0.003, zz - 0.01, 0.12, 11), (x1, yy, zz - 0.02, 0.125, 14)], "paint_cascade", n=6, thick=0.07, camber=0.12)))
+        out += both(upto(wing([(x0 + 0.02, yy + 0.024, zz - 0.095, 0.075, 22), (x1, yy + 0.024, zz - 0.105, 0.08, 25)], "paint_cascade", n=6, thick=0.07, camber=0.12)))
         out += both(plate([(zz + 0.015, yy - 0.045), (zz - 0.01, yy + 0.022), (zz - 0.17, yy + 0.052), (zz - 0.18, yy - 0.05), (zz - 0.06, yy - 0.085)], x0, 0.005, "carbon_vane"))
     # pylons: from the nose down to the plane
     ty = n["tip_y"] - 0.020
