@@ -72,42 +72,66 @@ def rear_wing(d):
     w, r = d["rear_wing"], d["wing_rear"]
     half, top = r["half"], r["top"]
     out = []
-    z0, c, sp = -1.835, w["chord"], w["spoon"]
-    low = lambda x: top - 0.150 - sp * (1 - (x / half) ** 2)
-    xs = np.linspace(0, half - 0.004, 5)
-    out += both(wing([(x, low(x), z0, c, w["angle"]) for x in xs], "paint_rearmain", n=9, thick=0.10, camber=0.13))
-    # the flap: above and behind, turning about its rear end
-    ang = np.radians(w["angle"])
-    fz, fy, fc = z0 - c * np.cos(ang) + 0.022, top - 0.088, 0.125
-    deg = 44
-    flap = both(wing([(x, fy, fz, fc, deg) for x in np.linspace(0, half - 0.006, 3)], "paint_rearflap", n=7, thick=0.07, camber=0.08))
-    pivot = np.array([0.0, fy + fc * np.sin(np.radians(deg)), fz - fc * np.cos(np.radians(deg))])
+    # The year's kind: a thick blunt nose, a deep cup, the trailing edge swept up, then a short steep flap. Level from plate to plate.
+    z0, c, sp, cup = -1.80, w["chord"], w["spoon"], w.get("cup", 0.022)
+    u = np.array([0.0, 0.015, 0.06, 0.16, 0.30, 0.46, 0.62, 0.78, 0.90, 1.0])
+    def section(length, high, cup, thick, power):
+        mid = high * u ** power - cup * np.sin(np.pi * u ** 0.75)
+        t = thick * np.clip(u / 0.06, 0, 1) ** 0.5 * (1 - 0.94 * u ** 1.3) + 0.002
+        return np.concatenate([np.stack([-u * length, mid + t * 0.45], 1), np.stack([-u * length, mid - t * 0.55], 1)[::-1]])
+    def span(xs, prof, at, part, grow=0.0):
+        g = prof.copy()
+        if grow:
+            k = len(g) // 2
+            g[:k, 1] += grow; g[k:, 1] -= grow; g[[0, -1], 0] += grow; g[[k - 1, k], 0] -= grow
+        return outward(grid_mesh(np.array([[(x, at[0] - sp * (1 - (x / half) ** 2) + yy, at[1] + zz) for zz, yy in g] for x in xs]), part, closed=True))
+    main, blade = section(c, 0.084, cup, 0.034, 3.0), section(0.066, 0.080, 0.010, 0.014, 1.35)
+    low, hinge = (top - 0.160, z0), (top - 0.066, z0 - c + 0.010)
+    out += both(span(np.linspace(0, half - 0.004, 3 if not sp else 6), main, low, "paint_rearmain"))
+    flap = both(span(np.linspace(0, half - 0.006, 2 if not sp else 5), blade, hinge, "paint_rearflap"))
+    pivot = np.array([0.0, hinge[0] + 0.080, hinge[1] - 0.066])
     for m in flap:
         m.v = m.v - pivot
-    # endplates with their slots
-    zr, zf = -2.385, -1.905
-    ws, lo = w.get("waist", 0.05), w.get("plate_low", 0.20)
-    nk = w.get("notch", 0.05)
-    shape = [(zf, top - 0.03 - nk), (zf - 0.035, top - nk), (zf - 0.085, top - nk * 0.75), (zf - 0.125, top - nk * 0.2), (zf - 0.16, top), (zr + 0.14, top), (zr + 0.02, top - 0.012), (zr, top - 0.05), (zr + 0.012, 0.62), (zr, 0.40), (zr + 0.03, lo), (zf - 0.10, lo + 0.03), (zf - 0.03, 0.40),
-             (zf - 0.015, 0.52), (zf - 0.02 - ws * 0.6, 0.64), (zf - ws, 0.72), (zf - ws * 0.5, 0.80), (zf, 0.86)]
+    for x in w.get("bands", [0.115]):      # the separators that keep the slot open
+        out += both(span([x - 0.005, x + 0.005], main, low, "carbon_band", 0.005))
+        g, k = main.copy(), len(main) // 2
+        g[:k, 1] += 0.005; g[k:, 1] -= 0.005
+        for xx, sg in ((x - 0.005, -1), (x + 0.005, 1)):       # (its two sides)
+            m = grid_mesh(np.array([[(xx, low[0] - sp * (1 - (xx / half) ** 2) + yy, low[1] + zz) for zz, yy in row] for row in (g[:k], g[k:][::-1])]), "carbon_band")
+            n = np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]])[:, 0]
+            m.f = np.where((n * sg < 0)[:, None], m.f[:, ::-1], m.f)
+            out += both(m)
+    # endplates: square, upright, level on top, with a step down at the back
+    zf, zr = -1.800, w.get("plate_end", -2.42)
+    ws, lo, hi = w.get("waist", 0.05), w.get("plate_low", 0.20), top + 0.016
+    zn, nk = zr + w.get("notch_z", 0.20), w.get("notch", 0.075)
+    shape = [(zf, hi), (zn, hi), (zn - 0.004, hi - nk * 0.45), (zn - 0.018, hi - nk * 0.78), (zn - 0.045, hi - nk * 0.96), (zn - 0.08, hi - nk), (zr, hi - nk), (zr, 0.40), (zr + 0.03, lo), (zf - 0.20, lo + 0.03), (zf - 0.15, 0.40),
+             (zf - 0.13 - ws * 0.5, 0.50), (zf - 0.10 - ws, 0.59), (zf - 0.05 - ws * 0.35, 0.67), (zf - 0.008, 0.73), (zf, 0.77)]
     from shapely.geometry import Polygon
     p = Polygon(shape)
     for k in range(w.get("comb", 4)):      # the slits at the foot
         zz = zr + 0.055 + 0.038 * k
         p = p.difference(Polygon([(zz, lo - 0.05), (zz + 0.010, lo - 0.05), (zz + 0.022, lo + 0.17 - 0.012 * k), (zz + 0.014, lo + 0.17 - 0.012 * k)]))
-    for k in range(w["louvres"]):
-        yy = top - 0.045 - 0.030 * k
-        p = p.difference(Polygon([(zf - 0.03, yy), (zf - 0.17 + 0.012 * k, yy + 0.014), (zf - 0.17 + 0.012 * k, yy + 0.021), (zf - 0.03, yy + 0.007)]))
+    bend = w.get("louvre_bend", 0.0)
+    for k in range(w["louvres"]):          # slats, straight or swept down to the front
+        yy, e = hi - 0.026 - 0.0225 * k, 0.0105
+        lz = [zf - 0.022 - 0.006 * k * (bend > 0), zf - 0.065, zf - 0.110, zf - 0.150 + 0.007 * k]
+        ly = [yy - bend * v for v in (1.0, 0.62, 0.25, 0.0)] if bend else [yy, yy + 0.002, yy + 0.004, yy + 0.006]
+        p = p.difference(Polygon([(a, v) for a, v in zip(lz, ly)] + [(a, v + e) for a, v in zip(lz[::-1], ly[::-1])]))
     ends = plate_of(p, half, 0.010, "paint_rearend")
     out += both(ends)
-    # the little box that opens the flap
-    out.append(strut((0, low(0) + 0.035, z0 - 0.02), (0, top - 0.045, z0 - c - 0.02), 0.030, 0.030, "carbon_pylon", n=8))
+    # the pod that opens the flap, on its post
+    y0, yp, zp = low[0] - sp, top - w.get("pod_drop", 0.062), z0 - 0.085
+    a = np.arange(8) / 8 * 2 * np.pi
+    out.append(outward(grid_mesh(np.array([[(0.019 * g * np.cos(v), yp + 0.021 * g * np.sin(v) + dy, zp + dz) for v in a] for dz, g, dy in ((0.062, 0.3, -0.004), (0.050, 0.8, -0.002), (0.015, 1.0, 0), (-0.035, 0.85, 0.002), (-0.085, 0.35, 0.004))]), "carbon_pod", closed=True, caps=True)))
+    out.append(plate([(zp + 0.022, y0 - 0.005), (zp + 0.026, yp), (zp - 0.016, yp), (zp - 0.020, y0 - 0.010)], 0.0, 0.011, "carbon_pod"))
+    out.append(strut((0, yp + 0.004, zp - 0.08), (0, hinge[0] + 0.030 - sp, hinge[1] - 0.012), 0.007, 0.007, "metal_rod", n=5))
     # beam wing, and the little wing with its bracket over the exhaust's plume
     if w["beam"]:
         out += both(wing([(x, 0.400 - 0.02 * (x < 0.1), -2.02, 0.19, 10) for x in (0, 0.2, half - 0.004)], "carbon_beam", n=7, thick=0.10, camber=0.10))
     kind = w["pylon"]
     if kind == "single":      # a thin post in the middle
-        out.append(plate([(-1.96, 0.36), (-1.91, 0.62), (-1.90, low(0) + 0.006), (-1.99, low(0) - 0.004), (-2.00, 0.62), (-2.07, 0.36)], 0.0, 0.012, "carbon_pylon"))
+        out.append(plate([(-1.96, 0.36), (-1.91, 0.62), (-1.90, low[0] - sp), (-1.99, low[0] - sp - 0.01), (-2.00, 0.62), (-2.07, 0.36)], 0.0, 0.012, "carbon_pylon"))
     sx, yt = (0.050, 0.60) if kind != "swan" else (0.075, 0.55)
     out += both(plate([(-2.12, 0.37), (-2.13, yt - 0.02), (-2.16, yt), (-2.27, yt + 0.02), (-2.27, yt - 0.05), (-2.20, yt - 0.06), (-2.19, 0.37)], sx, 0.006, "carbon_pylon"))
     out += both(wing([(0, yt - 0.005, -2.15, 0.12, 20), (sx + 0.02, yt - 0.005, -2.15, 0.12, 20)], "carbon_pylon", n=6, steps=1, camber=0.10))
@@ -194,7 +218,7 @@ def barge(d):
     if b.get("mouth_split", True):
         ym = 0.5 * (s["mouth"] + s["top"]) + 0.015
         zm = s["inlet_z"] - s["lean"] * (ym - s["top"]) - 0.03
-        out += both(wing([(x, ym, zm - s["sweep"] * (x - 0.33), 0.10, 4) for x in (0.385, s["out"] - 0.03)], "carbon_mouth", n=5, thick=0.12, steps=1))
+        out += both(wing([(x, ym, zm - s["sweep"] * (x - 0.33), 0.10, 4) for x in (0.325, s["out"] - 0.03)], "carbon_mouth", n=5, thick=0.12, steps=1))
     if b.get("pod_vane", True):
         top = s["top"] + b.get("vane_rise", 0.0)
         zv = z - s["sweep"] * (s["out"] - 0.33) + b.get("vane_z", 0.03)
@@ -299,6 +323,15 @@ def details(d):
             s = d["pods"]
             out += both(wing([(0.40, s["top"] + 0.055, s["inlet_z"] - 0.10, 0.10, 8), (s["out"] - 0.02, s["top"] + 0.055, s["inlet_z"] - 0.13, 0.12, 8)], "paint_cascade", n=6, thick=0.09))
             out += both(plate([(s["inlet_z"] - 0.10, s["top"] - 0.05), (s["inlet_z"] - 0.11, s["top"] + 0.05), (s["inlet_z"] - 0.22, s["top"] + 0.07), (s["inlet_z"] - 0.24, s["top"] - 0.05)], s["out"] - 0.03, 0.007, "paint_cascade"))
+        elif e in ("shoulder_fins", "shoulder_scoops"):
+            yy = d["pods"]["top"]
+            for k in range(4 if e == "shoulder_fins" else 3):
+                zz = 0.20 - 0.062 * k
+                if e == "shoulder_fins":
+                    out += both(plate([(zz, yy - 0.01), (zz - 0.008, yy + 0.026), (zz - 0.040, yy + 0.036), (zz - 0.050, yy - 0.01)], lambda z, y, zz=zz: 0.345 + 0.9 * (zz - z), 0.005, "paint_fin"))
+                else:
+                    out += both(wing([(0.325, yy + 0.022, zz, 0.052, -24), (0.385, yy + 0.022, zz - 0.012, 0.052, -24)], "paint_fin", n=5, steps=1, thick=0.08))
+                    out += both(plate([(zz - 0.005, yy - 0.01), (zz - 0.008, yy + 0.022), (zz - 0.058, yy - 0.004), (zz - 0.058, yy - 0.01)], 0.387, 0.004, "paint_fin"))
         elif e == "t_tray":
             out += both(wing([(0.16, 0.085, 1.0, 0.10, 0), (0.36, 0.085, 0.93, 0.10, 0)], "carbon_floor", n=5, steps=1))
         elif e == "antennae":

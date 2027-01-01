@@ -194,8 +194,8 @@ def thornbury_2013(k, t, d):
     k.stamp(partner("nordwind"), C["second"], body, "both", (-0.66, 0.845), 0.082, tilt=6)
     k.stamp(partner("halcyon"), w_, body, "both", (1.28, 0.505), 0.058)
     k.stamp(badge_thornbury(), C["second"], k.on("paint_rearend"), "both", (-2.15, 0.69), 0.17)
-    k.stamp(partner("nordwind"), C["primary"], k.on("paint_rearflap"), "back", (0, 0.952), 0.055)
-    k.stamp(partner("nordwind"), w_, k.on("paint_rearmain"), "top", (0, -1.945), 0.07)
+    k.stamp(partner("nordwind"), C["primary"], k.on("paint_rearflap"), "back", (0, 0.968), 0.055)
+    k.stamp(partner("nordwind"), w_, k.on("paint_rearmain"), "top", (0, -1.90), 0.07)
     k.stamp(car_number(d["number"]), C["primary"], body, "top", (0, 1.62), 0.17)
     k.stamp(badge_thornbury(), C["primary"], body, "top", (0, 2.22), 0.13)
     dark = C["primary"]
@@ -247,8 +247,8 @@ def valdoro_2013(k, t, d):
     k.stamp(car_number(d["number"], "BarlowCondensed-ExtraBoldItalic"), C["primary"], k.on("paint_fin"), "both", (-1.18, 0.80), 0.10)
     k.stamp(car_number(d["number"], "BarlowCondensed-ExtraBoldItalic"), C["primary"], body, "top", (0, 2.02), 0.13)
     k.stamp(badge_valdoro(), C["primary"], body, "top", (0, 2.40), 0.11)
-    k.stamp(partner("meridio"), w_, k.on("paint_rearflap"), "back", (0, 0.952), 0.055)
-    k.stamp(partner("meridio"), w_, k.on("paint_rearmain"), "top", (0, -1.945), 0.075)
+    k.stamp(partner("meridio"), w_, k.on("paint_rearflap"), "back", (0, 0.968), 0.055)
+    k.stamp(partner("meridio"), w_, k.on("paint_rearmain"), "top", (0, -1.90), 0.075)
     k.stamp(partner("tessaro"), w_, rear, "both", (-2.15, 0.80), 0.062)
     wing_words(k, "tessaro", C["primary"], 0.066)
     b, e, r, g = ("body",), ("paint_endplate",), ("paint_rearend",), C["accent"]
@@ -301,8 +301,8 @@ def nightjar_2013(k, t, d):
     k.stamp(word("NIGHTJAR", "RacingSansOne-Regular"), w_, body, "both", (1.20, 0.505), 0.075)
     k.stamp(car_number(d["number"], "RacingSansOne-Regular"), w_, body, "top", (0, 1.16), 0.15)
     k.stamp(badge_nightjar(), w_, body, "top", (0, 2.02), 0.11)
-    k.stamp(partner("voltara"), C["primary"], k.on("paint_rearflap"), "back", (0, 0.952), 0.050)
-    k.stamp(partner("orbis"), w_, k.on("paint_rearmain"), "top", (0, -1.945), 0.065)
+    k.stamp(partner("voltara"), C["primary"], k.on("paint_rearflap"), "back", (0, 0.968), 0.050)
+    k.stamp(partner("orbis"), w_, k.on("paint_rearmain"), "top", (0, -1.90), 0.065)
     wing_words(k, "orbis", C["primary"], 0.060)
     b, e, r, a = ("body",), ("paint_endplate",), ("paint_rearend",), C["accent"]
     deck(k, [("orbis", e, "both", (2.36, 0.15), 0.046, w_), ("kestrel", e, "both", (2.50, 0.215), 0.040, w_),

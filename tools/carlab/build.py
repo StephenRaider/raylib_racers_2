@@ -389,7 +389,7 @@ def build(team, gen, out, quick=False):
            "convention": "metres; +Y up; +Z forward (nose); +X = car's left; origin on the ground at the centre of the wheelbase",
            "dimensions": {"length": round(hi[2] - lo[2], 3), "width": round(hi[0] - lo[0], 3), "height": round(hi[1], 3), "wheelbase": round(d["hub_front"][2] - d["hub_rear"][2], 4)},
            "wheels": hubs, "materials": ["Carbon", "Wheel1Mtl", "Paint"], "rain_light": {"centre": [0, 0.335, -2.437], "width": 0.085, "height": 0.095, "tilt_deg": 0},
-           "drs": {"file": "drs_flap.glb", "node": "drs_flap", "pivot": [round(float(p), 4) for p in pivot], "axis": [-1.0, 0, 0], "max_angle_deg": 34, "chord": 0.125, "materials": ["Paint"]},
+           "drs": {"file": "drs_flap.glb", "node": "drs_flap", "pivot": [round(float(p), 4) for p in pivot], "axis": [-1.0, 0, 0], "max_angle_deg": 34, "chord": 0.108, "materials": ["Paint"]},
            "team_colour": [int(t["colours"]["primary"][i:i + 2], 16) for i in (1, 3, 5)]}
     json.dump(car, open(f"{out}/car.json", "w"), indent=1)
     return {"team": team, "triangles": len(everything.f) + len(wheel.f), "wheels": wt, "sheet used": round(float(used), 2), "charts": int(u["charts"]), "texels a metre": round(u["texels"]), "small parts at": u["small"]}
