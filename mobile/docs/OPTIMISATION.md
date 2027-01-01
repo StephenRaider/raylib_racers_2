@@ -52,3 +52,10 @@ Its own file, read later, has the whole run: 59.7 to 59.9 FPS for 8.4 minutes, 4
 
 527a907, cool phone (29.4 to 30.0 C, status 0), 6 s a scene, in the order of the table: 84.6 84.5 93.0 69.5 63.1 74.8 67.9 57.8 71.6 64.7 FPS. The sound started at the first try, so the
 retry has only been tried on the desktop, with a made-up device that fails.
+
+## Version 0.6 (20d8d76), and friends' phones
+Pixel 8a, medium, picture 50% (1200 x 540, not the 65% above, so not to be compared with the table), status 1, 36.4 to 38.0 C, in the order of the table:
+134 125 116 86 81 85 93 73 83 87 FPS, slowest 1% 81 71 69 56 56 55 63 50 58 60.
+
+Nothing Phone (1) (Adreno 642L), 0.5.2 or older, medium, 65%: 26 26 26 17 17 18 18 15 18 16. Galaxy A23 5G (Adreno 619), 0.3, low, 50%: 14 14 14 6 6 7 7 6 6 6.
+Report: https://claude.ai/artifact/Kjz3UzFP5RvMUNzWjSwf87
