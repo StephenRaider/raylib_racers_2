@@ -33,7 +33,7 @@ void Endurance::say(const char* text) {
 void Endurance::start(View* view, Drive* drive, const Settings& s, float minutes) {
     view_ = view, drive_ = drive, s_ = s, seconds_ = minutes * 60;
     applyPreset(s_, 1);
-    s_.camera = 0, s_.power = 2, s_.tyreWear = false, s_.showFps = false;
+    s_.camera = 0, s_.power = 2, s_.tyreEffect = 0, s_.showFps = false;
     tempAtStart_ = hottest_ = batteryTemp();
     char b[200];
     std::snprintf(b, sizeof b, "%.0f minutes, graphics %d, size %d, pace %d, hints %d, battery %.1f C", minutes, s_.quality, s_.size, s_.pace, (int)s_.perfHint, tempAtStart_);

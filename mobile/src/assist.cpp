@@ -72,7 +72,11 @@ void RacingLine::build(const rr::Track& track, const rr::CarParams& p, float gri
     const float c = p.downforceCoeff * mu / mass;
     for (int i = 0; i < n; ++i) {
         const float k = kappa[i];
-        vmax[i] = (k <= c * 1.001f) ? 95.0f : std::min(95.0f, std::sqrt(mu * g / (k - c)));
+        // (over a crest the car is light, in a dip it is pressed down)
+        float grade = 0, bank = 0, vertical = 0;
+        if (track.is3D()) track.shapeAt(i * ds, &grade, &bank, &vertical);
+        const float c1 = c + mu * clampf(vertical, -0.006f, 0.002f);
+        vmax[i] = (k <= c1 * 1.001f || k < 1e-5f) ? 95.0f : std::min(95.0f, std::sqrt(mu * g / (k - c1)));
     }
     const float aAcc = 9.0f, aBrk = 28.0f * std::min(1.0f, gripScale + 0.1f);
     speed = vmax;
@@ -106,17 +110,15 @@ float RacingLine::latAt(float s) const {
     return lat[i] * (1 - t) + lat[j] * t;
 }
 
-void Assist::reset() { absF_ = tcF_ = 1; steerSmooth_ = escSteer_ = 0; }
+void Assist::reset() { absF_ = tcF_ = 1; }
 
-float Assist::reach(const rr::CarState& c, const rr::CarParams& p, int level, float grip) {
-    if (level <= 0) return 1;
-    static const float slip[4] = {0, 0.22f, 0.165f, 0.105f};  // rad the front tyres may be asked to slip
+float Assist::reach(const rr::CarState& c, const rr::CarParams& p, const CarFeel& f, int level, float grip, float into) {
     const float v = std::max(c.vx, 6.0f);
     const float a = p.tireMu * grip * (9.81f + p.downforceCoeff * v * v / p.mass);  // m/s2 the tyres can give
-    return clampf((std::atan(p.wheelbase() * a / (v * v)) + slip[level]) / p.maxSteer, 0.1f, 1.0f);
+    return clampf((std::atan(p.wheelbase() * a / (v * v)) + f.slipRoom[level] + into) / p.maxSteer, 0.1f, 1.0f);
 }
 
-RRControl Assist::apply(const DriverInput& in, const rr::CarState& c, const rr::CarParams& p, float grip, const RacingLine& line,
+RRControl Assist::apply(const DriverInput& in, const rr::CarState& c, const rr::CarParams& p, const CarFeel& f, float grip, const Tyres& tyres, const RacingLine& line,
                         float trackS, float lateral, const AssistSettings& a, float dt, AssistReport* rep) {
     RRControl out{};
     AssistReport r{};
@@ -124,10 +126,12 @@ RRControl Assist::apply(const DriverInput& in, const rr::CarState& c, const rr::
     float steer = in.steer, thr = in.throttle, brk = in.brake;
 
     // --- handling assist: full lock on the wheel is the tightest line the front tyres can hold at this speed, and no more
-    steer *= reach(c, p, a.steering, grip);
+    // (nothing smooths or delays it, and nothing but the driver turns the wheel)
+    const float beta = v > 5 ? std::atan2(c.vy, v) : 0;
+    steer *= reach(c, p, f, a.steering, grip * tyres.axle(0), steer * beta > 0 ? std::fabs(beta) : 0);
 
     // --- corner speed: brakes for you (and lifts) when you carry too much speed into a corner
-    const float vTarget = line.built ? line.speedAt(trackS) : 95.0f;
+    const float vTarget = line.built ? line.speedAt(trackS) * std::sqrt(std::min(tyres.axle(0), tyres.axle(1))) : 95.0f;
     if (a.autoBrake > 0 && line.built && std::fabs(lateral) < 30.0f) {
         static const float margin[4] = {0, 0.20f, 0.08f, 0.0f};
         static const float maxBrk[4] = {0, 0.40f, 0.7f, 1.0f};
@@ -146,22 +150,12 @@ RRControl Assist::apply(const DriverInput& in, const rr::CarState& c, const rr::
     }
     if (brk > 0.05f) thr = std::min(thr, 1.0f - brk);
 
-    // --- stability: counter-steers a slide and lifts when the rear lets go
-    float escSteerTarget = 0;
-    if (a.stability > 0 && v > 8.0f) {
-        static const float gain[4] = {0, 0.35f, 0.65f, 1.15f};
-        const float beta = std::atan2(c.vy, std::max(v, 1.0f));
-        const float dead = 0.05f;
-        const float mag = std::max(0.0f, std::fabs(beta) - dead);
-        escSteerTarget = clampf((beta < 0 ? -mag : mag) / std::max(p.maxSteer, 0.1f) * gain[a.stability], -0.6f, 0.6f);
-        if (mag > 0.02f) r.stability = true;
-        if (c.gripUse[1] > 1.1f) {
-            static const float lift[4] = {0, 0.2f, 0.45f, 1.0f};
-            thr *= 1.0f - lift[a.stability] * clampf(c.gripUse[1] - 1.1f, 0.0f, 1.0f);
-        }
+    // --- stability: lifts when the rear lets go (the slide itself it calms in CarSim::shape)
+    if (a.stability > 0 && v > 8.0f && std::fabs(beta) > 0.07f && c.gripUse[1] > 1.1f) {
+        static const float lift[4] = {0, 0.2f, 0.45f, 0.9f};
+        thr *= 1.0f - lift[a.stability] * clampf(c.gripUse[1] - 1.1f, 0.0f, 1.0f);
+        r.stability = true;
     }
-    escSteer_ += (escSteerTarget - escSteer_) * clampf(dt * 12.0f, 0.0f, 1.0f);
-    steer = clampf(steer + escSteer_, -1.0f, 1.0f);
 
     // --- ABS: eases the brakes when a tyre is past its grip
     if (a.abs > 0 && brk > 0.02f) {

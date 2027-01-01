@@ -6,6 +6,7 @@
 
 #include "assist.hpp"
 #include "settings.hpp"
+#include "tyre_sound.hpp"
 #include "sim.hpp"
 #include "ui.hpp"
 #include "view.hpp"
@@ -14,7 +15,8 @@ class Drive {
 public:
     bool init(const std::string& specPath, std::string* err);
     const rr::CarParams& params() const { return params_; }
-    void setView(View* v) { view_ = v; }
+    void setView(View* v) { view_ = v; tyreSound_.init(); }
+    ~Drive() { tyreSound_.shutdown(); }
     void setMap(const rr::Track& tr);  // the outline
     void start(Settings* settings, bool intro = true, const std::function<void(float, const char*)>& step = {});  // the car on the grid, in the chosen conditions
     void applySettings();                               // after a change in the pause menu
@@ -51,6 +53,7 @@ private:
     const rr::Track& track() const { return view_->race.track(); }
     void readControls(UI& ui, float dt, DriverInput* in);
     Touch layout(const UI& ui) const;
+    void shakeCamera(float dt);  // the nose dips under braking, the kerbs are felt
     void publish(float ahead);  // the car's state for the renderer and the sound
     void drawLine();
     void introShot(float t);
@@ -88,7 +91,10 @@ private:
     Vector2 wheelLast_{}, wheelAt_{};
     bool wheelMoved_ = false;
     DriverInput lastInput_;
-    bool arrowL_ = false, arrowR_ = false;
+    bool arrowL_ = false, arrowR_ = false, boostHeld_ = false, drsHeld_ = false;
+    TyreSound tyreSound_;
+    Haptics haptics_;
+    float dive_ = 0, kerb_ = 0, shakeT_ = 0;
     float camNote_ = 0;
     std::vector<Vector2> map_;  // the track's outline, 0..1
     float mapAspect_ = 1;

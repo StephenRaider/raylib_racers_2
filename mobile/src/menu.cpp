@@ -234,23 +234,27 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             for (int i = 0; i < 5; ++i) v.push_back({upper(aidsName(i)), about[i], [i](Vector2 c, float k, Color w) { if (i == 4) gear(c, k * 0.9f, w); else bars(c, k * 0.85f, w, i + 1, 4); }});
             break;
         }
-        case AIDS_CUSTOM:
+        case AIDS_CUSTOM: {
+            static const char* tyreWord[4] = {"OFF", "LIGHT", "NORMAL", "FULL"};
             *title = "DRIVING AIDS: DETAILS";
-            level("HANDLING ASSIST", a.steering, "Less lock at speed, and the car turns as the steering asks. Tap to change.");
+            level("HANDLING ASSIST", a.steering, "The wheel asks no more than the front tyres can hold, and the car turns as you steer. Tap to change.");
             level("ABS", a.abs, "Keeps the wheels from locking under braking. Tap to change.");
             level("TRACTION CONTROL", a.tc, "Eases the throttle when the rear wheels spin. Tap to change.");
-            level("STABILITY CONTROL", a.stability, "Counter-steers a slide. Tap to change.");
+            level("STABILITY CONTROL", a.stability, "Slows a slide and keeps it from becoming a spin. Tap to change.");
             level("CORNER BRAKING", a.autoBrake, "Brakes when you arrive too fast. Tap to change.");
             onoff("AUTO THROTTLE", a.autoThrottle, "The car accelerates by itself; you steer and brake. Tap to change.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); soft::line(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); soft::circle(c, 7, w); });
             onoff("RACING LINE", a.line, "A line on the road: green, yellow to lift, red to brake. Tap to change.", [](Vector2 c, float k, Color w) {
                 for (int i = 0; i < 3; ++i) { const float y = c.y + k * (0.75f - 0.55f * i), x = k * (0.62f - 0.12f * i); soft::line({c.x - x, y}, {c.x, y - k * 0.42f}, 8, w); soft::line({c.x + x, y}, {c.x, y - k * 0.42f}, 8, w); }
             });
-            onoff("TYRE WEAR", s.tyreWear, "Worn tyres lose grip. Tap to change.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.6f, k * 0.9f, 0, 360, 60, w); });
+            onoff("AUTO DRS", a.autoDrs, "Opens the rear wing in the DRS zones. Off: a button. Tap to change.", [](Vector2 c, float k, Color w) { soft::line({c.x - k * 0.8f, c.y + k * 0.45f}, {c.x + k * 0.8f, c.y + k * 0.45f}, 8, w); soft::line({c.x - k * 0.8f, c.y - k * 0.1f}, {c.x + k * 0.8f, c.y - k * 0.5f}, 8, w); });
+            onoff("AUTO BOOST", a.autoBoost, "Spends the KERS battery where it gains most. Off: a button. Tap to change.", [](Vector2 c, float k, Color w) { soft::triangle({c.x + k * 0.25f, c.y - k * 0.95f}, {c.x - k * 0.55f, c.y + k * 0.15f}, {c.x + k * 0.1f, c.y + k * 0.15f}, w); soft::triangle({c.x - k * 0.25f, c.y + k * 0.95f}, {c.x + k * 0.55f, c.y - k * 0.15f}, {c.x - k * 0.1f, c.y - k * 0.15f}, w); });
+            v.push_back({std::string("TYRE EFFECTS - ") + tyreWord[s.tyreEffect], "How much heat, cold and wear take from the tyres' grip. Tap to change.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.6f, k * 0.9f, 0, 360, 60, w); }});
             {
                 static const char* p[3] = {"60%", "80%", "100%"};
                 v.push_back({std::string("ENGINE POWER - ") + p[s.power], "Less power makes the car easier. Tap to change.", [l = s.power](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l + 1, 3); }});
             }
             break;
+        }
         case CONTROLS:
             *title = "CONTROLS";
             v = {{"WHEEL TOUCH", "Turn the wheel with your left thumb. Accelerate lower right, brake above it.", wheelIcon},
@@ -294,6 +298,7 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             onoff("SAFE GRAPHICS", s.safe, "Only if the 3D picture looks broken on your phone. Needs RESTART GAME in the main menu. Tap to change.", shield);
             onoff("MOTION BLUR", s.motionBlur, "The road streaks past at speed. LOW graphics never has it. Tap to change.", [](Vector2 c, float k, Color w) { for (int i = -1; i <= 1; ++i) soft::line({c.x - k * (i ? 0.5f : 0.8f), c.y + i * k * 0.4f}, {c.x + k * 0.7f, c.y + i * k * 0.4f}, 7, w); });
             v.push_back({std::string("SOUND - ") + vol[s.volume], "Tap to change.", [l = s.volume](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l, 4); }});
+            onoff("VIBRATION", s.vibrate, "The phone shakes with the kerbs, a locked wheel, ABS and the grass. Tap to change.", [](Vector2 c, float k, Color w) { soft::frame({c.x - k * 0.32f, c.y - k * 0.6f, k * 0.64f, k * 1.2f}, 5, w); for (float d : {-1.0f, 1.0f}) soft::line({c.x + d * k * 0.55f, c.y - k * 0.35f}, {c.x + d * k * 0.55f, c.y + k * 0.35f}, 5, w), soft::line({c.x + d * k * 0.78f, c.y - k * 0.2f}, {c.x + d * k * 0.78f, c.y + k * 0.2f}, 5, w); });
             onoff("SHOW FRAME RATE", s.showFps, "Small figures at the bottom left while driving. Tap to change.", [&ui](Vector2 c, float k, Color w) { ui.text("60", c.x, c.y, k * 1.2f, w, 1, 0); });
             if (!inRace_) v.push_back({"BENCHMARK", "Ten kinds of weather and light in about two minutes: frame rate and temperature.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); soft::line(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); soft::circle(c, 7, w); }});
             break;
@@ -345,9 +350,11 @@ Menu::Out Menu::enter(int i) {
             if (i < 5) up(*lv[i], 4);
             else if (i == 5) a.autoThrottle = !a.autoThrottle;
             else if (i == 6) a.line = !a.line;
-            else if (i == 7) s.tyreWear = !s.tyreWear;
+            else if (i == 7) a.autoDrs = !a.autoDrs;
+            else if (i == 8) a.autoBoost = !a.autoBoost;
+            else if (i == 9) up(s.tyreEffect, 4);
             else up(s.power, 3);
-            if (i < 7) s.preset = 4;
+            if (i < 9) s.preset = 4;
             break;
         }
         case CONTROLS: { Out o = STAY; back(&o); return o; }
@@ -372,7 +379,8 @@ Menu::Out Menu::enter(int i) {
             else if (i == 3) s.safe = !s.safe;
             else if (i == 4) s.motionBlur = !s.motionBlur, view_->setPicture(s.size, s.motionBlur);
             else if (i == 5) up(s.volume, 5);
-            else if (i == 6) s.showFps = !s.showFps;
+            else if (i == 6) s.vibrate = !s.vibrate;
+            else if (i == 7) s.showFps = !s.showFps;
             else return BENCHMARK;
             break;
         case PAUSED:

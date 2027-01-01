@@ -126,12 +126,13 @@ void Drive::drawFigures(UI& ui, float left, float right) {
         };
         pedal("throttle", row(1), throttleCmd_, kWhite);
         pedal("brake", row(2), brakeCmd_, kSignal);
-        const struct { const char* n; bool on; int have; } aid[3] = {{"ABS", report_.abs, s.assists.abs}, {"TC", report_.tc, s.assists.tc}, {"ESC", report_.stability, s.assists.stability}};
+        const struct { const char* n; bool on; int have; } aid[4] = {{"ABS", report_.abs, s.assists.abs}, {"TC", report_.tc, s.assists.tc}, {"ESC", report_.stability, s.assists.stability}, {"DRS", cs_.drsFlap > 0.3f, sim_.drsZone}};
+        if (params_.kersStore > 0) pedal("boost", row(3), cs_.kersCharge / params_.kersStore, cs_.kersPowerNow > 1000 ? kWhite : kSoft);
         float x = xr;
         for (const auto& k : aid) {
             if (!k.have) continue;
             const float w = std::round(ui.figWidth(k.n, 19 * S, false) + 14 * S);
-            const Rectangle b = {std::round(x), std::round(row(3) - 11 * S), w, std::round(24 * S)};
+            const Rectangle b = {std::round(x), std::round(row(4) - 11 * S), w, std::round(24 * S)};
             soft::rect(b, k.on ? kWhite : Fade(BLACK, 0.22f));
             if (!k.on) soft::frame(b, std::max(1.0f, S), kFaint);
             if (k.on) ui.text(k.n, b.x + w / 2, b.y + b.height / 2, 19 * S, {10, 10, 12, 255}, 1, 0);
@@ -149,12 +150,12 @@ void Drive::drawFigures(UI& ui, float left, float right) {
     std::snprintf(buf, sizeof buf, "%.1f", f.g);
     digits(buf, xl - outside, cy - 20 * S, 30 * S, kWhite, 1);
     ui.fig("g", xl - outside, cy + 8 * S, kLabel, kSoft, 1, true);
-    const rr::Compound& comp = rr::compoundInfo(cs_.compound);
+    const Tyres& tyres = sim_.tyres;
     const float tw = std::round(14 * S), th = std::round(23 * S), mid = xl - 8 * S;
     for (int i = 0; i < 4; ++i) {
         const int axle = i / 2;
-        const float life = 1 - std::clamp(cs_.tireWear[axle], 0.0f, 1.0f), temp = cs_.wheelTemp[i];
-        const Color tint = tyreTint(temp, comp.tempLo, comp.tempHi);
+        const float life = 1 - std::clamp(tyres.wear[i], 0.0f, 1.0f), temp = tyres.temp[i];
+        const Color tint = tyreTint(temp, tyres.data().lo, tyres.data().hi);
         const Rectangle r = {std::round(mid + (i % 2 == 0 ? -19 : 19) * S - tw / 2), std::round(axle == 0 ? cy - 5 * S - th : cy + 5 * S), tw, th};
         soft::rounded({r.x - 1.5f * S, r.y - 1.5f * S, r.width + 3 * S, r.height + 3 * S}, 0.35f, 5, Fade(BLACK, 0.55f));
         soft::rounded(r, 0.3f, 5, Fade(tint, 0.24f));
@@ -170,6 +171,6 @@ void Drive::drawFigures(UI& ui, float left, float right) {
     line("time", timing_ ? fmtTime(std::max(lapTimer_, 0.001f)) : "-:--.---", 0);
     line("last", fmtTime(lastLap_), 1);
     line("best", fmtTime(bestLap_), 2);
-    std::snprintf(buf, sizeof buf, "%.0f%%", 100 * (1 - 0.5f * (cs_.tireWear[0] + cs_.tireWear[1])));
+    std::snprintf(buf, sizeof buf, "%.0f%%", 100 * std::max(0.0f, 1 - tyres.worn()));
     line(tyre[std::clamp(s.tyre, 1, 5)], buf, 3);
 }

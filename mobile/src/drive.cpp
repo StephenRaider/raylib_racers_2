@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "platform.hpp"
 #include "raymath.h"
 #include "rlgl.h"
 #include "shapes.hpp"
@@ -12,6 +13,11 @@ namespace {
 float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 constexpr float kShots = 7.0f, kFade = 0.5f, kGrid = 4.4f;  // s
 constexpr float kStep = 1.0f / 240.0f;
+TyreSound* gSound = nullptr;
+AudioStream gStream{};
+void callback(void* buffer, unsigned int frames) {
+    if (gSound) gSound->render(static_cast<float*>(buffer), (int)frames);
+}
 }  // namespace
 
 std::string fmtTime(float t) {
@@ -20,6 +26,21 @@ std::string fmtTime(float t) {
     char b[32];
     std::snprintf(b, sizeof b, "%d:%06.3f", m, t - m * 60);
     return b;
+}
+
+void TyreSound::init() {
+    if (!IsAudioDeviceReady()) return;
+    gStream = LoadAudioStream(44100, 32, 2);
+    if (!IsAudioStreamValid(gStream)) return;
+    gSound = this, on_ = true;
+    SetAudioStreamCallback(gStream, callback);
+    PlayAudioStream(gStream);
+}
+
+void TyreSound::shutdown() {
+    if (!on_) return;
+    on_ = false, gSound = nullptr;
+    StopAudioStream(gStream), UnloadAudioStream(gStream);
 }
 
 bool Drive::init(const std::string& specPath, std::string* err) { return sim_.load(specPath, err); }
@@ -54,6 +75,7 @@ void Drive::start(Settings* settings, bool intro, const std::function<void(float
     sim_.newSession();
     time_ = 0;
     placeAt(track().length() - 14.0f);
+    haptics_.reset();
     phase_ = intro ? SHOTS : GRID;
     phaseT_ = 0;
     fps_.clear();
@@ -84,8 +106,8 @@ void Drive::resetToTrack() {
 // As GRID has them: the wheel low on the left, the accelerator lower right with the brake above it. A thumb need not hit
 // them: the whole side of the screen belongs to each, and the accelerator's thumb can slide up onto the brake.
 struct Drive::Touch {
-    Vector2 wheel, gas, brake, left, right;
-    float wheelR, gasR, brakeR, arrowR;
+    Vector2 wheel, gas, brake, left, right, boost, drs;
+    float wheelR, gasR, brakeR, arrowR, buttonR;
     Rectangle steerSide, pedalSide;
     float split;  // above it the brake, below it the accelerator
 };
@@ -104,6 +126,9 @@ Drive::Touch Drive::layout(const UI& ui) const {
     t.gas = {X(W - 185), H - 190};
     t.brake = {X(W - 185), H - 480};
     t.split = H - 335;
+    // (beside the accelerator, so that its thumb can lie on both)
+    t.buttonR = 64;
+    t.boost = {X(W - 385), H - 118}, t.drs = {X(W - 385), H - 272};
     t.steerSide = {m ? W * 0.62f : 0, H * 0.22f, W * 0.38f, H * 0.78f};
     t.pedalSide = {m ? 0 : W * 0.68f, H * 0.22f, W * 0.32f, H * 0.78f};
     return t;
@@ -113,11 +138,17 @@ void Drive::readControls(UI& ui, float dt, DriverInput* in) {
     const Settings& s = *settings_;
     const Touch t = layout(ui);
     float gas = 0, brake = 0;
-    arrowL_ = arrowR_ = false;
+    arrowL_ = arrowR_ = boostHeld_ = drsHeld_ = false;
     bool holding = false;
     for (const Pointer& p : ui.pointers()) {
         if (!p.down) continue;
         if (CheckCollisionPointRec(p.start, t.pedalSide)) {
+            const bool onBoost = !s.assists.autoBoost && CheckCollisionPointCircle(p.pos, t.boost, t.buttonR * 1.15f);
+            const bool onDrs = !s.assists.autoDrs && CheckCollisionPointCircle(p.pos, t.drs, t.buttonR * 1.15f);
+            if (onBoost || onDrs) {
+                boostHeld_ = boostHeld_ || onBoost, drsHeld_ = drsHeld_ || onDrs, gas = 1;
+                continue;
+            }
             const bool top = p.pos.y < t.split;
             float v = 1;
             if (s.slider) v = top ? clampf((t.split - p.pos.y) / 230.0f, 0.1f, 1) : clampf((ui.H() - 40 - p.pos.y) / 220.0f, 0.1f, 1);
@@ -151,6 +182,8 @@ void Drive::readControls(UI& ui, float dt, DriverInput* in) {
     // keyboard (desktop testing)
     if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) gas = 1;
     if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) brake = 1;
+    if (!s.assists.autoBoost && IsKeyDown(KEY_LEFT_SHIFT)) boostHeld_ = true;
+    if (!s.assists.autoDrs && IsKeyDown(KEY_E)) drsHeld_ = true;
     const bool kl = IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT), kr = IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT);
 
     static const float turn[5] = {70, 90, 115, 150, 190};
@@ -171,17 +204,30 @@ void Drive::readControls(UI& ui, float dt, DriverInput* in) {
         const bool l = arrowL_ || kl, r = arrowR_ || kr;
         const float target = (l ? 1.0f : 0.0f) - (r ? 1.0f : 0.0f);
         static const float speed[5] = {1.6f, 2.3f, 3.2f, 4.5f, 6.5f};
-        // (slower at speed; letting go and changing sides is quicker)
-        float rate = speed[s.arrowSpeed] / (1.0f + 0.5f * std::max(cs_.vx, 0.0f) / 80.0f);
-        if (target == 0 || target * steerCmd_ < 0) rate *= 2.2f;
-        steerCmd_ += clampf(target - steerCmd_, -rate * dt, rate * dt);
+        steerCmd_ = arrowSteer(steerCmd_, target, speed[s.arrowSpeed], cs_.vx, dt);
         wheelAngle_ = -steerCmd_ * maxAngle;
     }
     // a pedal pressed on glass has no travel: it is given a little
     const float up = s.slider ? 14.0f : 6.0f;
     throttleCmd_ += clampf(gas - throttleCmd_, -14.0f * dt, up * dt);
     brakeCmd_ += clampf(brake - brakeCmd_, -16.0f * dt, (s.slider ? 16.0f : 9.0f) * dt);
+    in->boost = boostHeld_, in->drs = drsHeld_;
     in->steer = steerCmd_, in->throttle = throttleCmd_, in->brake = brakeCmd_;
+}
+
+// Small, and the same in every view: a turn of the picture's own, so that near and far move alike.
+void Drive::shakeCamera(float dt) {
+    int kerbs = 0;
+    for (int t : wheelType_) kerbs += t == RR_SURF_KERB;
+    const float v = std::max(cs_.vx, 0.0f);
+    const float dive = clampf(-cs_.ax / 45.0f, 0, 1) * clampf(v / 15, 0, 1), kerb = std::min(kerbs, 2) * 0.5f * clampf(v / 30, 0, 1);
+    dive_ += (dive - dive_) * (1 - std::exp(-dt / 0.13f)), kerb_ += (kerb - kerb_) * (1 - std::exp(-dt / 0.05f));
+    shakeT_ = std::fmod(shakeT_ + dt, 100.0f);
+    Camera3D& c = view_->r.camera;
+    const float far = Vector3Distance(c.position, c.target);
+    const float jolt = kerb_ * (0.6f * std::sin(shakeT_ * 71) + 0.4f * std::sin(shakeT_ * 113 + 1));
+    c.target.y -= far * std::tan((1.1f * dive_ + 0.22f * jolt) * DEG2RAD);
+    c.position.y += 0.012f * jolt;
 }
 
 // ahead: s since the last physics step, so that the picture runs evenly at any frame rate
@@ -191,6 +237,7 @@ void Drive::publish(float ahead) {
     c.state = cs_;
     c.state.pos += cs_.velWorld() * ahead;
     c.state.yaw += cs_.yawRate * ahead;
+    for (int w = 0; w < 4; ++w) c.state.wheelTemp[w] = sim_.tyres.temp[w];
     c.state.compound = settings_->tyre;  // (the lettering on the tyres: 4 and 5 are the intermediates and the wets)
     c.control.steer = lastInput_.steer, c.control.accel = lastInput_.throttle, c.control.brake = lastInput_.brake;
     c.trackS = loc_.s, c.lateral = loc_.lateral, c.halfWidth = loc_.halfWidth;
@@ -256,8 +303,14 @@ Drive::Out Drive::frame(UI& ui, float dtReal) {
     static const CamMode mode[4] = {CAM_DYNAMIC, CAM_CHASE, CAM_TCAM, CAM_NOSE};
     r.updateCamera(view_->race, 0, mode[settings_->camera], dt);
     r.overlay3d = settings_->assists.line && !clean ? std::function<void()>([this] { drawLine(); }) : nullptr;
+    shakeCamera(dt);
     view_->frame();
     view_->audio.update(view_->race, r.camera, 0, true, dt);
+    if (phase_ == RUN) {
+        tyreSound_.update(tyreVoice(sim_), 0.25f * settings_->volume * 0.55f);
+        if (settings_->vibrate && !autopilot_)
+            if (const Pulse p = haptics_.next(sim_, dt); p.ms > 0) vibrate(p.ms, p.strength);
+    }
 
     Out out = STAY;
     gfx::prof::mark("hud");
@@ -420,7 +473,8 @@ void Drive::drawHud(UI& ui, float hints) {
     const Touch t = layout(ui);
     {   // the figures beside the car, between the controls
         const float l0 = s.control == 0 ? t.wheel.x - t.wheelR : t.left.x - t.arrowR, l1 = s.control == 0 ? t.wheel.x + t.wheelR : t.right.x + t.arrowR;
-        const float p0 = std::min(t.gas.x - t.gasR, t.brake.x - t.brakeR), p1 = std::max(t.gas.x + t.gasR, t.brake.x + t.brakeR);
+        const float p0 = std::min(t.gas.x - t.gasR, s.assists.autoBoost && s.assists.autoDrs ? 1e9f : t.boost.x - t.buttonR),
+                    p1 = std::max(t.gas.x + t.gasR, s.assists.autoBoost && s.assists.autoDrs ? 0.0f : t.boost.x + t.buttonR);
         drawFigures(ui, s.mirrored ? p1 : l1, s.mirrored ? l0 : p0);
     }
 
@@ -430,6 +484,13 @@ void Drive::drawHud(UI& ui, float hints) {
     else arrow(ui, t.left, t.arrowR, -1, arrowL_, show), arrow(ui, t.right, t.arrowR, 1, arrowR_, show);
     if (!s.assists.autoThrottle) pedalRing(ui, t.gas, t.gasR, throttleCmd_, {70, 215, 90, 255}, show);
     pedalRing(ui, t.brake, t.brakeR, brakeCmd_, {235, 50, 45, 255}, show);
+    auto button = [&](const char* name, Vector2 c, bool can, float on) {
+        const float a = can ? 1.0f : 0.45f;
+        pedalRing(ui, c, t.buttonR, on, WHITE, a);
+        ui.text(name, c.x, c.y, 26, Fade(WHITE, 0.75f * a), 1, 1);
+    };
+    if (!s.assists.autoBoost && params_.kersPower > 0) button("BOOST", t.boost, cs_.kersCharge > 1000, cs_.kersPowerNow > 1000 ? 1.0f : 0.0f);
+    if (!s.assists.autoDrs && params_.drsDragScale < 1) button("DRS", t.drs, sim_.drsZone, cs_.drsFlap);
     if (hints > 0) {
         const Color h = Fade(WHITE, hints);
         ui.text(s.control == 0 ? "TURN THE WHEEL" : "STEER", s.control == 0 ? t.wheel.x : 0.5f * (t.left.x + t.right.x), (s.control == 0 ? t.wheel.y - t.wheelR : t.left.y - t.arrowR) - 44, 28, h, 1, 3);

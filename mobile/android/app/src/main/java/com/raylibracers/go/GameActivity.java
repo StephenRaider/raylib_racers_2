@@ -4,10 +4,15 @@ import android.app.ActivityManager;
 import android.app.NativeActivity;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.media.AudioAttributes;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.Display;
 import android.view.View;
 import android.view.WindowManager;
@@ -38,6 +43,38 @@ public class GameActivity extends NativeActivity {
         if (Build.VERSION.SDK_INT < 29) return -1;
         PowerManager p = (PowerManager) getSystemService(POWER_SERVICE);
         return p == null ? -1 : p.getCurrentThermalStatus();
+    }
+
+    private Handler motorThread;
+    private volatile Vibrator motor;
+    private AudioAttributes asGame;
+
+    /** A push of the phone's motor: milliseconds, strength 1..255 (called from the game, some times a second). */
+    public void vibrate(final int ms, final int strength) {
+        if (motorThread == null) {
+            HandlerThread t = new HandlerThread("motor");
+            t.start();
+            motorThread = new Handler(t.getLooper());
+            motor = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            asGame = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+        }
+        if (motor == null) return;
+        motorThread.post(new Runnable() {
+            @Override
+            public void run() {
+                final Vibrator motor = GameActivity.this.motor;
+                if (motor == null) return;
+                try {
+                    if (!motor.hasVibrator()) return;
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        int s = motor.hasAmplitudeControl() ? Math.max(1, Math.min(255, strength)) : VibrationEffect.DEFAULT_AMPLITUDE;
+                        motor.vibrate(VibrationEffect.createOneShot(Math.max(1, ms), s), asGame);
+                    } else motor.vibrate(Math.max(1, ms), asGame);
+                } catch (RuntimeException e) {
+                    GameActivity.this.motor = null;  // (a phone that will not: the game goes on without)
+                }
+            }
+        });
     }
 
     /** The screen's fastest refresh at the size it has now, in Hz (called from the game). */

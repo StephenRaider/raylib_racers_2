@@ -12,6 +12,7 @@ int thermalStatus();
 // How much of the way to hard throttling the phone will have gone in so many seconds: 1 = there (below 0: unknown). Android
 // wants to be asked at most every 10 s.
 float thermalHeadroom(int secondsAhead);
+void vibrate(int ms, int strength);  // the phone's motor, 1..255; nothing without one, and it costs the game no time
 int screenBestHz();  // the fastest refresh of the screen
 std::string deviceInfo();                  // maker, model, Android, memory, graphics chip, charging
 bool restartApp();                         // false: it can't

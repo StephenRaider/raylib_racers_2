@@ -5,9 +5,10 @@
 
 struct Settings {
     int car = 7;                 // index into the 11 cars (0..10)
-    int weather = 1, tod = 0;    // view.hpp
+    int weather = 1, tod = 0;    // conditions.hpp
     int tyre = 2;                // soft 1, medium 2, hard 3, intermediate 4, wet 5
-    bool tyreWear = false;
+    int tyreEffect = 2;          // what heat and wear do to the tyres: 0 nothing, 1 light, 2 normal, 3 full
+    bool vibrate = true;         // the phone shakes with the kerbs, a locked wheel, ABS and the grass
     int power = 2;               // 0 60%, 1 80%, 2 100% engine power
     int quality = 1;             // 0 low, 1 medium, 2 high
     bool safe = false;           // plain graphics for a phone that shows a broken picture (gfx::gSafe)

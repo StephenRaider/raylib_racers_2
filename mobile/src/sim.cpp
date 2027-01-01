@@ -12,13 +12,9 @@ bool paved(int t) { return t == RR_SURF_TARMAC || t == RR_SURF_KERB || t == RR_S
 
 bool CarSim::load(const std::string& specPath, std::string* err) {
     if (!rr::loadCarSpec(specPath, params, err)) return false;
-    // The feel of a phone racer rather than of the desktop's simulation: the tyres let go late and gently, a slide keeps
-    // most of its grip and downforce and can be caught, and the front answers at once.
-    params.tireC = 1.16f;
-    params.tireB = 24.0f;
-    params.aeroYawLoss = 0.3f;
-    params.steerRate = 3.6f;
-    params.muLoadDrop *= 0.6f;
+    feel = &carFeel(2013);
+    feel->apply(params);
+    shift_ = params.shiftTime;
     return true;
 }
 
@@ -26,13 +22,13 @@ void CarSim::conditions(const rr::Track& track, const Settings& s) {
     track_ = &track;
     aids = s.assists;
     static const float power[3] = {0.6f, 0.8f, 1.0f};
-    params.torqueScale = power[s.power];
-    rates.fuel = 0.0f;
-    rates.tire = s.tyreWear ? 1.0f : 0.0f;
+    torque_ = power[s.power];
+    rates.fuel = rates.tire = 0.0f;
     tyre_ = s.tyre;
     grip = tyreGrip(s.tyre, s.weather);
     wet = s.weather >= W_RAIN ? 1.0f : s.weather == W_DAMP ? 0.6f : 0.0f;
     rates.ambient = s.tod == T_NIGHT ? 15.0f : wet > 0 ? 17.0f : 26.0f;
+    tyres.setup(feel->tyres, s.tyre, s.weather, s.tod, s.tyreEffect);
     const int key = s.tyre * 10 + s.weather;
     if (key != lineKey_) {
         lineKey_ = key;
@@ -44,18 +40,21 @@ void CarSim::newSession() {
     laps = 0, offTime = 0, wallHits = 0, odo = 0;
     lapTimer = lastLap = bestLap = 0;
     timing = false;
+    tyres.fresh();
+    faults.clear();
 }
 
 void CarSim::place(float s, float speed) {
     const rr::Track& tr = *track_;
     const rr::Vec2 d = tr.dirAt(s);
     car = rr::CarState();
-    car.compound = std::min(tyre_, 3);
+    // (RR2's own tyre stays new, warm and a medium: what the real one does is in `grip` and `tyres`)
+    car.compound = RR_TIRE_MEDIUM;
     car.fuel = 25.0f;
-    const rr::Compound& comp = rr::compoundInfo(car.compound);
-    const float t0 = 0.5f * (comp.tempLo + comp.tempHi);
-    for (float& t : car.wheelTemp) t = t0;
-    car.tireTemp[0] = car.tireTemp[1] = t0;
+    for (float& t : car.wheelTemp) t = 105;
+    car.tireTemp[0] = car.tireTemp[1] = 105;
+    car.kersCharge = params.kersStore;
+    drsAsked_ = drsHeld_ = false, lockUp = spinUp = 0;
     car.pos = tr.pointAt(s, 0);
     car.yaw = std::atan2(d.y, d.x);
     car.vx = speed;
@@ -77,8 +76,8 @@ void CarSim::pilot(DriverInput* in) const {
     const rr::Vec2 d = rr::rotate(target - car.pos, -car.yaw);
     const float alpha = std::atan2(d.y, std::max(d.x, 0.1f));
     const float delta = std::atan2(2.0f * params.wheelbase() * std::sin(alpha), la);
-    in->steer = clampf(delta / params.maxSteer / Assist::reach(car, params, aids.steering, grip), -1.0f, 1.0f);
-    const float vt = line.speedAt(std::fmod(loc.s + v * 0.35f, tr.length())) * 0.96f;
+    in->steer = clampf(delta / params.maxSteer / Assist::reach(car, params, *feel, aids.steering, grip * tyres.axle(0), 0), -1.0f, 1.0f);
+    const float vt = line.speedAt(std::fmod(loc.s + v * 0.35f, tr.length())) * 0.96f * pace * std::sqrt(std::min(tyres.axle(0), tyres.axle(1)));
     if (v < vt) { in->throttle = clampf((vt - v) * 0.5f + 0.15f, 0.0f, 1.0f); in->brake = 0; }
     else { in->throttle = 0; in->brake = clampf((v - vt) * 0.25f, 0.0f, 1.0f); }
 }
@@ -101,7 +100,7 @@ void CarSim::step(const DriverInput& in, float dt) {
         const int type = tr.surfaceAt(wl.s, wl.lateral, wl.halfWidth);
         const rr::SurfaceProps& props = rr::surfaceProps(type);
         float mu = props.mu;
-        mu *= paved(type) ? grip : 0.9f * (1.0f - 0.18f * wet);  // (0.9: grass and gravel, whatever the tyre)
+        mu *= paved(type) ? grip * tyres.grip(w) : 0.9f * (1.0f - 0.18f * wet);  // (0.9: grass and gravel, whatever the tyre)
         surf.wheelMu[w] = mu;
         surf.wheelDrag[w] = props.drag * 0.25f;
         if (!paved(type)) ++wheelsOff;
@@ -157,6 +156,7 @@ void CarSim::step(const DriverInput& in, float dt) {
             if (bestLap <= 0 || lapTimer < bestLap) bestLap = lapTimer;
         }
         ++laps;
+        car.kersDeployed = car.kersHarvested = 0;  // (the rules count both by the lap)
         timing = true;
         lapTimer = 0;
         maxS = 0;
@@ -169,7 +169,7 @@ void CarSim::step(const DriverInput& in, float dt) {
 // The controls through the aids, then the car on this surface.
 void CarSim::move(const DriverInput& in, const rr::Surface& surf, float dt) {
     DriverInput di = in;
-    RRControl ctl = assist.apply(di, car, params, grip, line, loc.s, loc.lateral, aids, dt, &report);
+    RRControl ctl = assist.apply(di, car, params, *feel, grip, tyres, line, loc.s, loc.lateral, aids, dt, &report);
     // reverse: hold the brake when stopped
     if (std::fabs(car.vx) < 1.0f && di.brake > 0.6f && di.throttle < 0.1f) reverseTimer += dt; else if (di.throttle > 0.1f) { reverseTimer = 0; reverse = false; } else if (car.vx > 3.0f) { reverseTimer = 0; reverse = false; }
     if (reverseTimer > 0.6f) reverse = true;
@@ -178,24 +178,98 @@ void CarSim::move(const DriverInput& in, const rr::Surface& surf, float dt) {
         ctl.accel = di.brake;
         ctl.brake = 0;
     }
-    // The engine's map: never much more than the rear tyres can take, with or without traction control, so that a phone's
-    // all-or-nothing accelerator makes the tail step out rather than snap round.
+    boosts(di, &ctl);
+    faults.step(ctl.accel, dt);
+    params.torqueScale = torque_ * faults.power();
+    params.shiftTime = shift_ + 0.25f * faults.bad[CarFaults::GEARBOX];
+    ctl.brake *= 1 - 0.3f * faults.bad[CarFaults::BRAKES];
+    ctl.kers *= 1 - faults.bad[CarFaults::BOOST];
+    // The engine's map: never much more than the rear tyres could take when new and warm, with or without traction control, so that a
+    // phone's all-or-nothing accelerator makes the tail step out rather than snap round. Cold or worn tyres it knows only half of:
+    // there the wheels spin.
     if (!reverse) {
         const int g = std::clamp(car.gear, 1, params.numGears) - 1;
-        const float push = params.engineTorque(std::max(car.rpm, params.idleRpm)) * params.torqueScale * params.gearRatios[g] * params.finalDrive * params.drivetrainEff / params.wheelRadius;
-        const float take = params.tireMu * grip * (car.wheelLoad[2] + car.wheelLoad[3]);
+        const float gearing = params.gearRatios[g] * params.finalDrive * params.drivetrainEff / params.wheelRadius;
+        const float push = params.engineTorque(std::max(car.rpm, params.idleRpm)) * gearing;
+        const float take = params.tireMu * grip * (0.5f + 0.5f * tyres.axle(1)) * (car.wheelLoad[2] + car.wheelLoad[3]);
         const float cornering = clampf(std::fabs(car.slipAngle[1]) / 0.12f, 0, 1);
-        if (push > 1.0f && take > 1.0f) ctl.accel = std::min(ctl.accel, (1.04f - 0.22f * cornering) * take / push);
+        if (push > 1.0f && take > 1.0f) {
+            ctl.accel = std::min(ctl.accel, (1.04f - 0.22f * cornering) * take / push);
+            if (push > 0.8f * take) ctl.kers = 0;  // (no use for more)
+        }
     }
     rr::stepCar(car, params, ctl, true, surf, rates, dt);
-    // the handling aid: the car turns as fast as the steering asks, within what the tyres can hold, and a slide dies out
-    if (aids.steering > 0 && car.vx > 6.0f) {
-        static const float gain[4] = {0, 0.5f, 1.15f, 3.0f};
-        const float v = car.vx, hold = (params.tireMu * grip * (9.81f + params.downforceCoeff * v * v / params.mass)) / v;
-        const float want = clampf(v * std::tan(car.steerAngle) / params.wheelbase(), -hold, hold);
-        const float k = std::min(1.0f, (gain[aids.steering] * (float)(4 - wheelsOff) / 4) * dt);
-        car.yawRate += (want - car.yawRate) * k;
-        const float beta = std::atan2(car.vy, v);
-        if (std::fabs(beta) > 0.10f) car.vy *= 1 - k;
+    car.tireTemp[0] = car.tireTemp[1] = 105;
+    for (float& t : car.wheelTemp) t = 105;
+    shape(di, ctl, dt);
+
+    const float v = std::fabs(car.vx);
+    const float front = car.gripUse[0], rear = car.gripUse[1];
+    // a front wheel stands still when the brakes ask more than the tyre has, a rear one spins when the engine does
+    const float lock = ctl.brake > 0.3f && v > 4 ? clampf((front - 1.12f) * 2.5f, 0, 1) : 0;
+    const float spin = ctl.accel > 0.3f && std::fabs(car.slipAngle[1]) < 0.5f ? clampf((rear - 1.05f) * 2.0f, 0, 1) : 0;
+    lockUp += (lock - lockUp) * std::min(1.0f, dt * 25), spinUp += (spin - spinUp) * std::min(1.0f, dt * 25);
+    tyres.step(car.gripUse, car.wheelLoad, v, lock, wheelsOff < 2, dt);
+}
+
+// KERS and DRS, by the driver's buttons or by themselves.
+void CarSim::boosts(const DriverInput& in, RRControl* ctl) {
+    const float v = car.vx;
+    drsZone = false;
+    if (track_ && wet < 0.5f)
+        for (const RRDrsZone& z : track_->drsZones()) {
+            const float from = z.start_s, to = z.end_s;
+            drsZone = drsZone || (to > from ? loc.s >= from && loc.s < to : loc.s >= from || loc.s < to);
+        }
+    const bool straight = std::fabs(car.steerAngle) < 0.05f && std::fabs(car.slipAngle[1]) < 0.06f;
+    if (in.drs && !drsHeld_) drsAsked_ = !drsAsked_;
+    drsHeld_ = in.drs;
+    if (!drsZone || ctl->brake > 0.02f || reverse) drsAsked_ = false;
+    car.drsOpen = drsZone && (aids.autoDrs ? ctl->accel > 0.9f && straight && v > 30 : drsAsked_);
+    if (aids.autoBoost) {
+        // where it gives the most time: pulling away at middling speeds, and the more freely the fuller the store
+        const float full = params.kersStore > 0 ? car.kersCharge / params.kersStore : 0;
+        ctl->kers = ctl->accel > 0.95f && straight && v > 25 && v < 52 + 25 * full && full > 0.08f ? 1.0f : 0.0f;
+    } else ctl->kers = in.boost ? 1.0f : 0.0f;
+}
+
+void CarFaults::step(float throttle, float dt) {
+    heat = bad[OVERHEAT] > 0 ? clampf(heat + (throttle > 0.7f ? dt / 25 : -dt / 15), 0, 1) : 0;
+    for (int k = 0; k < KINDS; ++k)
+        if (bad[k] > 0 && (left[k] -= dt) <= 0) bad[k] = left[k] = 0;
+}
+
+// The arcade layer. It only ever works on how fast the car turns, so the tyres still decide how fast a corner can be taken, and it
+// follows the steering wheel: nothing here steers.
+void CarSim::shape(const DriverInput& in, const RRControl& ctl, float dt) {
+    const float v = car.vx, road = (float)(4 - wheelsOff) / 4;
+    if (v < 6 || reverse) return;
+    const CarFeel& f = *feel;
+    const float front = grip * tyres.axle(0);
+    const float hold = params.tireMu * front * (9.81f + params.downforceCoeff * v * v / params.mass) / v;  // rad/s the tyres can keep up
+    static const float help[4] = {0, 0.5f, 1.2f, 3.0f};
+    const float beta = std::atan2(car.vy, v);
+    // to what the steering asks; a light foot on the brake helps the nose in
+    const float trail = ctl.brake > 0.02f ? f.trailTurn * clampf(ctl.brake * 5, 0, 1) * clampf((0.75f - ctl.brake) * 2.5f, 0, 1) : 0;
+    const float want = clampf(v * std::tan(car.steerAngle) / params.wheelbase(), -hold, hold) * (1 + trail);
+    car.yawRate += (want - car.yawRate) * std::min(1.0f, (f.turnIn * (1 + 3 * trail) + help[aids.steering]) * road * dt);
+    // turning faster than the tyres can hold is the beginning of a spin
+    const float most = hold * (1.02f + trail);
+    if (std::fabs(car.yawRate) > most) car.yawRate -= std::copysign(std::fabs(car.yawRate) - most, car.yawRate) * std::min(1.0f, f.settle * road * dt);
+    // A slide grows slowly and comes back without a whip. The stability aid makes it slower still, and ends it at an angle.
+    static const float calm[4] = {1, 0.75f, 0.5f, 0.3f}, limit[4] = {9, 0.35f, 0.20f, 0.12f};
+    const int e = aids.stability;
+    const float slip = car.yawRate - clampf(car.ay / v, -hold, hold);  // how fast the nose leaves the way it goes
+    const bool grows = slip * beta < 0;
+    const float near = e > 0 ? clampf((limit[e] - std::fabs(beta)) / (0.5f * limit[e]), 0, 1) : 1;
+    const float into = in.steer * beta > 0.01f ? 0.5f : 1.0f;           // the driver has caught it: half as fast again
+    const float allow = (grows ? f.slideRate * calm[e] * near * into : f.backRate);
+    if (std::fabs(beta) > 0.03f && std::fabs(slip) > allow) {
+        car.yawRate -= std::copysign(std::fabs(slip) - allow, slip) * std::min(1.0f, f.slideGrip * road * dt);
+        if (grows && e > 0 && std::fabs(beta) > 0.06f) report.stability = true;
+    }
+    if (std::fabs(beta) > 0.10f) {
+        const float k = 0.25f + help[aids.steering] + 0.8f * e;         // ...and the car regains its way
+        car.vy *= 1 - std::min(1.0f, k * road * dt);
     }
 }

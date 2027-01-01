@@ -35,10 +35,18 @@ compares pictures with and without, and must find no pixel that differs. With an
 
 ## Layout
 - `src/view.cpp` RR2's renderer set up for a phone: quality levels, automatic resolution, weather and time mixes, the menu's studio
-- `src/drive.cpp` a session: start sequence, controls, physics steps, racing line, HUD
+- `src/drive.cpp` a session: start sequence, controls, racing line, HUD
+- `src/sim.cpp` the car on the road, without picture or sound: RR2's physics, the aids, the arcade layer (`shape`), KERS and DRS, faults, laps
+- `src/feel.cpp` all figures that make one car unlike another (handling, slides, tyres): another year is another entry
+- `src/tyres.cpp` the four tyres' heat and wear; `src/tyre_sound.cpp` their sound and the phone's vibration
 - `src/assist.cpp` driver aids; `src/menu.cpp` the menus; `src/ui.cpp` drawing helpers; `src/settings.cpp` saved settings
 - `docs/GRID_MOBILE_UI_REFERENCE.md` what was seen of GRID Autosport mobile in public videos, used as the layout reference
 - `RR_ES3` in the shared renderer marks what differs on phones; the desktop game does not define it.
+
+## Handling in figures
+`cmake --build build-mobile --target handling_test && ./build-mobile/handling_test` (20 s, run from the repository) measures turn-in, cornering, slides and how
+they are caught, braking, tyre heat and wear, stints, laps by the test driver and more, and says what is out of bounds. `handling_test . PRESET TYRE PACE LAPS
+[WEATHER TIME EFFECT]` prints one stint lap by lap (pace 1.2 is a quick, clean driver). It cannot say how the car feels.
 
 ## Measuring on a phone
 With a phone on USB, `adb shell setprop debug.rrgo "--bench --drive --autopilot --quality 1 --set msaa=1"` and a fresh start of the game drive laps

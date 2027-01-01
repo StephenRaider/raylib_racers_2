@@ -35,7 +35,7 @@ std::string degrees(float t) {
 void Benchmark::start(const Settings& s, View* view, Drive* drive) {
     s_ = s, view_ = view, drive_ = drive;
     applyPreset(s_, 1);
-    s_.camera = 0, s_.power = 2, s_.tyreWear = false, s_.showFps = false;
+    s_.camera = 0, s_.power = 2, s_.tyreEffect = 0, s_.showFps = false;
     rows_.clear(), ms_.clear();
     scene_ = 0, t_ = 0, card_ = true, done_ = stopped_ = false;
     tempAtStart_ = batteryTemp(), phone_ = deviceInfo();

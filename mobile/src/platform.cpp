@@ -120,6 +120,25 @@ void shareText(const std::string& text) {
     env->DeleteLocalRef(s), env->DeleteLocalRef(c);
     if (!here) act->vm->DetachCurrentThread();
 }
+void vibrate(int ms, int strength) {
+    ANativeActivity* act = GetAndroidApp()->activity;
+    static JNIEnv* env = nullptr;  // (the game's own thread, which stays attached: this is called often)
+    static jmethodID m = nullptr;
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        if (act->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK && act->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) env = nullptr;
+        if (env) {
+            jclass c = env->GetObjectClass(act->clazz);
+            m = env->GetMethodID(c, "vibrate", "(II)V");
+            if (env->ExceptionCheck()) env->ExceptionClear(), m = nullptr;
+            env->DeleteLocalRef(c);
+        }
+    }
+    if (!env || !m) return;
+    env->CallVoidMethod(act->clazz, m, (jint)ms, (jint)strength);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
 float batteryTemp() { return askJava("batteryTenths", 0) / 10.0f; }
 bool restartApp() { return askJava("restart", 0) == 1; }
 int thermalStatus() { return askJava("thermalStatus", -1); }
@@ -139,6 +158,7 @@ float thermalHeadroom(int secondsAhead) {
 #else
 #include <unistd.h>
 float batteryTemp() { return 0; }
+void vibrate(int, int) {}
 int thermalStatus() { return -1; }
 float thermalHeadroom(int) { return -1; }
 int screenBestHz() { return 60; }
