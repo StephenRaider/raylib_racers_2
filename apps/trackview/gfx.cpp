@@ -3645,9 +3645,11 @@ static void forget() {
 #endif
 }
 
-// The window before the picture goes over all of it: what a tile holds must never be left over from another.
+// The window before the picture goes over all of it. The scene leaves the depth test on, and the window's own depth is anything
+// at all at the start of a frame: on an S23 Ultra it hid the whole picture (RR_DIRTY_WINDOW in mobile/src/main.cpp shows it).
 static void wipeWindow() {
 #if defined(RR_ES3)
+    rlDisableDepthTest();
     rlClearScreenBuffers();
 #endif
 }

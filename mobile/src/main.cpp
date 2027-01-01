@@ -28,6 +28,9 @@
 #include <sys/system_properties.h>
 #endif
 extern "C" void rrKeepSound(float dt) __attribute__((weak));  // (patch_raudio.cmake)
+#if !defined(RR_ANDROID)
+extern "C" void* glfwGetProcAddress(const char* name);
+#endif
 
 namespace {
 
@@ -295,6 +298,11 @@ int main(int argc, char** argv) {
         ui->beginFrame();
         if (state == IN_DRIVE) {
             if (!args.headless) BeginDrawing();
+#if !defined(RR_ANDROID)
+            // (what a phone's window may hold when a frame begins: another picture's colours, and a depth in front of everything)
+            static const auto clearDepth = std::getenv("RR_DIRTY_WINDOW") ? (void (*)(float))glfwGetProcAddress("glClearDepthf") : nullptr;
+            if (clearDepth) clearDepth(0), ClearBackground(MAGENTA), clearDepth(1);
+#endif
             const Drive::Out out = drive->frame(*ui, dt);
             if (args.trace && frame % 15 == 0)
                 std::printf("t %.2f s %.0f v %.0f km/h lat %.1f steer %+.2f thr %.2f brk %.2f slip %.3f %.3f yaw %+.2f lap %d\n", t, drive->sOnTrack(), drive->speedKmh(), drive->lateral(),
