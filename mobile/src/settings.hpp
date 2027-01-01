@@ -10,6 +10,7 @@ struct Settings {
     bool tyreWear = false;
     int power = 2;               // 0 60%, 1 80%, 2 100% engine power
     int quality = 1;             // 0 low, 1 medium, 2 high
+    bool safe = false;           // plain graphics for a phone that shows a broken picture (gfx::gSafe)
     int size = 0;                // the picture: 0 by the frame rate, 1 sharp, 2 balanced, 3 fast
     bool motionBlur = true;
     int pace = 0;                // frames a second: 0 up to 60, 1 always even, 2 an even 30 (Governor::Pace)

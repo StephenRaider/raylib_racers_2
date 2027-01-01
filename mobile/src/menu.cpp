@@ -165,7 +165,7 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
                  {"OPTIONS", "Picture and sound.", gear},
                  {"EXIT", "Close the game.", leave}};
             // (only when there is something it would change)
-            if (s.quality != view_->startedAs()) v.insert(v.end() - 1, {"RESTART GAME", "Starts the game again with your new graphics setting.", again});
+            if ((s.quality != view_->startedAs() || s.safe != view_->startedSafe())) v.insert(v.end() - 1, {"RESTART GAME", "Starts the game again with your new graphics settings.", again});
             break;
         case CAR:
             *title = "CHOOSE YOUR CAR";
@@ -291,6 +291,7 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             static const char* pc[3] = {"UP TO 60", "EVEN", "30"};
             static const char* pca[3] = {"As many frames as the phone can draw, up to 60 a second: the quickest answer to your steering. Tap to change.", "Always evenly spaced: 60, or 40 or 30 a second where the phone can't hold that. Tap to change.", "30 a second, evenly spaced: the longest play on a battery and the coolest phone. Tap to change."};
             v.push_back({std::string("FRAME RATE - ") + pc[s.pace], pca[s.pace], [l = s.pace](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, 3 - l, 3); }});
+            onoff("SAFE GRAPHICS", s.safe, "Only if the 3D picture looks broken on your phone. Needs RESTART GAME in the main menu. Tap to change.", shield);
             onoff("MOTION BLUR", s.motionBlur, "The road streaks past at speed. LOW graphics never has it. Tap to change.", [](Vector2 c, float k, Color w) { for (int i = -1; i <= 1; ++i) soft::line({c.x - k * (i ? 0.5f : 0.8f), c.y + i * k * 0.4f}, {c.x + k * 0.7f, c.y + i * k * 0.4f}, 7, w); });
             v.push_back({std::string("SOUND - ") + vol[s.volume], "Tap to change.", [l = s.volume](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l, 4); }});
             onoff("SHOW FRAME RATE", s.showFps, "Small figures at the bottom left while driving. Tap to change.", [&ui](Vector2 c, float k, Color w) { ui.text("60", c.x, c.y, k * 1.2f, w, 1, 0); });
@@ -318,7 +319,7 @@ Menu::Out Menu::enter(int i) {
     auto up = [](int& v, int n) { v = (v + 1) % n; };
     switch (screen_) {
         case MAIN:
-            if (i == 4 && s.quality != view_->startedAs()) return RELAUNCH;
+            if (i == 4 && (s.quality != view_->startedAs() || s.safe != view_->startedSafe())) return RELAUNCH;
             if (i >= 4) return EXIT;
             go(i == 0 ? CAR : i == 1 ? AIDS : i == 2 ? CONTROLS : OPTIONS);
             break;
@@ -368,9 +369,10 @@ Menu::Out Menu::enter(int i) {
             if (i == 0) up(s.quality, 3), view_->setQuality(s.quality);
             else if (i == 1) up(s.size, 4), view_->setPicture(s.size, s.motionBlur);
             else if (i == 2) up(s.pace, 3), view_->setPace(s.pace);
-            else if (i == 3) s.motionBlur = !s.motionBlur, view_->setPicture(s.size, s.motionBlur);
-            else if (i == 4) up(s.volume, 5);
-            else if (i == 5) s.showFps = !s.showFps;
+            else if (i == 3) s.safe = !s.safe;
+            else if (i == 4) s.motionBlur = !s.motionBlur, view_->setPicture(s.size, s.motionBlur);
+            else if (i == 5) up(s.volume, 5);
+            else if (i == 6) s.showFps = !s.showFps;
             else return BENCHMARK;
             break;
         case PAUSED:

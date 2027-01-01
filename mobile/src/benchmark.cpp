@@ -4,9 +4,10 @@
 #include <cstdio>
 #include <functional>
 
+#include "gfx.hpp"
 #include "platform.hpp"
 
-#define RR_VERSION "0.3"  // (as in android/app/build.gradle)
+#define RR_VERSION "0.3.1"  // (as in android/app/build.gradle)
 
 namespace {
 struct Scene { const char* name; int weather, tod, tyre; };
@@ -135,6 +136,8 @@ std::string Benchmark::report() const {
     std::snprintf(b, sizeof b, "Average %.0f FPS, battery %s to %s\n", rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(tempAtEnd_).c_str());
     s += b;
     for (const Row& r : rows_) std::snprintf(b, sizeof b, "%s: %.0f FPS, slowest 1%% %.0f, %s, %s\n", r.name.c_str(), r.fps, r.low, degrees(r.temp).c_str(), heatName(r.heat)), s += b;
+    if (s_.safe) s += "Safe graphics on\n";
+    if (!gfx::gTrouble.empty()) s += "Shader trouble:\n" + gfx::gTrouble;
     return s;
 }
 

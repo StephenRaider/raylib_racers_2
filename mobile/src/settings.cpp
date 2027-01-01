@@ -31,7 +31,7 @@ template <class F> void each(Settings& s, const F& f) {
     const Item all[] = {
         {"car", &s.car, nullptr, 0, 10}, {"weather", &s.weather, nullptr, 0, 5}, {"tod", &s.tod, nullptr, 0, 2},
         {"tyre", &s.tyre, nullptr, 1, 5}, {"tyreWear", nullptr, &s.tyreWear, 0, 1}, {"power", &s.power, nullptr, 0, 2},
-        {"quality", &s.quality, nullptr, 0, 2}, {"size", &s.size, nullptr, 0, 3}, {"motionBlur", nullptr, &s.motionBlur, 0, 1}, {"pace", &s.pace, nullptr, 0, 2}, {"hints", nullptr, &s.perfHint, 0, 1}, {"showFps", nullptr, &s.showFps, 0, 1}, {"volume", &s.volume, nullptr, 0, 4},
+        {"quality", &s.quality, nullptr, 0, 2}, {"safe", nullptr, &s.safe, 0, 1}, {"size", &s.size, nullptr, 0, 3}, {"motionBlur", nullptr, &s.motionBlur, 0, 1}, {"pace", &s.pace, nullptr, 0, 2}, {"hints", nullptr, &s.perfHint, 0, 1}, {"showFps", nullptr, &s.showFps, 0, 1}, {"volume", &s.volume, nullptr, 0, 4},
         {"control", &s.control, nullptr, 0, 1}, {"wheelTurn", &s.wheelTurn, nullptr, 0, 4}, {"wheelBack", &s.wheelReturn, nullptr, 0, 4},
         {"wheelSize", &s.wheelSize, nullptr, 0, 4}, {"linearity", &s.linearity, nullptr, 0, 4}, {"arrowSpeed", &s.arrowSpeed, nullptr, 0, 4},
         {"mirrored", nullptr, &s.mirrored, 0, 1}, {"underThumb", nullptr, &s.underThumb, 0, 1}, {"slider", nullptr, &s.slider, 0, 1},

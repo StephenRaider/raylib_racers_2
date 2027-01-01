@@ -205,6 +205,7 @@ int main(int argc, char** argv) {
     gfx::loadTick = [&](const char* step) { loading.step(step); };
     parallelIdleThread = std::this_thread::get_id(), parallelIdle = [&] { loading.again(); };
     TrackScene::bakeHiddenTo = args.bake;
+    if (settings.safe) gfx::gSafe = true;
     if (!view->init(track, drive->params(), "assets", own, settings.quality, &err)) return fail("graphics: " + err);
     if (!args.bake.empty()) return 0;
     drive->setView(view.get());

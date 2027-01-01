@@ -30,6 +30,7 @@ public:
     void setCar(int i);                        // 0..10
     void setTyre(int tyre) { race.carsForReplay()[0].state.compound = tyre; }  // what the car in the menus stands on
     void quiet() { audio.update(race, r.camera, 0, false, 1 / 60.0f); }        // (the sound goes on with what it was last told)
+    bool startedSafe() const { return startedSafe_; }
     int startedAs() const { return started_; } // the quality level it was started with: shadows and edges keep to that
     void setConditions(int weather, int tod);  // leaves the studio
     void studio(float dt);                     // the menus' picture: the car turning in a dark room
@@ -56,6 +57,7 @@ private:
     bool blur_ = true;
     std::vector<CarInfo> cars_;
     int started_ = 1;
+    bool startedSafe_ = false;
     int quality_ = 1, car_ = -1, weather_ = -1, tod_ = -1;
     bool inStudio_ = false;
     std::vector<Preset> base_;                 // as loaded, before any mixing

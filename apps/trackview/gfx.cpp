@@ -47,7 +47,8 @@ namespace gfx {
 
 #if defined(RR_ES3)
 int gDetail = 2;
-bool gHalf = true, gKinds = true;
+bool gHalf = true, gKinds = true, gSafe = false;
+std::string gTrouble;
 #endif
 std::function<void(const char*)> loadTick;
 
@@ -96,6 +97,7 @@ typedef void (*InvalidateFn)(unsigned, int, const unsigned*);
 typedef void (*TexMsFn)(unsigned, unsigned, unsigned, unsigned, int, int);
 TexMsFn framebufferTexture2DMultisample;  // (EXT_multisampled_render_to_texture; null without it)
 InvalidateFn invalidateFramebuffer;  // (a tile renderer need not write out what nobody reads)
+bool clearInstead = false;            // (what will be drawn over is cleared, not invalidated)
 #endif
 typedef void (*BufferDataFn)(unsigned, ptrdiff_t, const void*, unsigned);
 typedef void (*BufferSubDataFn)(unsigned, ptrdiff_t, ptrdiff_t, const void*);
@@ -142,7 +144,11 @@ bool load() {
         if (e && !std::strcmp(e, "GL_KHR_texture_compression_astc_ldr")) astc = compressedTexImage2D != nullptr;
         if (e && !std::strcmp(e, "GL_EXT_texture_compression_astc_decode_mode")) astcDecodeMode = true;
     }
-    framebufferTexture2DMultisample = one && two ? (TexMsFn)glfwGetProcAddress("glFramebufferTexture2DMultisampleEXT") : nullptr;
+    // (Adreno, in Snapdragon phones: a clear is as cheap there and better trodden than telling it to forget)
+    const char* chip = (const char*)((const unsigned char* (*)(unsigned))glfwGetProcAddress("glGetString"))(0x1F01 /* RENDERER */);
+    TraceLog(LOG_INFO, "RRGO graphics chip: %s%s", chip ? chip : "?", gSafe ? ", safe graphics" : "");
+    clearInstead = gSafe || (chip && std::strstr(chip, "Adreno"));
+    framebufferTexture2DMultisample = one && two && !gSafe ? (TexMsFn)glfwGetProcAddress("glFramebufferTexture2DMultisampleEXT") : nullptr;
     if (!drawElements || !invalidateFramebuffer || !bufferData || !bufferSubData || !bindBuffer) return false;
 #else
     if (!multiDrawElementsBaseVertex || !bufferData || !bufferSubData || !bindBuffer) return false;
@@ -1783,7 +1789,7 @@ std::string forPhone(const char* src, bool fragment) {
     const size_t eol = s.find('\n');
     s.replace(0, eol + 1, std::string("#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DShadow;\n") +
                               "#define PHONE " + std::to_string(3 - gDetail) + "\n");
-    if (!gHalf || !gKinds)
+    if (!gHalf || !gKinds || gSafe)
         for (size_t at = 0; (at = s.find("mediump", at)) != std::string::npos;) s.replace(at, 7, "highp");
     // The passes after the scene read targets of which only a part may be in use (Renderer::resize). They go on thinking in
     // 0..1 of the picture: every look at a texture is moved into its part here, and kept from what lies beside it.
@@ -1799,7 +1805,8 @@ std::string forPhone(const char* src, bool fragment) {
             for (size_t k = 0; (k = s.find(look, k)) != std::string::npos; k += part.size()) s.replace(k, look.size(), part);
             at = end;
         }
-        s.insert(s.find("#define PHONE"), "vec4 partOf(sampler2D s, vec4 part, vec2 uv) { return texture(s, min(uv - uv * part.xy, 1.0 - part.zw)); }\n");
+        // (not a function: textures of two precisions are looked at with it, and not every compiler lets one be handed over as the other)
+        s.insert(s.find("#define PHONE"), "#define partOf(s, part, uv) texture(s, min((uv) - (uv) * (part).xy, 1.0 - (part).zw))\n");
     }
     return s;
 }
@@ -1816,6 +1823,24 @@ void main() {
     gl_Position = mvp * vec4(vertexPosition, 1.0);
 }
 )";
+// What the compiler says against a shader.
+std::string whyNot(const std::string& vs, const std::string& fs) {
+    const auto create = (unsigned (*)(unsigned))glfwGetProcAddress("glCreateShader");
+    const auto source = (void (*)(unsigned, int, const char* const*, const int*))glfwGetProcAddress("glShaderSource");
+    const auto compile = (void (*)(unsigned))glfwGetProcAddress("glCompileShader");
+    const auto log = (void (*)(unsigned, int, int*, char*))glfwGetProcAddress("glGetShaderInfoLog");
+    const auto drop = (void (*)(unsigned))glfwGetProcAddress("glDeleteShader");
+    if (!create || !source || !compile || !log || !drop) return "";
+    std::string out;
+    for (const auto& [kind, text] : {std::pair<unsigned, const std::string*>{0x8B31, &vs}, {0x8B30, &fs}}) {
+        const unsigned id = create(kind);
+        const char* p = text->c_str();
+        char said[600] = "";
+        source(id, 1, &p, nullptr), compile(id), log(id, sizeof said, nullptr, said), drop(id);
+        out += said;
+    }
+    return out.empty() ? "does not link" : out;
+}
 Shader loadProgram(const char* vs, const char* fs) {
     gfx::tick("graphics");
 #if !defined(__ANDROID__)
@@ -1825,7 +1850,28 @@ Shader loadProgram(const char* vs, const char* fs) {
         std::ofstream(std::string(dir) + "/" + std::to_string(n++) + ".frag") << forPhone(fs, true);
     }
 #endif
-    return LoadShaderFromMemory(forPhone(vs ? vs : kPassVS, false).c_str(), forPhone(fs, true).c_str());
+    std::string v = forPhone(vs ? vs : kPassVS, false), f = forPhone(fs, true);
+#if !defined(__ANDROID__)
+    static const bool spoil = std::getenv("RR_SPOIL_SHADERS") != nullptr;  // for trying what follows
+    if (spoil && f.find("mediump") != std::string::npos) f += "mediump float a = b;\n";
+#endif
+    Shader s = LoadShaderFromMemory(v.c_str(), f.c_str());
+    if (s.id && s.id != rlGetShaderIdDefault()) return s;
+    // This chip's compiler does not take it. raylib leaves program 0, with which nothing is drawn at all. Once more in full
+    // precision, and then raylib's own, which shows at least a plain picture.
+    static int n = 0;
+    const std::string why = whyNot(v, f);
+    for (std::string* t : {&v, &f})
+        for (size_t at = 0; (at = t->find("mediump", at)) != std::string::npos;) t->replace(at, 7, "highp");
+#if !defined(__ANDROID__)
+    if (spoil) f = f.substr(0, f.rfind("highp float a = b;"));
+#endif
+    s = LoadShaderFromMemory(v.c_str(), f.c_str());
+    const bool ok = s.id && s.id != rlGetShaderIdDefault();
+    if (!ok) s = LoadShaderFromMemory(nullptr, nullptr);
+    TraceLog(LOG_WARNING, "RRGO: shader trouble %d, %s: %s", ++n, ok ? "full precision works" : "FAILED", why.c_str());
+    if (n <= 6) gTrouble += std::string(ok ? "(full precision works) " : "(failed) ") + why.substr(0, 300) + "\n";
+    return s;
 }
 #else
 Shader loadProgram(const char* vs, const char* fs) { return LoadShaderFromMemory(vs, fs); }
@@ -3581,7 +3627,7 @@ void Renderer::endScene() {
         gl::blitFramebuffer(0, 0, w_, h_, 0, 0, w_, h_, gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT, gl::NEAREST);
 #if defined(RR_ES3)
         const unsigned done[2] = {gl::COLOR_ATTACHMENT0, gl::DEPTH_ATTACHMENT};
-        gl::invalidateFramebuffer(gl::READ_FRAMEBUFFER, 2, done);
+        if (!gl::clearInstead) gl::invalidateFramebuffer(gl::READ_FRAMEBUFFER, 2, done);
 #endif
     }
     rlDisableFramebuffer();
@@ -3590,8 +3636,19 @@ void Renderer::endScene() {
 // All of the target that is open will be drawn over: a tile renderer need not fetch what was in it.
 static void forget() {
 #if defined(RR_ES3)
+    if (gl::clearInstead) {
+        rlClearScreenBuffers();
+        return;
+    }
     const unsigned old = gl::COLOR_ATTACHMENT0;
     gl::invalidateFramebuffer(gl::FRAMEBUFFER, 1, &old);
+#endif
+}
+
+// The window before the picture goes over all of it: what a tile holds must never be left over from another.
+static void wipeWindow() {
+#if defined(RR_ES3)
+    rlClearScreenBuffers();
 #endif
 }
 
@@ -3823,6 +3880,7 @@ void Renderer::present(int x, int y, int width, int height) {
     SetShaderValueTexture(tm, uloc(tm, "bloomTex"), Texture2D{bloomTex, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16});
     // render targets are stored bottom-up
     if (!tv) {
+        wipeWindow();
         DrawTexturePro(t, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
         covers(true);
         EndShaderMode();
@@ -3838,6 +3896,7 @@ void Renderer::present(int x, int y, int width, int height) {
         set2(upscale_, "texel", 1.0f / w_, 1.0f / h_);
         set1(upscale_, "sharp", P.upscale);
         setPart(upscale_, "texture0", ldr_.tex);
+        wipeWindow();
         BeginShaderMode(upscale_);
         DrawTexturePro(Texture2D{ldr_.tex, w_, h_, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8}, {0, 0, (float)w_, (float)-h_}, {(float)x, (float)y, (float)width, (float)height}, {0, 0}, 0, WHITE);
         covers(true);

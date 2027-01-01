@@ -65,7 +65,7 @@ bool View::init(const rr::Track& track, const rr::CarParams& car, const std::str
     r.budget.compact = quality <= 1;
     r.budget.lights = quality == 0 ? 3 : quality == 1 ? 6 : 12;
     r.budget.keepCars = quality > 0 ? 3 : 1;  // (some 65 MB each)
-    setQuality(quality), started_ = quality_;
+    setQuality(quality), started_ = quality_, startedSafe_ = gfx::gSafe;
     if (!r.init(track, 1, assets, err)) return false;
     base_ = r.presets();
 
@@ -111,6 +111,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "farwhole") t.farWhole = v > 0, t.farMap = v > 0 ? 2048 : 1024;  // (0: the far shadow map follows the camera)
     else if (what == "nearevery") t.nearEvery = std::max(1, (int)v);  // (1: the near shadows are drawn every frame)
     else if (what == "half") gfx::gHalf = v > 0;
+    else if (what == "safe") gfx::gSafe = v > 0;
     else if (what == "kinds") gfx::gKinds = v > 0;
     else if (what == "mips") gfx::gMips = v > 0;  // (whatever the level; before the textures load)
 }

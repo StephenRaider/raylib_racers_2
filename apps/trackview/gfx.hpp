@@ -19,6 +19,8 @@ inline void tick(const char* step) { if (loadTick) loadTick(step); }
 
 #if defined(RR_ES3)
 extern int gDetail;  // what a phone's shaders leave out: 2 nothing much .. 0 most (Renderer::setBudget)
+extern bool gSafe;             // before Renderer::init: only the plainest ways of OpenGL, for a chip that shows nonsense
+extern std::string gTrouble;   // what its compiler said against our shaders (nothing, if all is well)
 extern bool gHalf, gKinds;  // for measuring, before Renderer::init: false: shaders in full precision; one scene shader for all materials
 // (every extra sample of a slanting texture is paid for on a phone; few are seen on its small screen)
 inline TextureFilter aniso(TextureFilter f) { return gDetail <= 1 && f > TEXTURE_FILTER_ANISOTROPIC_4X ? TEXTURE_FILTER_ANISOTROPIC_4X : f; }
