@@ -24,6 +24,30 @@ def cover(tri, w, h):
     return np.asarray(im)
 
 
+def clear(t, used, gap, pad):
+    """Which triangles lie on the sheet and off everything that is already there."""
+    from scipy.ndimage import binary_dilation
+    taken = binary_dilation(used, gap)
+    size = len(used)
+    ok = (t.min((1, 2)) >= pad) & (t.max((1, 2)) <= size - pad - 1)
+    w = np.array([(a, b, 6 - a - b) for a in range(7) for b in range(7 - a)]) / 6.0
+    p = np.clip(np.einsum("kc,fcd->fkd", w, t), 0, size - 1).astype(int)
+    return ok & ~taken[p[..., 1], p[..., 0]].any(1)
+
+
+def joined(v, f):
+    """The separate pieces of a set of triangles."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    if not len(f):
+        return []
+    _, at = np.unique(np.round(v[f.ravel()] * 2e4).astype(np.int64), axis=0, return_inverse=True)
+    g = at.ravel().reshape(-1, 3)
+    n = g.max() + 1
+    c = connected_components(coo_matrix((np.ones(2 * len(g)), (np.r_[g[:, 0], g[:, 1]], np.r_[g[:, 1], g[:, 2]])), (n, n)), directed=False)[1][g[:, 0]]
+    return [np.flatnonzero(c == k) for k in np.unique(c)]
+
+
 def lay(v, f, part, side, comp, size):
     """-> uv of each corner [faces, 3, 2] in texels (origin top left), islands [(label, box)], texels a metre."""
     from scipy.ndimage import binary_dilation
@@ -50,7 +74,7 @@ def lay(v, f, part, side, comp, size):
     # the big views have fixed places, the same on every car: where the sheet's row is that height 0 (or the middle line) lies on
     for name, row, small in (("left", 1.07, 1.0), ("right", 2.14, 1.0), ("top", 2.90, 1.0), ("under", 4.02, 0.5)):
         s = AXES.index(name)
-        mine = [c for c in sorted(where, key=lambda c: -area[c]) if side[where[c][0]] == s and part[where[c][0]] == "body"]
+        mine = [c for c in sorted(where, key=lambda c: -np.prod(np.ptp(uv[where[c]], (0, 1)))) if side[where[c][0]] == s and part[where[c][0]] == "body"]
         sa = RIGHT[name][1]
         o = np.array([size / 2 - at_z * sa * K * small if small == 1 else size * 0.25 - at_z * sa * K * small, row * K])
         for c in mine:
@@ -66,8 +90,25 @@ def lay(v, f, part, side, comp, size):
                 if not (binary_dilation(m, gap) & box).any():
                     break
             else:
-                spare.append(c)
-                continue
+                # most of it can stay where it belongs: what would lie on a neighbour is cut off and laid elsewhere
+                keep = clear(uv[where[c]] * small + o, used, gap, pad) if area[c] > 0.03 else None
+                if keep is None or keep.mean() < 0.3:
+                    spare.append(c)
+                    continue
+                pieces = [where[c][keep][g] for g in joined(v, f[where[c][keep]])]
+                off = [where[c][~keep][g] for g in joined(v, f[where[c][~keep]])]
+                pieces.sort(key=lambda p: -len(p))
+                where[c] = pieces[0]
+                for p in pieces[1:] + off:
+                    new = len(area)
+                    where[new] = p
+                    area = np.append(area, 0.0)        # (no second try at a place among the big views)
+                    spare.append(new)
+                t = uv[where[c]] * small + o
+                lo_ = np.floor(t.min((0, 1))).astype(int) - pad
+                hi_ = np.ceil(t.max((0, 1))).astype(int) + pad + 1
+                m = cover(t - lo_, *(hi_ - lo_))
+                box = used[lo_[1]:hi_[1], lo_[0]:hi_[0]]
             box |= m
             uv[where[c]] = t
         if name == "top" and len(mine):                # (nothing is laid inside the cockpit or between the pods)
