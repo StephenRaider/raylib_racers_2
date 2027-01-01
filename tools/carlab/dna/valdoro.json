@@ -7,7 +7,6 @@
   "colours": {"primary": "#cf1016", "second": "#f6f4f0", "accent": "#ffd21f", "dark": "#100e10", "ink": "#ffffff", "deep": "#a30b12"},
   "livery_language": "Italian drama: red all over, a black belly that sweeps up to the tail, a white flash behind the driver.",
   "tendencies": {"nose": "slim, with a step and ridges", "pods": "high and deeply undercut", "engine cover": "tight, with a fin", "wings": "many narrow elements"},
-  "evolution": {"2010": "red and white halves", "2014": "darker red, gold numbers", "2022": "red and black, sharp edges", "2026": "the white flash returns"},
   "generations": {
     "2013": {
       "nose": {"tip_z": 2.9, "tip_y": 0.465, "tip_h": 0.095, "tip_w": 0.3, "top_mid": 0.6, "under": 0.425, "mid_w": 0.325, "round": 7.0, "step": 0.045, "ridge": 0.0, "blunt": 0.005, "plan": 0.14, "plan_n": 2.1},

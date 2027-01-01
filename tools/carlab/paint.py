@@ -1,5 +1,6 @@
 """The paint: a picture for the whole car, worked out texel by texel from where each texel sits on the car, so that stripes and
 letters run on across panels and seams."""
+import json
 import os
 
 import numpy as np
@@ -177,6 +178,40 @@ def badge_nightjar():
     return draw((570, 310), f)
 
 
+def _shapes(size, polys, holes=()):
+    return draw(size, lambda d, k: [d.polygon([(x * k, y * k) for x, y in q], fill=f) for f, qs in ((255, polys), (0, holes)) for q in qs])
+
+
+def badge(team):
+    """The teams' signs: ours to draw, one simple idea each."""
+    if team in ("Thornbury", "Valdoro", "Nightjar"):
+        return {"Thornbury": badge_thornbury, "Valdoro": badge_valdoro, "Nightjar": badge_nightjar}[team]()
+    if team == "Silberwald":     # three firs
+        fir = lambda x, y, s: [[(x, y), (x + 46 * s, y + 90 * s), (x - 46 * s, y + 90 * s)], [(x, y + 50 * s), (x + 62 * s, y + 160 * s), (x - 62 * s, y + 160 * s)], [(x - 9 * s, y + 158 * s), (x + 9 * s, y + 158 * s), (x + 9 * s, y + 195 * s), (x - 9 * s, y + 195 * s)]]
+        return _shapes((340, 260), fir(170, 8, 1.25) + fir(66, 72, 0.9) + fir(274, 72, 0.9))
+    if team == "Kingsmere":      # a crown over water
+        return _shapes((320, 260), [[(20, 50), (92, 120), (160, 16), (228, 120), (300, 50), (270, 180), (50, 180)], [(50, 200), (270, 200), (262, 224), (58, 224)]])
+    if team == "Aldermoor":      # an A like a gable
+        return _shapes((300, 280), [[(150, 8), (292, 272), (216, 272), (150, 140), (84, 272), (8, 272)], [(150, 176), (190, 256), (110, 256)]])
+    if team == "Vayura":         # wind: three curls, one over another
+        def f(d, k):
+            for i, (y, w) in enumerate(((60, 250), (120, 300), (180, 200))):
+                d.line([(10 * k, y * k), (w * k, y * k)], fill=255, width=22 * k)
+                d.arc([(w - 42) * k, (y - 73) * k, (w + 42) * k, (y + 11) * k] if i < 2 else [(w - 42) * k, (y - 11) * k, (w + 42) * k, (y + 73) * k], *((-120, 90) if i < 2 else (-90, 120)), fill=255, width=22 * k)
+        return draw((360, 270), f)
+    if team == "Edelmatt":       # a peak with its snow line
+        return _shapes((340, 240), [[(170, 8), (332, 232), (8, 232)]], [[(96, 130), (138, 158), (168, 124), (204, 162), (244, 130), (250, 142), (206, 184), (168, 146), (138, 180), (88, 142)]])
+    if team == "Falconara":      # a falcon's head in four cuts
+        return _shapes((320, 280), [[(20, 120), (120, 20), (250, 30), (306, 110), (236, 104), (200, 150), (120, 130)], [(30, 140), (112, 148), (190, 168), (150, 200), (40, 176)], [(60, 196), (150, 214), (120, 262), (80, 236)]], [[(190, 62), (222, 72), (196, 84)]])
+    if team == "Harimau":        # a claw's four marks
+        return _shapes((300, 280), [[(20 + 66 * i, 20 + 10 * abs(i - 1.5)), (62 + 66 * i, 12 + 10 * abs(i - 1.5)), (52 + 62 * i, 170), (30 + 58 * i, 270 - 14 * abs(i - 1.5))] for i in range(4)])
+    # Zarya: the sun half up
+    a = np.linspace(np.pi, 2 * np.pi, 8)
+    rays = [[(170 + r * np.cos(u + o), 200 + r * np.sin(u + o)) for r, o in ((84, -0.13), (165, 0), (84, 0.13))] for u in a]
+    half = [(170 + 66 * np.cos(u), 200 + 66 * np.sin(u)) for u in np.linspace(np.pi, 2 * np.pi, 30)]
+    return _shapes((340, 230), rays + [half, [(6, 210), (334, 210), (334, 224), (6, 224)]])
+
+
 # ---- partners, all invented: a sign, a name, sometimes a line below, sometimes on a plate
 
 def _poly(*ps, size=(200, 200)):
@@ -216,17 +251,96 @@ def _coin(d, k):
     d.polygon([(x * k, y * k) for x, y in ((100, 42), (142, 152), (118, 152), (100, 100), (82, 152), (58, 152))], fill=0)
 
 
+def _gear(d, k):
+    for a in np.arange(10) * np.pi / 5:
+        q = lambda r, o: ((100 + r * np.cos(a + o)) * k, (100 + r * np.sin(a + o)) * k)
+        d.polygon([q(70, -0.2), q(97, -0.12), q(97, 0.12), q(70, 0.2)], fill=255)
+    d.ellipse([c * k for c in (26, 26, 174, 174)], fill=255)
+    d.ellipse([c * k for c in (66, 66, 134, 134)], fill=0)
+
+
+def _disc(d, k):
+    d.ellipse([c * k for c in (4, 4, 196, 196)], fill=255)
+    d.ellipse([c * k for c in (62, 62, 138, 138)], fill=0)
+    for a in np.arange(9) * np.pi / 4.5:
+        x, y = 100 + 67 * np.cos(a), 100 + 67 * np.sin(a)
+        d.ellipse([c * k for c in (x - 9, y - 9, x + 9, y + 9)], fill=0)
+
+
+def _dial(d, k):
+    d.ellipse([c * k for c in (6, 6, 194, 194)], outline=255, width=20 * k)
+    d.line([(100 * k, 44 * k), (100 * k, 104 * k), (144 * k, 128 * k)], fill=255, width=17 * k)
+
+
+def _bean(d, k):
+    d.ellipse([c * k for c in (34, 4, 166, 196)], fill=255)
+    y = np.linspace(0, 200, 40)
+    d.line([((100 + 22 * np.sin(v / 200 * 2 * np.pi)) * k, v * k) for v in y], fill=0, width=15 * k)
+
+
+def _chip(d, k):
+    a = np.arange(6) * np.pi / 3 + np.pi / 6
+    for r, f in ((98, 255), (70, 0), (46, 255)):
+        d.polygon([((100 + r * np.cos(u)) * k, (100 + r * np.sin(u)) * k) for u in a], fill=f)
+
+
+def _bridge(d, k):
+    d.rectangle([c * k for c in (4, 52, 196, 84)], fill=255)
+    d.rectangle([c * k for c in (4, 84, 196, 156)], fill=255)
+    for x in (22, 110):
+        d.pieslice([c * k for c in (x, 96, x + 68, 216)], 180, 360, fill=0)
+
+
+def _drop(d, k):
+    t = np.linspace(0, 2 * np.pi, 80)
+    d.polygon([((100 + 68 * np.sin(u) * np.sin(u / 2) ** 1.4) * k, (104 - 96 * np.cos(u)) * k) for u in t], fill=255)
+    d.polygon([(x * k, y * k) for x, y in ((56, 150), (150, 84), (154, 112), (76, 176))], fill=0)
+
+
+def _tails(d, k):
+    for i in range(3):
+        d.polygon([(x * k, y * k) for x, y in ((8 + 62 * i, 190), (60 + 50 * i, 10 + 22 * i), (104 + 46 * i, 10 + 22 * i), (62 + 62 * i, 190))], fill=255)
+
+
+def _bars(d, k):
+    for i, h in enumerate((60, 120, 186, 104, 150, 50)):
+        d.rounded_rectangle([c * k for c in (6 + 33 * i, 100 - h / 2, 28 + 33 * i, 100 + h / 2)], 10 * k, fill=255)
+
+
 SIGNS = {
-    "nordwind": lambda: _poly(((6, 190), (66, 10), (106, 10), (46, 190)), ((92, 190), (152, 10), (192, 10), (132, 190))),
-    "solaria": lambda: draw((200, 200), _sun), "orbis": lambda: draw((200, 200), _orbit), "meridio": lambda: draw((200, 200), _globe),
-    "voltara": lambda: _poly(((118, 4), (30, 112), (86, 112), (62, 196), (100, 150), (128, 92), (80, 92)), ((176, 30), (128, 92), (150, 92), (112, 172), (190, 76), (150, 76))),
-    "kestrel": lambda: _poly(((4, 40), (196, 20), (110, 86), (60, 84)), ((40, 98), (150, 84), (92, 134), (70, 134)), ((72, 146), (114, 136), (84, 184))),
-    "halcyon": lambda: draw((200, 200), _wave), "aurelia": lambda: draw((200, 200), _coin),
+    "skornvik": lambda: _poly(((6, 190), (66, 10), (106, 10), (46, 190)), ((92, 190), (152, 10), (192, 10), (132, 190))),
+    "solvenna": lambda: draw((200, 200), _sun), "orvellan": lambda: draw((200, 200), _orbit), "meridio": lambda: draw((200, 200), _globe),
+    "zevanto": lambda: _poly(((118, 4), (30, 112), (86, 112), (62, 196), (100, 150), (128, 92), (80, 92)), ((176, 30), (128, 92), (150, 92), (112, 172), (190, 76), (150, 76))),
+    "hexwerk": lambda: _poly(((4, 40), (196, 20), (110, 86), (60, 84)), ((40, 98), (150, 84), (92, 134), (70, 134)), ((72, 146), (114, 136), (84, 184))),
+    "halcyra": lambda: draw((200, 200), _wave), "aurenza": lambda: draw((200, 200), _coin),
     "tessaro": lambda: _poly(((100, 4), (196, 100), (100, 196), (4, 100), (52, 100), (100, 148), (148, 100), (100, 52), (64, 88), (30, 74))),
+    "petravane": lambda: draw((200, 200), _drop), "vermello": lambda: _poly(((6, 104), (46, 74), (82, 118), (168, 14), (196, 40), (84, 184))), "brackmere": lambda: draw((200, 200), _bridge),
+    "indrava": lambda: draw((200, 200), _tails), "kelvanta": lambda: draw((200, 200), _chip), "fenwold": lambda: draw((200, 200), _gear), "mirevox": lambda: draw((200, 200), _bars),
+    "rovante": lambda: _poly(((100, 6), (192, 92), (148, 92), (100, 48), (52, 92), (8, 92)), ((100, 84), (192, 170), (148, 170), (100, 126), (52, 170), (8, 170))),
+    "glidanol": lambda: _poly(((100, 4), (196, 60), (196, 140), (100, 196), (100, 150), (154, 118), (154, 82), (100, 50)), ((84, 60), (84, 140), (14, 100))),
+    "quillix": lambda: _poly(((180, 6), (60, 60), (18, 192), (40, 192), (62, 130), (120, 118), (100, 104), (150, 84), (132, 74))), "frenoro": lambda: draw((200, 200), _disc),
+    "tidoro": lambda: draw((200, 200), _dial), "brunaldi": lambda: draw((200, 200), _bean), "lindqvar": lambda: _poly(((100, 6), (196, 190), (132, 190), (100, 120), (68, 190), (4, 190))),
 }
-NAMES = {"nordwind": ("NORDWIND", "Montserrat", dict(weight=800), "AIR CARGO"), "solaria": ("solaria", "Montserrat", dict(weight=700), "solar power"), "orbis": ("ORBIS", "ArchivoBlack-Regular", {}, "BUSINESS TRAVEL"),
-         "meridio": ("MERIDIO", "ArchivoBlack-Regular", {}, "TELECOM"), "voltara": ("VOLTARA", "Audiowide-Regular", {}, "ELECTRIC"), "kestrel": ("KESTREL", "SairaCondensed-Black", {}, "POWER TOOLS"),
-         "halcyon": ("halcyon", "Montserrat", dict(weight=600), "hotels"), "aurelia": ("Banca Aurelia", "PlayfairDisplay", dict(weight=800), "dal 1871"), "tessaro": ("TESSARO", "SairaCondensed-Black", dict(slant=0.25), "LUBRICANTS")}
+LETTERS = {"skornvik": ("Montserrat", dict(weight=800)), "solvenna": ("Montserrat", dict(weight=700)), "orvellan": ("ArchivoBlack-Regular", {}), "meridio": ("ArchivoBlack-Regular", {}), "zevanto": ("Audiowide-Regular", {}),
+           "hexwerk": ("SairaCondensed-Black", {}), "halcyra": ("Montserrat", dict(weight=600)), "aurenza": ("PlayfairDisplay", dict(weight=800)), "tessaro": ("SairaCondensed-Black", dict(slant=0.25)),
+           "petravane": ("Montserrat", dict(weight=900)), "vermello": ("RacingSansOne-Regular", {}), "brackmere": ("Cinzel", dict(weight=900)), "indrava": ("Montserrat", dict(weight=900, slant=0.2)), "kelvanta": ("Audiowide-Regular", {}),
+           "rovante": ("SairaCondensed-Black", dict(slant=0.2)), "fenwold": ("SairaCondensed-Black", {}), "mirevox": ("ArchivoBlack-Regular", {}), "glidanol": ("SairaCondensed-Bold", {}), "quillix": ("Audiowide-Regular", {}),
+           "frenoro": ("ArchivoBlack-Regular", dict(slant=0.15)), "tidoro": ("Cinzel", dict(weight=700)), "brunaldi": ("PlayfairDisplay", dict(weight=900)), "lindqvar": ("Montserrat", dict(weight=700))}
+BRANDS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "brands.json")))["brands"]
+SEEN = set()      # the brands on the car that is being painted
+
+
+def may_share(team, year=2013):
+    """The brand book's rules, for everything that was painted: complains by name."""
+    on = {n: BRANDS[n] for n in SEEN}
+    bad = [f"{n} is {b['title_of']}'s title partner" for n, b in on.items() if b["title_of"] not in (None, team)]
+    bad += [f"{n} was founded in {b['founded']}" for n, b in on.items() if b["founded"] > year]
+    for a, x in on.items():
+        for b, y in on.items():
+            if a < b and (x["domain"] == y["domain"] or x["domain"] in y["rivals"] or y["domain"] in x["rivals"]):
+                bad.append(f"{a} ({x['domain']}) beside {b} ({y['domain']})")
+    assert not bad, f"{team}: " + "; ".join(bad)
+    assert any(b["title_of"] == team for b in on.values()), f"{team} has no title partner"
 
 
 def fit(im, h):
@@ -236,7 +350,8 @@ def fit(im, h):
 def logo(name, ink, hue=None, sub=False, plate=None, edge=None, sign=True, stack=False, text=True):
     """A partner in full colour: ink for the name, hue for the sign; plate = the colour of a slanted plate behind, edge = its rim."""
     hue = ink if hue is None else hue
-    text_, font, how, line = NAMES[name]
+    SEEN.add(name)
+    (font, how), text_, line = LETTERS[name], BRANDS[name]["name"], BRANDS[name]["line"]
     parts = []                                         # (picture, colour, x, y)
     W = fit(word(text_, font, **how), 150)
     if sub:

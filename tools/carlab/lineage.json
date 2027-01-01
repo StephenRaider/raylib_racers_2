@@ -1,0 +1,310 @@
+{
+ "about": "One name for each team from 2010 to 2026. What changes is who owns it, who pays and what it wears; the real team in 'follows' says whose path and colours each stretch takes after. For our own planning: real names never appear in the game.",
+ "grid": "The real grid had 11 teams in 2013 and has 11 in 2026, and between the two at most one came or went at a time, so 11 names cover all of it with two compromises (Harimau, Zarya).",
+ "teams": {
+  "Thornbury": [
+   {
+    "from": 2010,
+    "to": 2010,
+    "follows": "Renault",
+    "owner": "a carmaker",
+    "colours": "yellow, black"
+   },
+   {
+    "from": 2011,
+    "to": 2015,
+    "follows": "Lotus (Renault until 2011)",
+    "owner": "an investment house that loves old racing cars",
+    "colours": "black, gold, red"
+   },
+   {
+    "from": 2016,
+    "to": 2020,
+    "follows": "Renault",
+    "owner": "the carmaker again",
+    "colours": "yellow, black"
+   },
+   {
+    "from": 2021,
+    "to": 2026,
+    "follows": "Alpine",
+    "owner": "the carmaker's sports car arm",
+    "colours": "blue, pink"
+   }
+  ],
+  "Valdoro": [
+   {
+    "from": 2010,
+    "to": 2013,
+    "follows": "Ferrari",
+    "owner": "the founding family",
+    "colours": "bright red, white panels"
+   },
+   {
+    "from": 2014,
+    "to": 2018,
+    "follows": "Ferrari",
+    "owner": "the founding family",
+    "colours": "red, white, black"
+   },
+   {
+    "from": 2019,
+    "to": 2023,
+    "follows": "Ferrari",
+    "owner": "the founding family",
+    "colours": "darker matt red, black"
+   },
+   {
+    "from": 2024,
+    "to": 2026,
+    "follows": "Ferrari",
+    "owner": "the founding family",
+    "colours": "red, white, a blue partner"
+   }
+  ],
+  "Nightjar": [
+   {
+    "from": 2010,
+    "to": 2015,
+    "follows": "Red Bull",
+    "owner": "an Austrian maker of motorbikes",
+    "colours": "navy turning violet, yellow, red"
+   },
+   {
+    "from": 2016,
+    "to": 2026,
+    "follows": "Red Bull",
+    "owner": "the same owner",
+    "colours": "matt navy, red, yellow"
+   }
+  ],
+  "Silberwald": [
+   {
+    "from": 2010,
+    "to": 2019,
+    "follows": "Mercedes (Brawn until 2009)",
+    "owner": "a German carmaker",
+    "colours": "silver, teal"
+   },
+   {
+    "from": 2020,
+    "to": 2021,
+    "follows": "Mercedes",
+    "owner": "the carmaker",
+    "colours": "black, teal"
+   },
+   {
+    "from": 2022,
+    "to": 2022,
+    "follows": "Mercedes",
+    "owner": "the carmaker",
+    "colours": "silver, teal"
+   },
+   {
+    "from": 2023,
+    "to": 2026,
+    "follows": "Mercedes",
+    "owner": "the carmaker",
+    "colours": "black running into silver, teal"
+   }
+  ],
+  "Kingsmere": [
+   {
+    "from": 2010,
+    "to": 2014,
+    "follows": "McLaren",
+    "owner": "its engineers and a Gulf fund",
+    "colours": "silver, red"
+   },
+   {
+    "from": 2015,
+    "to": 2016,
+    "follows": "McLaren",
+    "owner": "its engineers and a Gulf fund",
+    "colours": "graphite, red"
+   },
+   {
+    "from": 2017,
+    "to": 2026,
+    "follows": "McLaren",
+    "owner": "new management, the founder's colour",
+    "colours": "orange, then orange and blue, black"
+   }
+  ],
+  "Aldermoor": [
+   {
+    "from": 2010,
+    "to": 2013,
+    "follows": "Williams",
+    "owner": "the founding family",
+    "colours": "navy, white"
+   },
+   {
+    "from": 2014,
+    "to": 2018,
+    "follows": "Williams",
+    "owner": "the founding family",
+    "colours": "white, with stripes in navy, sky blue and red"
+   },
+   {
+    "from": 2019,
+    "to": 2026,
+    "follows": "Williams",
+    "owner": "sold to an investment fund in 2020",
+    "colours": "light blue and white, then deep blue"
+   }
+  ],
+  "Vayura": [
+   {
+    "from": 2010,
+    "to": 2016,
+    "follows": "Force India",
+    "owner": "an Indian airline owner",
+    "colours": "white, saffron, green"
+   },
+   {
+    "from": 2017,
+    "to": 2020,
+    "follows": "Force India, then Racing Point",
+    "owner": "bought by a clothing billionaire in 2018",
+    "colours": "pink, white"
+   },
+   {
+    "from": 2021,
+    "to": 2026,
+    "follows": "Aston Martin",
+    "owner": "the same owner, with a sports car maker",
+    "colours": "dark green, lime"
+   }
+  ],
+  "Edelmatt": [
+   {
+    "from": 2010,
+    "to": 2012,
+    "follows": "Sauber",
+    "owner": "its Swiss founder",
+    "colours": "white, black"
+   },
+   {
+    "from": 2013,
+    "to": 2014,
+    "follows": "Sauber",
+    "owner": "its Swiss founder",
+    "colours": "graphite, white, red"
+   },
+   {
+    "from": 2015,
+    "to": 2017,
+    "follows": "Sauber",
+    "owner": "Swiss investors",
+    "colours": "blue, yellow"
+   },
+   {
+    "from": 2018,
+    "to": 2023,
+    "follows": "Alfa Romeo Sauber, then Alfa Romeo",
+    "owner": "Swiss investors with an Italian carmaker's badge",
+    "colours": "white, dark red"
+   },
+   {
+    "from": 2024,
+    "to": 2025,
+    "follows": "Sauber (Stake, Kick)",
+    "owner": "being sold",
+    "colours": "black, bright green"
+   },
+   {
+    "from": 2026,
+    "to": 2026,
+    "follows": "Audi",
+    "owner": "a German carmaker",
+    "colours": "silver, black, red"
+   }
+  ],
+  "Falconara": [
+   {
+    "from": 2010,
+    "to": 2016,
+    "follows": "Toro Rosso",
+    "owner": "Nightjar's owner: its school team",
+    "colours": "night blue, red, gold"
+   },
+   {
+    "from": 2017,
+    "to": 2019,
+    "follows": "Toro Rosso",
+    "owner": "the same",
+    "colours": "mid blue, silver, red"
+   },
+   {
+    "from": 2020,
+    "to": 2023,
+    "follows": "AlphaTauri",
+    "owner": "the same, as a clothing label",
+    "colours": "navy, white"
+   },
+   {
+    "from": 2024,
+    "to": 2026,
+    "follows": "Racing Bulls (RB)",
+    "owner": "the same",
+    "colours": "white, blue, red"
+   }
+  ],
+  "Harimau": [
+   {
+    "from": 2010,
+    "to": 2014,
+    "follows": "Lotus Racing, then Caterham",
+    "owner": "a Malaysian airline man",
+    "colours": "green, yellow"
+   },
+   {
+    "from": 2015,
+    "to": 2015,
+    "follows": "nobody: Caterham had gone, Haas had not come",
+    "owner": "a year on a small budget (our compromise)",
+    "colours": "green, white"
+   },
+   {
+    "from": 2016,
+    "to": 2026,
+    "follows": "Haas",
+    "owner": "sold to a maker of machine tools",
+    "colours": "grey, black, red, later white, black, red"
+   }
+  ],
+  "Zarya": [
+   {
+    "from": 2010,
+    "to": 2014,
+    "follows": "Virgin, then Marussia",
+    "owner": "a group of friends, then a sports car maker",
+    "colours": "black, red, white"
+   },
+   {
+    "from": 2015,
+    "to": 2016,
+    "follows": "Manor",
+    "owner": "rescued by an energy trader",
+    "colours": "red and white, then blue, red, white"
+   },
+   {
+    "from": 2017,
+    "to": 2025,
+    "follows": "nobody: ten teams raced",
+    "owner": "keeps going at the back in its own colours (our compromise)",
+    "colours": "black, red, orange"
+   },
+   {
+    "from": 2026,
+    "to": 2026,
+    "follows": "Cadillac",
+    "owner": "an American carmaker",
+    "colours": "black on one side, white on the other"
+   }
+  ]
+ },
+ "left_out": "HRT (2010 to 2012), always last or near it: Zarya and Harimau stand for all three small teams of 2010.",
+ "source": "https://www.formula1.com/en/latest/article/the-family-tree-f1-11-teams-and-how-they-came-to-be.2QBA1PPMf0bC8mp2xxqZeq (read 2026-12-31); years of the three small teams of 2010 and all colours from general knowledge"
+}

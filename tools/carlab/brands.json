@@ -1,0 +1,345 @@
+{
+ "rules": [
+  "A title partner (title_of) is on its own team's car and on no other.",
+  "One brand of a trade (domain) to a car.",
+  "A car never carries two brands whose trades are rivals.",
+  "Names were looked up on the web on 2027-01-01 and no firm in the same trade turned up; that is not a trademark search, which must come before any sale.",
+  "A brand appears only from the year it was founded."
+ ],
+ "brands": {
+  "orvellan": {
+   "name": "ORVELLAN",
+   "title_of": "Thornbury",
+   "domain": "business travel",
+   "country": "Britain",
+   "founded": 1958,
+   "about": "Began with one booking desk at a London railway station; now moves staff and freight crews for half of Europe's firms. Came into racing to fly the teams' people, and stayed.",
+   "rivals": [
+    "airline",
+    "hotels"
+   ],
+   "line": "BUSINESS TRAVEL"
+  },
+  "meridio": {
+   "name": "MERIDIO",
+   "title_of": "Valdoro",
+   "domain": "telecoms",
+   "country": "Italy",
+   "founded": 1994,
+   "about": "Laid the first private phone lines through the Apennines, then built a mobile network round them. Red cars have carried its globe since its first year of profit.",
+   "rivals": [],
+   "line": "TELECOM"
+  },
+  "zevanto": {
+   "name": "ZEVANTO",
+   "title_of": "Nightjar",
+   "domain": "electric motorbikes",
+   "country": "Austria",
+   "founded": 2004,
+   "about": "Two engineers put a milk float's motor in a trail bike. Sells quiet, quick bikes to people who used to buy loud ones.",
+   "rivals": [],
+   "line": "ELECTRIC BIKES"
+  },
+  "petravane": {
+   "name": "PETRAVANE",
+   "title_of": "Silberwald",
+   "domain": "fuels",
+   "country": "Norway",
+   "founded": 1971,
+   "about": "Started with one North Sea platform and now earns more from hydrogen than from oil. Makes the team's fuel in its own laboratory.",
+   "rivals": [
+    "lubricants",
+    "solar power"
+   ],
+   "line": "FUELS + HYDROGEN"
+  },
+  "vermello": {
+   "name": "VERMELLO",
+   "title_of": "Kingsmere",
+   "domain": "mobile payments",
+   "country": "Portugal",
+   "founded": 2001,
+   "about": "Let market stalls in Lisbon take cards by telephone. Its red tick is on shop doors in forty countries.",
+   "rivals": [
+    "banking"
+   ],
+   "line": "PAYMENTS"
+  },
+  "brackmere": {
+   "name": "BRACKMERE",
+   "title_of": "Aldermoor",
+   "domain": "insurance",
+   "country": "Britain",
+   "founded": 1889,
+   "about": "Insured canal boats, then ships, then everything. The bridge in its sign still stands beside its first office.",
+   "rivals": [
+    "banking"
+   ],
+   "line": "INSURANCE SINCE 1889"
+  },
+  "indrava": {
+   "name": "INDRAVA",
+   "title_of": "Vayura",
+   "domain": "airline",
+   "country": "India",
+   "founded": 1987,
+   "about": "One turboprop between Pune and Goa grew into a long-haul fleet with saffron tails.",
+   "rivals": [
+    "business travel",
+    "air cargo"
+   ],
+   "line": "AIRWAYS"
+  },
+  "kelvanta": {
+   "name": "KELVANTA",
+   "title_of": "Edelmatt",
+   "domain": "computer chips",
+   "country": "Switzerland",
+   "founded": 1983,
+   "about": "Made timing chips for watchmakers; now its sensors sit in most cars on the road and all of them on the grid.",
+   "rivals": [
+    "software"
+   ],
+   "line": "SEMICONDUCTORS"
+  },
+  "rovante": {
+   "name": "ROVANTE",
+   "title_of": "Falconara",
+   "domain": "sports drinks",
+   "country": "Italy",
+   "founded": 1976,
+   "about": "A chemist's salt and lemon mix for cyclists on the Stelvio pass. Still tastes mostly of lemon.",
+   "rivals": [
+    "coffee"
+   ],
+   "line": "SPORTS DRINK"
+  },
+  "fenwold": {
+   "name": "FENWOLD",
+   "title_of": "Harimau",
+   "domain": "farm and building machines",
+   "country": "Malaysia",
+   "founded": 1965,
+   "about": "Repaired rubber-estate tractors, then built better ones. Yellow diggers, green tractors, hence the car.",
+   "rivals": [
+    "power tools"
+   ],
+   "line": "MACHINES"
+  },
+  "mirevox": {
+   "name": "MIREVOX",
+   "title_of": "Zarya",
+   "domain": "audio",
+   "country": "Latvia",
+   "founded": 1962,
+   "about": "Studio loudspeakers from Riga, loved by radio stations and later by anyone with headphones.",
+   "rivals": [],
+   "line": "AUDIO"
+  },
+  "tessaro": {
+   "name": "TESSARO",
+   "title_of": null,
+   "domain": "lubricants",
+   "country": "Italy",
+   "founded": 1949,
+   "about": "Gear oil from a garage in Modena. Supplies most gearboxes in the paddock.",
+   "rivals": [
+    "fuels"
+   ],
+   "line": "LUBRICANTS"
+  },
+  "glidanol": {
+   "name": "GLIDANOL",
+   "title_of": null,
+   "domain": "lubricants",
+   "country": "Germany",
+   "founded": 1931,
+   "about": "Tessaro's oldest rival: bearing grease for locomotives, then racing oil.",
+   "rivals": [
+    "fuels"
+   ],
+   "line": "RACING OIL"
+  },
+  "hexwerk": {
+   "name": "HEXWERK",
+   "title_of": null,
+   "domain": "power tools",
+   "country": "Germany",
+   "founded": 1926,
+   "about": "Wheel guns and wrenches. Every pit stop makes its noise.",
+   "rivals": [
+    "farm and building machines"
+   ],
+   "line": "POWER TOOLS"
+  },
+  "skornvik": {
+   "name": "SKORNVIK",
+   "title_of": null,
+   "domain": "air cargo",
+   "country": "Norway",
+   "founded": 1979,
+   "about": "Carried fish from Lofoten; now carries whole race teams between continents.",
+   "rivals": [
+    "airline"
+   ],
+   "line": "AIR CARGO"
+  },
+  "solvenna": {
+   "name": "solvenna",
+   "title_of": null,
+   "domain": "solar power",
+   "country": "Spain",
+   "founded": 2003,
+   "about": "Roof panels first, desert fields later. Runs the paddock's lights.",
+   "rivals": [
+    "fuels"
+   ],
+   "line": "solar power"
+  },
+  "halcyra": {
+   "name": "halcyra",
+   "title_of": null,
+   "domain": "hotels",
+   "country": "Greece",
+   "founded": 1968,
+   "about": "Small seaside hotels, never more than five floors.",
+   "rivals": [
+    "business travel"
+   ],
+   "line": "hotels"
+  },
+  "aurenza": {
+   "name": "Banca Aurenza",
+   "title_of": null,
+   "domain": "banking",
+   "country": "Italy",
+   "founded": 1871,
+   "about": "Lent to silk weavers, later to carmakers. Old, careful, fond of serif letters.",
+   "rivals": [
+    "mobile payments",
+    "insurance"
+   ],
+   "line": "dal 1871"
+  },
+  "quillix": {
+   "name": "quillix",
+   "title_of": null,
+   "domain": "software",
+   "country": "Estonia",
+   "founded": 2006,
+   "about": "Race strategy and payroll from the same program; nobody is sure which came first.",
+   "rivals": [
+    "computer chips"
+   ],
+   "line": "software"
+  },
+  "frenoro": {
+   "name": "FRENORO",
+   "title_of": null,
+   "domain": "brakes",
+   "country": "Italy",
+   "founded": 1961,
+   "about": "Carbon discs that glow orange at the end of every straight.",
+   "rivals": [],
+   "line": "BRAKES"
+  },
+  "tidoro": {
+   "name": "TIDORO",
+   "title_of": null,
+   "domain": "watches",
+   "country": "Switzerland",
+   "founded": 1912,
+   "about": "Pocket watches for railwaymen. Official timekeeper of several teams, never at the same hour.",
+   "rivals": [],
+   "line": "GENEVE"
+  },
+  "brunaldi": {
+   "name": "Brunaldi",
+   "title_of": null,
+   "domain": "coffee",
+   "country": "Italy",
+   "founded": 1938,
+   "about": "Espresso for night trains, now for night shifts in the garages.",
+   "rivals": [
+    "sports drinks"
+   ],
+   "line": "caffè"
+  },
+  "lindqvar": {
+   "name": "LINDQVAR",
+   "title_of": null,
+   "domain": "clothing",
+   "country": "Sweden",
+   "founded": 1954,
+   "about": "Jackets for lighthouse crews. Dresses the mechanics.",
+   "rivals": [],
+   "line": "OUTERWEAR"
+  },
+  "ardeo": {
+   "name": "ARDEO",
+   "title_of": null,
+   "domain": "tyres",
+   "country": "Italy",
+   "founded": 1907,
+   "about": "Supplies every team with the same tyres, and says so on each of them.",
+   "rivals": [],
+   "line": "TYRES"
+  },
+  "nubrava": {
+   "name": "NUBRAVA",
+   "title_of": null,
+   "domain": "cloud computing",
+   "country": "Ireland",
+   "founded": 2009,
+   "about": "Rents computers by the minute. Every team's wind-tunnel sums run on them by 2018.",
+   "rivals": [
+    "computer chips"
+   ],
+   "line": "CLOUD"
+  },
+  "wardenza": {
+   "name": "WARDENZA",
+   "title_of": null,
+   "domain": "cyber security",
+   "country": "Israel",
+   "founded": 2011,
+   "about": "Former army code-breakers who guard other people's passwords, and the pit wall's radio.",
+   "rivals": [],
+   "line": "CYBER SECURITY"
+  },
+  "kinovra": {
+   "name": "kinovra",
+   "title_of": null,
+   "domain": "film streaming",
+   "country": "Sweden",
+   "founded": 2012,
+   "about": "Films by post, then by wire. Made the racing series that filled the grandstands.",
+   "rivals": [],
+   "line": "streaming"
+  },
+  "bitvaro": {
+   "name": "BITVARO",
+   "title_of": null,
+   "domain": "digital coins",
+   "country": "Malta",
+   "founded": 2018,
+   "about": "An exchange for digital money. Very large on cars in 2021 and 2022, much smaller after.",
+   "rivals": [
+    "banking",
+    "mobile payments",
+    "insurance"
+   ],
+   "line": "EXCHANGE"
+  },
+  "rydello": {
+   "name": "rydello",
+   "title_of": null,
+   "domain": "food delivery",
+   "country": "Spain",
+   "founded": 2015,
+   "about": "Scooters with warm boxes. Half its riders want to be racing drivers.",
+   "rivals": [],
+   "line": "food, fast"
+  }
+ }
+}

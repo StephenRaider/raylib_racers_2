@@ -7,7 +7,6 @@
   "colours": {"primary": "#0c1238", "second": "#e01b2c", "accent": "#ffbf1a", "dark": "#070a1c", "ink": "#ffffff", "deep": "#2b1c6b"},
   "livery_language": "Young and loud: navy that turns violet, a yellow roll hoop, red feathers with yellow edges along the engine cover.",
   "tendencies": {"nose": "low, flat and wide-tipped", "pods": "low, sloping down to the floor", "engine cover": "shrink-wrapped", "wings": "curled, with a spoon at the back"},
-  "evolution": {"2010": "a single red wing", "2014": "feathers on the nose", "2022": "matt navy, large bird", "2026": "yellow takes over"},
   "generations": {
     "2013": {
       "nose": {"tip_z": 2.87, "tip_y": 0.425, "tip_h": 0.085, "tip_w": 0.36, "top_mid": 0.6, "under": 0.4, "mid_w": 0.345, "round": 7.5, "step": 0.02, "ridge": 0.0, "blunt": 0.005, "plan": 0.09, "plan_n": 2.7},

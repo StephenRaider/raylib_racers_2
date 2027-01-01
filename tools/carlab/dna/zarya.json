@@ -1,0 +1,30 @@
+{
+  "name": "Zarya",
+  "full_name": "Zarya Racing",
+  "country": "Latvia",
+  "number": [23, 24],
+  "philosophy": "Always last to the party and first to the track: cheap, light, cheerful.",
+  "colours": {"primary": "#111215", "second": "#ee2f1b", "accent": "#ffffff", "dark": "#0a0a0c", "ink": "#ffffff", "deep": "#ff6a3d"},
+  "livery_language": "Dawn: red rays that spread from the front of the car over black.",
+  "generations": {
+    "2013": {
+      "nose": {"tip_z": 2.85, "tip_y": 0.45, "tip_h": 0.095, "tip_w": 0.31, "top_mid": 0.6, "under": 0.375, "mid_w": 0.33, "round": 6.0, "step": 0.0, "ridge": 0.0, "blunt": 0.005, "plan": 0.06, "plan_n": 2.8},
+      "tub": {"square": 6.5, "vee": 0.22, "under_front": 0.35, "front_w": 0.355, "bulkhead_y": 0.638, "step_z": 0.36},
+      "airbox": {"w": 0.155, "h": 0.145, "n": 2.0, "tri": 0.0, "rake": -0.25, "y": 0.88, "splay": 0.45, "leg": 0.026},
+      "cover": {"y60": 0.94, "y110": 0.8, "y160": 0.625, "y205": 0.46, "w": 0.26, "tail_w": 0.085, "full": 1.05, "fin": 0.12},
+      "pods": {"inlet_z": 0.51, "out": 0.68, "top": 0.59, "top70": 0.465, "top115": 0.35, "top165": 0.3, "out70": 0.58, "out115": 0.41, "out165": 0.19, "undercut": 0.23, "knee": 0.455, "mouth": 0.34, "slope": 0.035, "slope_rear": 0.15, "n": 6.0, "sweep": 0.0, "lean": 0.06, "hump": 0.0, "belly": 0.005},
+      "exhaust": {"x": 0.415, "y": 0.33, "h": 0.074, "w": 0.095, "l": 0.3},
+      "gills": [],
+      "front_wing": {"flaps": 2, "cascade": 1, "arch": 0.014, "endplate": "curved", "chord": 0.295, "angle": 11, "rise": 0.082, "pylon_chord": 0.21, "sweep": 0.06},
+      "rear_wing": {"louvres": 4, "pylon": "twin", "spoon": 0.0, "chord": 0.26, "angle": 11, "waist": 0.025, "comb": 5, "notch": 0.075, "louvre_bend": 0.025, "bands": [0.22], "plate_end": -2.4, "notch_z": 0.18, "cup": 0.022, "seat": "low", "plate_low": 0.2},
+      "floor": {"slots": 2, "strakes": 2, "fence_gap": 0.065, "roof": 0.15, "skirt": 0.05},
+      "barge": {"kind": "single", "h": 0.35, "vane_rise": 0.0, "under": 1, "pod_vane": true, "vane_chord": 0.15},
+      "mirror": {"kind": "stalk", "x": 0.48, "y": 0.705, "w": 0.066, "h": 0.033, "square": 0.95},
+      "suspension": {"front_rod": "push", "rear_rod": "pull", "upper_front_y": 0.57, "anhedral": 0.02},
+      "extras": ["antennae", "t_tray"],
+      "rim": {"spokes": 5, "twin": 0.16, "dish": 0.055, "twist": 0.0, "colour": "#c3261a"},
+      "tail": {"y": 0.34, "h": 0.086, "w": 0.072, "n": 3.4, "n_top": 3.0, "end": -2.35, "light": [0.084, 0.096, 0.0], "frame": true},
+      "partners": ["mirevox", "tessaro", "quillix", "frenoro", "skornvik", "brunaldi", "hexwerk", "lindqvar", "halcyra"]
+    }
+  }
+}

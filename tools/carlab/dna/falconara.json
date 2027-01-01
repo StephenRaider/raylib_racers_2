@@ -1,0 +1,32 @@
+{
+  "name": "Falconara",
+  "full_name": "Scuderia Falconara",
+  "country": "Italy",
+  "number": [19, 20],
+  "philosophy": "The school for young drivers: brave setups, quick repairs, loud colours.",
+  "colours": {"primary": "#0a1440", "second": "#d81e2c", "accent": "#d9a93a", "dark": "#060b22", "ink": "#ffffff", "deep": "#1c3c9a"},
+  "livery_language": "Night blue with a red hood and gold edges, like a falcon before it is let go.",
+  "generations": {
+    "2013": {
+      "nose": {"tip_z": 2.9, "tip_y": 0.48, "tip_h": 0.1, "tip_w": 0.25, "top_mid": 0.625, "under": 0.4, "mid_w": 0.31, "round": 4.8, "step": 0.04, "ridge": 0.0, "blunt": 0.005, "plan": 0.15, "plan_n": 2.0},
+      "tub": {"square": 6.0, "vee": 0.45, "under_front": 0.39, "front_w": 0.335, "bulkhead_y": 0.65, "step_z": 0.34},
+      "airbox": {"w": 0.165, "h": 0.175, "n": 2.5, "tri": 0.5, "rake": -0.3, "y": 0.895, "splay": 0.15, "leg": 0.04},
+      "cover": {"y60": 0.96, "y110": 0.83, "y160": 0.64, "y205": 0.45, "w": 0.25, "tail_w": 0.075, "full": 1.0, "fin": 0.0},
+      "pods": {"inlet_z": 0.57, "out": 0.69, "top": 0.615, "top70": 0.45, "top115": 0.315, "top165": 0.26, "out70": 0.58, "out115": 0.38, "out165": 0.16, "undercut": 0.32, "knee": 0.51, "mouth": 0.375, "slope": 0.03, "slope_rear": 0.2, "n": 6.5, "sweep": 0.2, "lean": 0.18, "hump": 0.0, "belly": 0.005},
+      "exhaust": {"x": 0.395, "y": 0.33, "h": 0.076, "w": 0.092, "l": 0.3},
+      "gills": [
+        {"x": 0.32, "y": 0.54, "z": -0.5, "w": 0.14, "count": 3, "gap": 0.07}
+      ],
+      "front_wing": {"flaps": 3, "cascade": 1, "arch": 0.024, "endplate": "split", "chord": 0.275, "angle": 10, "rise": 0.095, "curl": 0.02, "pylon_chord": 0.19, "pylon_flare": 0.05},
+      "rear_wing": {"louvres": 5, "pylon": "twin", "spoon": 0.0, "chord": 0.268, "angle": 13, "waist": 0.045, "comb": 4, "notch": 0.085, "louvre_bend": 0.05, "bands": [0.12], "plate_end": -2.48, "notch_z": 0.22, "cup": 0.025, "seat": "box", "plate_low": 0.2},
+      "floor": {"slots": 3, "strakes": 3, "fence_gap": 0.05, "roof": 0.16, "skirt": 0.05},
+      "barge": {"kind": "double", "h": 0.37, "vane_rise": -0.02, "under": 2, "pod_vane": true, "vane_chord": 0.15},
+      "mirror": {"kind": "hoop", "x": 0.48, "y": 0.725, "w": 0.072, "h": 0.027, "square": 0.55},
+      "suspension": {"front_rod": "push", "rear_rod": "pull", "upper_front_y": 0.585, "anhedral": 0.035},
+      "extras": ["antennae", "nose_fins", "t_tray"],
+      "rim": {"spokes": 6, "twin": 0.11, "dish": 0.06, "twist": 0.0, "colour": "#2c2f36"},
+      "tail": {"y": 0.355, "h": 0.09, "w": 0.066, "n": 3.0, "n_top": 2.4, "end": -2.52, "light": [0.07, 0.088, 0.006], "frame": true},
+      "partners": ["rovante", "tessaro", "frenoro", "aurenza", "quillix", "lindqvar", "skornvik", "hexwerk", "tidoro"]
+    }
+  }
+}

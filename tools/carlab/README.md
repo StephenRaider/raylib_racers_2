@@ -14,7 +14,9 @@ Writes a car folder as the viewers read it (`body.glb`, `drs_flap.glb`, `wheel_f
 | `body.py` | nose, tub, airbox, engine cover and sidepods as distance fields that flow into each other, then a light mesh |
 | `parts.py` | wings, floor, bargeboards, suspension, mirrors, steering wheel, wheels |
 | `paint.py` | badges, partners' names and the liveries, painted by place on the car rather than on a flat sheet |
-- `liveries.py`: one function for each team and year: base colour, one big shape, title partner, engine cover, wings, then the small partners. Shapes and logos come from `paint.py`.
+| `liveries.py` | one function a team and year; `finish()` lays the sponsors for the plainer ones |
+| `brands.json` | the brand book: what each firm does, its history, its rivals. `build.py` stops if a car breaks its rules |
+| `lineage.json` | one name per team from 2010 to 2026: owners, colours, whose path it follows |
 | `sheet.py` | the livery sheet: where every panel lies, and the template to paint over |
 | `build.py` | puts it together: unwraps, bakes the soft shadows into the paint, writes the files |
 
@@ -28,7 +30,7 @@ Both flanks whole, upright and the right way round at the top, then the car from
 with its name on the template. One scale for all (379 texels a metre at 2048), only the underside and hidden faces at half. Left and
 right are separate. Flanks and top lie in the same place on every car, so a livery can be carried over; the small parts move about.
 
-A new team is a new DNA file and a livery function in `paint.py`; a new generation is another entry in `regs.py`, and the parts
+A new team is a new DNA file and a livery function in `liveries.py`; a new generation is another entry in `regs.py`, and the parts
 its rules ask for (a halo, tunnels under the floor).
 
 Fonts (Google Fonts, all under the SIL Open Font License, not in the repository): Archivo Black, Audiowide, Barlow Condensed

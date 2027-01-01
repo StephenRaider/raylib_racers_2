@@ -63,7 +63,8 @@ def charts(v, f, part):
         mean = G @ (score * area[:, None]) / np.maximum(G @ area, 1e-12)[:, None]
         score = 0.5 * score + 0.5 * np.where(np.isfinite(mean), mean, score)
     true = fn @ A.T
-    side = np.where(true > 0.12, score, -9).argmax(1)
+    # (nothing seen at a flatter angle than that: a texel there would stretch to a centimetre, and stripes' edges to teeth)
+    side = np.where(true > 0.36, score, -9).argmax(1)
     plate = np.char.startswith(part.astype(str), "paint")
     layer = np.zeros(n, int)
     def islands():
@@ -358,7 +359,9 @@ def build(team, gen, out, quick=False):
     livery = liveries.LIVERIES[(t["name"], gen)]
     def colour(P, N, part):
         k = paint.Canvas(P, N, part, paint.rgb(t["colours"]["primary"]))
+        paint.SEEN.clear()
         livery(k, t, d)
+        paint.may_share(t["name"], int(gen))
         paint.panels(k, d)
         return k.c
     im, used = picture(u, size, colour, scene, 0.62)
