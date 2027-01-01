@@ -170,3 +170,6 @@ The table below compares rows, not levels: LOW ran at 41 C, MEDIUM at 37, HIGH a
 | cars22_rain_night | MEDIUM (90%) | 2160x972 | 66.4 | 66.5 | 15 | 68.7 | 68.7 | 28.6 | 594+198+0 | 2442 | 37.5 | 3-3 |
 | cars22_rain_night | HIGH | 2160x972 | 127.2 | 126.7 | 8 | 131.1 | 131.1 | 44.3 | 594+198+0 | 2468 | 40.2 | 3-3 |
 | cars22_rain_night | HIGH (65%) | 1560x702 | 68.6 | 69.2 | 14 | 76.9 | 76.9 | 31.2 | 588+198+0 | 2431 | 40.2 | 3-3 |
+
+On LOW itself (`steps_low.csv`, hot phone, share of the frame, day / forest / rain night): edge smoothing off saves 31 / 19 / 38 %, mipmaps on 9 / 28 / 18 % (only 7 % on MEDIUM, reason unknown), 4x instead of 2x nothing.
+The "all of ..." and "most of ..." test names contain a comma: read these files with `tools/lab_report.py`, not a plain CSV reader.
