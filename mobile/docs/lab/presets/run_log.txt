@@ -1,0 +1,9 @@
+23:37:41 start presets_medium q1 _1 try1 temp 36.4
+01-01 23:40:55.080 16761 16791 I raylib  : RRGO lab: done, 108 rows, battery 37.8 C, heat 3
+23:40:58 done presets_medium _1 end temp 37.8 thermal 3
+23:44:02 start presets_high q2 _1 try1 temp 39.2
+01-01 23:48:02.297 18089 18120 I raylib  : RRGO lab: done, 108 rows, battery 40.2 C, heat 3
+23:48:15 done presets_high _1 end temp 40.4 thermal 3
+23:51:19 start presets_low q0 _1 try1 temp 40.7
+01-01 23:55:33.055 19715 19736 I raylib  : RRGO lab: done, 144 rows, battery 40.9 C, heat 3
+23:55:34 done presets_low _1 end temp 41 thermal 3
