@@ -359,7 +359,7 @@ bool Renderer::init(const rr::Track& track, unsigned seed, const std::string& as
     const auto side = [this](int px) { return std::max(2, (int)(px * budget.scale + 0.5f)); };
     if (!p_->gr.init(side(GetScreenWidth()), side(GetScreenHeight()), err, budget.msaa)) return false;
     p_->keepCars = budget.keepCars, p_->maxLights = std::clamp(budget.lights, 1, (int)gfx::Renderer::kLights);
-    p_->scene.setReach(budget.nearReach, budget.farReach);
+    p_->scene.setReach(budget.nearReach, budget.farReach, budget.treeReach);
     gfx::tick("sky");
     if (!p_->gr.loadSky(assetsDir + "/sky", "kloofendal_partly_cloudy", err)) return false;
     if (!p_->scene.build(track, assetsDir, seed ? seed : 1, err, [this] { if (budget.tvCameras) p_->findCameras(); })) return false;
@@ -1489,7 +1489,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
 void Renderer::fitTargets() {
     p_->gr.setTargets(budget.msaa, budget.compact);
     p_->gr.post.upscale = budget.upscale, p_->gr.post.edges = budget.edges;
-    p_->scene.setReach(budget.nearReach, budget.farReach);
+    p_->scene.setReach(budget.nearReach, budget.farReach, budget.treeReach);
     const int w = std::max(2, (int)(GetScreenWidth() * budget.scale + 0.5f)), h = std::max(2, (int)(GetScreenHeight() * budget.scale + 0.5f));
 #if defined(RR_ES3)
     const float room = std::max(budget.room, budget.scale);

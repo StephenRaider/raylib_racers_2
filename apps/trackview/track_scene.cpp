@@ -2078,9 +2078,9 @@ void TrackScene::fillTrees(const TreeType& tt, int pass, int level, const std::v
 }
 
 void TrackScene::drawTreesNear(gfx::Renderer& r) const {
-    const float f = std::pow(nearReach_, 0.6f), kEnd[4] = {98.0f * f, 164.0f * f, 253.0f * f, 365.0f * f}, kZone = kEnd[3] + kWideMove;
+    const float f = std::pow(nearReach_, 0.6f) * treeReach_, kEnd[4] = {98.0f * f, 164.0f * f, 253.0f * f, 365.0f * f}, kZone = kEnd[3] + kWideMove;
     const float kFar = 3200.0f * farReach_, kBush = 500.0f * std::sqrt(nearReach_);
-    TreeType::Look now{true, r.cameraPosition(), r.viewMatrix(), r.viewAngles(), nearReach_, farReach_, stretch_};
+    TreeType::Look now{true, r.cameraPosition(), r.viewMatrix(), r.viewAngles(), nearReach_ * treeReach_, farReach_, stretch_};
     // how much of its margin a gathering has used up (1: all)
     auto used = [&](const TreeType::Look& l, float move, float turn) {
         if (!l.valid || l.near != now.near || l.far != now.far) return 1e9f;

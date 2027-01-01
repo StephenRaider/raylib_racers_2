@@ -15,13 +15,13 @@ For whoever goes on with this, a person or another agent: read this first. The b
 |---|---|---|---|---|
 | A | Edge smoothing of the finished picture instead of MSAA | built, to be measured | `01fc934` | OPTIONS, EDGE SMOOTHING, 4X MSAA; `--set msaa=4 --set edges=0` |
 | B | Mip levels that keep the road's grain | built, off until measured | `01fc934` | `--set mips=0..3` (0 is the default) |
-| C | HIGH without waste | built, to be measured | next to `01fc934` | `--set ao=1`, `--set compact=0`, `--set haze=1`, `--set softshadow=1` |
+| C | HIGH without waste | built, to be measured | `d8cfc11` | `--set ao=1`, `--set compact=0`, `--set haze=1`, `--set softshadow=1` |
 | E | LOW: plain light for all but road and cars; all levels: for trees | built, to be measured | as C | `--set lite=0` |
-| D | Trees and scenery in stages | not begun | | |
+| D | Trees get simpler sooner: LOW at 65 % of the old distances, MEDIUM 85 %, and at night 55 % of that | built, to be measured | `TREES` | `--set trees=1` |
 | F | Shadows: one look on plain surfaces, four on the rest | part of C and E | as C | as C and E |
 | G | Night and wet road | not begun | | |
 | H | 22 cars | not begun | | |
-| I | Levels changed without a restart | EDGE SMOOTHING changes at once; the rest not begun | | |
+| I | Levels changed without a restart | a level now holds whole until RESTART GAME, no more mixtures; EDGE SMOOTHING changes at once | `TREES` | |
 
 ## What was done, and what it costs the eye
 
@@ -37,16 +37,33 @@ Mode 2 takes the nearest level, one finer than asked for, without smoothing: sho
 **C.** HIGH: no ambient occlusion, light in 32 bits, no haze blur, MEDIUM's shadow filter. HIGH keeps 90 % picture, 12 lamps, the full wet
 road, full-size spray and all near detail. To look at: bands in the sky at dusk and night.
 
+**D.** The five stages were there already: all leaf cards, half, a third, a few lumps, one flat picture (from 365 m on HIGH, 177 m on LOW).
+Now LOW goes flat at 115 m, at night at 63 m. In the test computer's pictures the woods keep their outline and density. Not done: forest walls,
+impostors seen from several sides, other scenery. Trees took 33 % of a MEDIUM frame by day in the old measurements; the list `trees` tells how much
+of that the distances can save.
+
 **E.** Plain light: sun and sky light without highlights, mirrors and fine normals, one look at the shadow map. Trees lose the pale sheen of
 the sun and look greener. Checked on the test computer only, in day, forest and rain at night.
 
 ## Test results
 
-None on a phone yet.
+None on a phone yet: on 2 January the Pixel was not connected when the builds were ready. Desktop build and its 39 tests pass.
+
+## APKs (owner's laptop, `D:\rrgo_share\optimisation`)
+
+| File | Commit | New in it |
+|---|---|---|
+| `00_baseline.apk` | `8b6d71b` | nothing, to compare with |
+| `01_edges.apk` | `01fc934` | A, and B switched off |
+| `02_high_and_light.apk` | `d8cfc11` | C and E |
+| `03_trees.apk` | `TREES` | D and I |
+
+To compare by hand: same GRAPHICS level, RESOLUTION on BALANCED, phone below 37 C, OPTIONS, BENCHMARK in each, and SHARE the result. They all call
+themselves 0.6. Installing one over another keeps the settings.
 
 ## Next steps
 
-1. Measure the three lists on the Pixel 8a with `--quality 0, 1, 2`, then choose the mip mode and the edge smoothing of each level.
-2. D: see what the far trees are drawn with now (`track_scene.cpp`), then cards or impostors nearer to the camera, LOW first.
+1. Measure the four lists (`edges`, `mips`, `light`, `trees`) on the Pixel 8a with `--quality 0, 1, 2`, then choose the mip mode and the edge smoothing of each level.
+2. D: if `trees` shows a gain, go lower on LOW; then the other distant scenery.
 3. G, H, I as in the brief.
 4. Adreno phones: the same lists on the Nothing Phone (1) and the S23 Ultra.

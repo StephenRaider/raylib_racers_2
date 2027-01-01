@@ -24,7 +24,7 @@ public:
     void shutdown();
     const std::vector<CarInfo>& cars() const { return cars_; }
 
-    void setQuality(int quality);              // the parts that can change while running
+    void setQuality(int quality);              // before init(); from then on it only refreshes, and a new level waits for a restart
     void setCar(int i);                        // 0..10
     void setTyre(int tyre) { race.carsForReplay()[0].state.compound = tyre; }  // what the car in the menus stands on
     void quiet() { audio.update(race, r.camera, 0, false, 1 / 60.0f); }        // (the sound goes on with what it was last told)
@@ -55,7 +55,7 @@ private:
     int size_ = 0;
     bool blur_ = true;
     std::vector<CarInfo> cars_;
-    int started_ = 1;
+    int started_ = -1;
     bool startedSafe_ = false;
     int edges_ = 0, quality_ = 1, car_ = -1, weather_ = -1, tod_ = -1;
     bool inStudio_ = false;

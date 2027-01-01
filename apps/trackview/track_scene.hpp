@@ -17,7 +17,7 @@ class TrackScene {
 public:
     // placed: called when the ground and occluders() are final, before the meshes have gone to the graphics card.
     bool build(const rr::Track& track, const std::string& assetsDir, unsigned seed, std::string* err, const std::function<void()>& placed = {});
-    void setReach(float near, float far) { nearReach_ = near, farReach_ = far; }
+    void setReach(float near, float far, float trees = 1) { nearReach_ = near, farReach_ = far, treeReach_ = trees; }
     void leaveOutTrees(bool yes) { noTrees_ = yes; }
     void unload();
 
@@ -88,6 +88,7 @@ private:
     void findOccluders();
     // For weaker graphics chips: how far the full trees and the fine ground reach, and the far trees (1: as built).
     float nearReach_ = 1, farReach_ = 1;
+    float treeReach_ = 1;  // phones: the distances at which trees get simpler, times this
     bool noTrees_ = false;
     struct Part {
         std::vector<Mesh> meshes;        // as built; finishPart() moves them into geo (except the cutouts')

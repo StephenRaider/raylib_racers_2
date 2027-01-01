@@ -286,7 +286,7 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
         case OPTIONS: {
             *title = "OPTIONS";
             static const char* q[3] = {"LOW", "MEDIUM", "HIGH"};
-            static const char* qa[3] = {"For older phones. Some of it changes with RESTART GAME in the main menu. Tap to change.", "For phones such as the Pixel 8a. Some of it changes with RESTART GAME in the main menu. Tap to change.", "Everything on. Some of it changes with RESTART GAME in the main menu. Tap to change."};
+            static const char* qa[3] = {"For older phones. Changes with RESTART GAME in the main menu. Tap to change.", "For phones such as the Pixel 8a. Changes with RESTART GAME in the main menu. Tap to change.", "Everything on. Changes with RESTART GAME in the main menu. Tap to change."};
             static const char* vol[5] = {"OFF", "QUIET", "MEDIUM", "LOUD", "FULL"};
             v.push_back({std::string("GRAPHICS - ") + q[s.quality], qa[s.quality], [l = s.quality](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l + 1, 3); }});
             static const char* sz[4] = {"AUTO", "SHARP", "BALANCED", "FAST"};

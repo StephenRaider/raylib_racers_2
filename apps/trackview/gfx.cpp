@@ -2531,6 +2531,9 @@ void report() {
 }
 }  // namespace prof
 
+// by gMips: NEAREST (always the full picture), LINEAR_MIPMAP_LINEAR, NEAREST_MIPMAP_NEAREST, LINEAR_MIPMAP_NEAREST
+static const int kMinFilter[4] = {0x2600, 0x2703, 0x2700, 0x2701};
+
 Lab lab;
 Counts counts;
 
@@ -2538,8 +2541,6 @@ Counts counts;
 
 #if defined(RR_ES3)
 int gMips = 0;
-// NEAREST (always the full picture), LINEAR_MIPMAP_LINEAR, NEAREST_MIPMAP_NEAREST, LINEAR_MIPMAP_NEAREST
-static const int kMinFilter[4] = {0x2600, 0x2703, 0x2700, 0x2701};
 
 std::string packedFile(const std::string& picture) {
     if (!gl::astc) return "";

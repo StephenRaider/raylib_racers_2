@@ -1,0 +1,16 @@
+# The distances at which trees get simpler: 1 as up to 0.6. For --quality 0 and 1.
+rounds 3
+norest 1
+seconds 2.5
+shots 2
+
+group TREES
+trees 100%  | trees=1
+trees 75%   | trees=0.75
+trees 50%   | trees=0.5
+trees 30%   | trees=0.3
+no trees    | hide=trees
+
+place day         weather=0 time=0 s=600 : TREES
+place night       weather=0 time=2 s=600 : TREES
+place forest_day  weather=0 time=0 s=3000 : TREES

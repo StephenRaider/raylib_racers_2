@@ -151,7 +151,7 @@ std::string Benchmark::resolution() const {
 std::string Benchmark::report() const {
     char b[256];
     std::string s = "Raylib Racers GO " RR_VERSION ", benchmark" + std::string(stopped_ ? " (stopped early)" : "") + ", " + when_ + "\n" + phone_ + "\n";
-    std::snprintf(b, sizeof b, "%s, graphics %s, screen up to %d Hz, shaders %s, %s, Ardennes Ring\n", resolution().c_str(), kQuality[std::clamp(s_.quality, 0, 2)], screenBestHz(), shaders(), view_->cars()[s_.car].team.c_str());
+    std::snprintf(b, sizeof b, "%s, graphics %s, screen up to %d Hz, shaders %s, %s, Ardennes Ring\n", resolution().c_str(), kQuality[std::clamp(view_->startedAs(), 0, 2)], screenBestHz(), shaders(), view_->cars()[s_.car].team.c_str());
     s += b;
     float sum = 0;
     for (const Row& r : rows_) sum += r.fps;
@@ -175,7 +175,7 @@ void Benchmark::results(UI& ui) {
     float sum = 0;
     for (const Row& r : rows_) sum += r.fps;
     char b[200];
-    std::snprintf(b, sizeof b, "%s   GRAPHICS %s   AVERAGE %.0f FPS   BATTERY %s TO %s", resolution().c_str(), kQuality[std::clamp(s_.quality, 0, 2)], rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(tempAtEnd_).c_str());
+    std::snprintf(b, sizeof b, "%s   GRAPHICS %s   AVERAGE %.0f FPS   BATTERY %s TO %s", resolution().c_str(), kQuality[std::clamp(view_->startedAs(), 0, 2)], rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(tempAtEnd_).c_str());
     view_->quiet();
     ui.text(phone_, mid, 92, 28, Fade(WHITE, 0.85f), 1, 1);
     ui.text(b, mid, 126, 25, dim, 1, 2);

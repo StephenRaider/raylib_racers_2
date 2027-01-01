@@ -15,13 +15,13 @@
 
 namespace {
 // What each quality level pays for. Scale is of a 1080-line picture.
-struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; int nearEvery = 2; bool farWhole = false; int edges = 0; };
+struct Tier { float scale; int msaa, detail, nearMap, farMap, carMap; bool ao, blur, haze; float nearReach, farReach; int nearEvery = 2; bool farWhole = false; int edges = 0; float trees = 1; };
 Tier kTiers[3] = {
-    {0.60f, 1, 0, 1024, 2048, 512, false, false, false, 0.30f, 0.55f, 2, true, 1},
-    {0.65f, 1, 1, 2048, 2048, 1024, false, true, false, 0.85f, 1.0f, 2, true, 2},
+    {0.60f, 1, 0, 1024, 2048, 512, false, false, false, 0.30f, 0.55f, 2, true, 1, 0.65f},
+    {0.65f, 1, 1, 2048, 2048, 1024, false, true, false, 0.85f, 1.0f, 2, true, 2, 0.85f},
     {0.90f, 1, 2, 2048, 2048, 1024, false, true, false, 1.0f, 1.0f, 2, false, 2},
 };
-bool gWide = false;
+bool gWide = false, gNightTrees = true;
 }  // namespace
 
 bool View::init(const rr::Track& track, const rr::CarParams& car, const std::string& assets, const std::string& ownAssets, int quality, std::string* err) {
@@ -76,7 +76,8 @@ void View::shutdown() {
 }
 
 void View::setQuality(int quality) {
-    quality_ = std::clamp(quality, 0, 2);
+    // (a level holds whole from the start of the game to its end: half of it could change while running, which mixed two levels)
+    quality_ = started_ >= 0 ? started_ : std::clamp(quality, 0, 2);
     const Tier& t = kTiers[quality_];
     static const float kSizes[4] = {0, 0.80f, 0.65f, 0.50f};
     const Governor::Look look = governor_.look();
@@ -86,6 +87,7 @@ void View::setQuality(int quality) {
     r.budget.nearReach = reach_ * look.reach;
     r.budget.ao = t.ao, r.budget.motionBlur = t.blur && blur_, r.budget.upscale = 1.6f, r.budget.hazeBlur = t.haze;
     r.budget.nearEvery = t.nearEvery;
+    r.budget.treeReach = t.trees * (gNightTrees && tod_ == T_NIGHT ? 0.55f : 1.0f);  // (in the dark they are outlines)
     // (edge smoothing: as the level says, or none, quick, fine, or the multisampling there was up to 0.6)
     static const int kEdges[5][2] = {{0, 0}, {1, 0}, {1, 1}, {1, 2}, {4, 0}};  // (samples, smoothing of the finished picture)
     r.budget.msaa = edges_ ? kEdges[edges_][0] : t.msaa, r.budget.edges = edges_ ? kEdges[edges_][1] : t.edges;
@@ -104,6 +106,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "haze") t.haze = v > 0;
     else if (what == "reach") t.nearReach = v;
     else if (what == "far") t.farReach = v;
+    else if (what == "trees") t.trees = v, gNightTrees = false;  // (1: as up to 0.6, at night too)
     else if (what == "farwhole") t.farWhole = v > 0, t.farMap = v > 0 ? 2048 : 1024;  // (0: the far shadow map follows the camera)
     else if (what == "nearevery") t.nearEvery = std::max(1, (int)v);  // (1: the near shadows are drawn every frame)
     else if (what == "half") gfx::gHalf = v > 0;
@@ -162,6 +165,7 @@ void View::setCar(int i) {
 void View::setConditions(int weather, int tod) {
     if (!inStudio_ && weather == weather_ && tod == tod_) return;
     inStudio_ = false, weather_ = weather, tod_ = tod;
+    setQuality(quality_);
     auto named = [&](const char* n) {
         for (const Preset& p : base_)
             if (p.name == n) return p;

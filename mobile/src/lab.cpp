@@ -83,6 +83,7 @@ bool labSet(Renderer::Budget& b, const std::string& key, const std::string& valu
     else if (is("lights")) b.lights = n;
     else if (is("reach")) b.nearReach = v;
     else if (is("far")) b.farReach = v;
+    else if (is("trees")) b.treeReach = v;
     else if (is("nearevery")) b.nearEvery = std::max(1, n);
     else if (is("leave")) b.leaveOut |= (unsigned)n;
     else if (is("display")) { if (display) *display = n != 0; }
