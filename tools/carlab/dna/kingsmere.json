@@ -4,7 +4,8 @@
   "country": "Britain",
   "number": [5, 6],
   "philosophy": "A factory as clean as a hospital: precise, elegant, a little proud.",
-  "colours": {"primary": "#a3a8ae", "second": "#e01a12", "accent": "#14161a", "dark": "#16181c", "ink": "#ffffff", "deep": "#7b8188"},
+  "colours": {"primary": "#d3d7db", "second": "#e01a12", "accent": "#14161a", "dark": "#16181c", "ink": "#ffffff", "deep": "#7b8188"},
+  "finish": {"metalness": 0.92, "roughness": 0.14, "clearcoat": 0.5},
   "livery_language": "Bright silver cut by rocket red blades, black underneath.",
   "generations": {
     "2013": {
