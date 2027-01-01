@@ -1,0 +1,15 @@
+# --compare 3 --prof --quality 1, Pixel 8a, build 0.6 (20d8d76), final table
+as it is                 14.17 ms
+no edge smoothing        9.73 ms
+a tiny picture           6.31 ms
+no trees                 9.71 ms
+with what hills hide     15.07 ms
+no scenery, no trees     4.67 ms
+no car                   14.35 ms
+no scenery shadows       14.47 ms
+no figures, no buttons   14.89 ms
+as it is, again          15.23 ms
+picture 3/4, in part     12.12 ms
+picture 3/4, own size    11.78 ms
+no sky, no fences        15.03 ms
+done, battery 31.8 C, heat 1
