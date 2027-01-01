@@ -45,9 +45,10 @@ extern "C" void glDrawBuffersEXT(int n, const unsigned* bufs) {
 
 namespace gfx {
 
+bool gSmokeTest = false;
 #if defined(RR_ES3)
 int gDetail = 2;
-bool gHalf = true, gKinds = true, gSafe = false;
+bool gHalf = true, gKinds = true, gSafe = false, gCloudTex = true, gSmokeHalf = true;
 std::string gTrouble;
 #endif
 std::function<void(const char*)> loadTick;
@@ -1694,6 +1695,14 @@ uniform vec3 drift;        // how far the wind has carried the cloud
 uniform vec2 texelSize;
 uniform float halos;
 out vec4 finalColor;
+#ifdef CLOUD_TEXTURE
+// (phones: the same noise, its random numbers read from a small block of them, which repeats, instead of worked out eight at a time)
+uniform mediump sampler3D cloudTex;
+float vn(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    return textureLod(cloudTex, fract((i + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0), 0.0).r;
+}
+#else
 float h1(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float vn(vec3 p) {
     vec3 i = floor(p), f = fract(p);
@@ -1702,6 +1711,7 @@ float vn(vec3 p) {
     return mix(mix(mix(h1(i), h1(i + o.yxx), f.x), mix(h1(i + o.xyx), h1(i + o.yyx), f.x), f.y),
                mix(mix(h1(i + o.xxy), h1(i + o.yxy), f.x), mix(h1(i + o.xyy), h1(i + o.yyy), f.x), f.y), f.z);
 }
+#endif
 void main() {
     float zs = linZ(texture(depthTex, gl_FragCoord.xy * texelSize).r);
     float d2 = dot(at, at);
@@ -2432,6 +2442,32 @@ void unloadTextureSet(TextureSet& t) {
 
 // raylib blends whatever it draws. On phones that is off where nothing is see-through: the chip can then drop what lies
 // behind, and need not read the picture back. (Not while raylib's batch still holds something of its own.)
+#if defined(RR_ES3)
+// 64 x 64 x 64 random numbers, for the clouds of spray and smoke. They stay in a texture slot that nothing else uses for a 3D
+// texture, so raylib's own bookkeeping never meets them.
+static constexpr int kCloudSlot = 14;
+static unsigned gCloud = 0;
+static bool makeCloudTexture() {
+    typedef void (*Image3D)(unsigned, int, int, int, int, int, int, unsigned, unsigned, const void*);
+    typedef void (*Store)(unsigned, int);
+    const auto image = (Image3D)glfwGetProcAddress("glTexImage3D");
+    const auto store = (Store)glfwGetProcAddress("glPixelStorei");
+    if (!image || !store) return false;
+    const unsigned TEXTURE_3D = 0x806F;
+    std::vector<unsigned char> v(64 * 64 * 64);
+    unsigned s = 2463534242u;
+    for (unsigned char& b : v) s ^= s << 13, s ^= s >> 17, s ^= s << 5, b = (unsigned char)(s >> 11);
+    gl::genTextures(1, &gCloud);
+    rlActiveTextureSlot(kCloudSlot);
+    gl::bindTexture(TEXTURE_3D, gCloud);
+    store(0x0CF5 /* UNPACK_ALIGNMENT */, 1);
+    image(TEXTURE_3D, 0, 0x8229 /* R8 */, 64, 64, 64, 0, 0x1903 /* RED */, 0x1401 /* UNSIGNED_BYTE */, v.data());
+    gl::texParameteri(TEXTURE_3D, 0x2801, 0x2601), gl::texParameteri(TEXTURE_3D, 0x2800, 0x2601);  // linear
+    for (unsigned wrap : {0x2802u, 0x2803u, 0x8072u}) gl::texParameteri(TEXTURE_3D, wrap, 0x2901);  // repeat
+    rlActiveTextureSlot(0);
+    return true;
+}
+#endif
 static void covers(bool on) {
 #if defined(RR_ES3)
     if (on) rlDisableColorBlend();
@@ -2675,7 +2711,17 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
         UnloadImage(img);
     }
     // (made now: compiled at the first puff of smoke, they stop the picture in the middle of a race)
-    soft_ = loadProgram(kSoftVS, std::string(kSoftFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
+    std::string cloud;
+#if defined(RR_ES3)
+    if (gCloudTex && !gSafe && makeCloudTexture()) cloud = "#define CLOUD_TEXTURE\n";
+#endif
+    soft_ = loadProgram(kSoftVS, std::string(kSoftFS).replace(0, 13, std::string("#version 330\n") + cloud + kPostCommon).c_str());
+#if defined(RR_ES3)
+    if (const int at = GetShaderLocation(soft_, "cloudTex"); at >= 0) {
+        const int slot = kCloudSlot;
+        SetShaderValue(soft_, at, &slot, SHADER_UNIFORM_INT);
+    }
+#endif
     rain_ = loadProgram(kSoftVS, std::string(kRainFS).replace(0, 13, std::string("#version 330\n") + kPostCommon).c_str());
     softMix_ = loadProgram(nullptr, kSoftMixFS);
     w_ = fullW_ = width;
@@ -2784,9 +2830,14 @@ void Renderer::createTargets() {
 
 // What each target has of the picture, when that is smaller than they are.
 void Renderer::fitParts() {
+    // (a target for the spray as large as the picture is used by half for smoke alone: softHalf)
+    auto halve = [this]() {
+        if (softHalf_ && softT_.fbo && softT_.fullW == fullW_) softT_.w = std::max(1, softT_.w / 2), softT_.h = std::max(1, softT_.h / 2);
+    };
     if (w_ == fullW_ && h_ == fullH_) {
         auto whole = [](Target& t) { t.w = t.fullW, t.h = t.fullH; };
         whole(ppA_), whole(ppB_), whole(softT_), whole(ldr_);
+        halve();
         for (int i = 0; i < kBloomLevels; ++i) whole(bloomDown_[i]), whole(bloomUp_[i]);
         return;
     }
@@ -2795,6 +2846,7 @@ void Renderer::fitParts() {
         t.h = t.fullH ? std::max(1, (int)((long)t.fullH * h_ / fullH_)) : 0;
     };
     fit(ppA_), fit(ppB_), fit(softT_), fit(ldr_);
+    halve();
     for (int i = 0; i < kBloomLevels; ++i) fit(bloomDown_[i]), fit(bloomUp_[i]);
 }
 
@@ -2877,6 +2929,9 @@ void Renderer::shutdown() {
     for (Shader* s : {&depth_s_, &depthCut_, &depthInst_, &sky_, &tonemap_, &upscale_, &tvCam_, &dof_, &mblur_, &bloomDownS_, &bloomUpS_, &puff_, &ssao_, &aoApply_, &soft_, &softMix_, &rain_})
         if (s->id) UnloadShader(*s), s->id = 0;
     if (noiseTex_.id) UnloadTexture(noiseTex_), noiseTex_ = Texture2D{};
+#if defined(RR_ES3)
+    if (gCloud) rlUnloadTexture(gCloud), gCloud = 0;
+#endif
     if (puffTex_.id) UnloadTexture(puffTex_), puffTex_ = Texture2D{};
     if (cube_.vertexCount) UnloadMesh(cube_), cube_ = Mesh{};
 }
@@ -4056,6 +4111,14 @@ void Renderer::drawPuffs(const std::vector<Puff>& puffs) {
     rlSetMatrixProjection(savedProj);
     rlSetMatrixModelview(savedView);
 }
+
+#if defined(RR_ES3)
+void Renderer::softHalf(bool on) {
+    if (on == softHalf_) return;
+    softHalf_ = on;
+    if (softT_.fbo) fitParts();
+}
+#endif
 
 // Spray, glows and rain are drawn into a picture of their own, without the depth buffer attached (they read it).
 void Renderer::beginSoft() {

@@ -7,7 +7,7 @@
 #include "gfx.hpp"
 #include "platform.hpp"
 
-#define RR_VERSION "0.3.1"  // (as in android/app/build.gradle)
+#define RR_VERSION "0.3.2"  // (as in android/app/build.gradle)
 
 namespace {
 struct Scene { const char* name; int weather, tod, tyre; };

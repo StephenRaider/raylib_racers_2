@@ -17,8 +17,11 @@ namespace gfx {
 extern std::function<void(const char*)> loadTick;
 inline void tick(const char* step) { if (loadTick) loadTick(step); }
 
+extern bool gSmokeTest;        // every tyre smokes all the time, for measuring
 #if defined(RR_ES3)
 extern int gDetail;  // what a phone's shaders leave out: 2 nothing much .. 0 most (Renderer::setBudget)
+extern bool gSmokeHalf;        // smoke without rain: at half size and less of it over itself (false: as before, to compare)
+extern bool gCloudTex;         // before Renderer::init: the clouds' noise from a texture (false: worked out, to compare)
 extern bool gSafe;             // before Renderer::init: only the plainest ways of OpenGL, for a chip that shows nonsense
 extern std::string gTrouble;   // what its compiler said against our shaders (nothing, if all is well)
 extern bool gHalf, gKinds;  // for measuring, before Renderer::init: false: shaders in full precision; one scene shader for all materials
@@ -393,6 +396,9 @@ public:
     };
     // Phones: between holdSoft(true) and holdSoft(false) drawSoft() and drawRain() share one opening of their picture.
     void holdSoft(bool on);
+#if defined(RR_ES3)
+    void softHalf(bool on);  // smoke alone: at half the picture's size, whatever the level (rain needs its fine lines)
+#endif
     // halos: light is theirs. Spray: light is the sky's, sunLight the sun's (or the floodlights'), drift how far the wind has blown.
     void drawSoft(const std::vector<Soft>& list, Vector3 light, float screens, bool halos, Vector3 sunLight = {}, Vector3 drift = {});
     // Falling rain (amount 0..1): the drops' velocity and the camera's in m/s, seconds a clock. After the spray.
@@ -441,7 +447,7 @@ private:
     Target softT_;               // spray and halos, on their own: laid over the picture once the lens has blurred it
     Target ldr_;  // the finished picture before upscaling
     bool softLive_ = false;
-    bool softHeld_ = false, softOpen_ = false;
+    bool softHeld_ = false, softOpen_ = false, softHalf_ = false;
     void beginSoft();
     void endSoft(const Matrix& proj, const Matrix& view);
     Texture2D puffTex_{};

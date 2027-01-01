@@ -1161,12 +1161,12 @@ void Renderer::Impl::updateSmoke(const rr::Race& race, float dt) {
         }
         const float speed = std::hypot(c.state.vx, c.state.vy);
         const bool braking = c.control.brake > 0.9f && speed > 12.0f && !c.dnf && c.pitState == RR_PIT_NONE;
-        if (tr.valid && braking) {
+        if (tr.valid && (braking || gfx::gSmokeTest)) {
             const rr::Vec2 vw = c.state.velWorld();
             const Vector3 vel = {vw.x, 0, -vw.y};
             const float fast = std::clamp((speed - 8.0f) / 25.0f, 0.0f, 1.0f);  // a car crawling to a stop barely smokes
             for (int axle = 0; axle < 2; ++axle) {
-                const float k = std::clamp((c.state.gripUse[axle] - kLockUse) / (kFullLock - kLockUse), 0.0f, 1.0f) * fast;
+                const float k = gfx::gSmokeTest ? fast : std::clamp((c.state.gripUse[axle] - kLockUse) / (kFullLock - kLockUse), 0.0f, 1.0f) * fast;
                 if (k <= 0) continue;
                 for (int w = 2 * axle; w < 2 * axle + 2; ++w) {
                     const Vector3 a = tr.last[w], b = now4[w];
@@ -1388,7 +1388,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
     std::vector<gfx::Renderer::Soft> list;
     const bool onboard = lastMode == CAM_TCAM || lastMode == CAM_NOSE;
 #if defined(RR_ES3)
-    const float sprayScreens = gfx::gDetail == 0 ? 1.5f : gfx::gDetail == 1 ? 3.0f : 8.0f;
+    const float sprayScreens = gfx::gDetail == 0 ? 1.5f : gfx::gDetail == 1 ? 3.0f : spray.empty() && gfx::gSmokeHalf ? 6.0f : 8.0f;
 #else
     const float sprayScreens = 8.0f;
 #endif
@@ -1767,6 +1767,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
         gfx::prof::mark("spray, halos");
         if (weather) p.updateSpray(race);
 #if defined(RR_ES3)
+        p.gr.softHalf(!weather && gfx::gSmokeHalf);
         p.gr.holdSoft(true);
 #endif
         p.drawWeather(race, camera);

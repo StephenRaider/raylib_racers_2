@@ -111,6 +111,9 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "farwhole") t.farWhole = v > 0, t.farMap = v > 0 ? 2048 : 1024;  // (0: the far shadow map follows the camera)
     else if (what == "nearevery") t.nearEvery = std::max(1, (int)v);  // (1: the near shadows are drawn every frame)
     else if (what == "half") gfx::gHalf = v > 0;
+    else if (what == "smoke") gfx::gSmokeTest = v > 0;       // every tyre smokes all the time
+    else if (what == "smokehalf") gfx::gSmokeHalf = v > 0;
+    else if (what == "cloudtex") gfx::gCloudTex = v > 0;
     else if (what == "safe") gfx::gSafe = v > 0;
     else if (what == "kinds") gfx::gKinds = v > 0;
     else if (what == "mips") gfx::gMips = v > 0;  // (whatever the level; before the textures load)
