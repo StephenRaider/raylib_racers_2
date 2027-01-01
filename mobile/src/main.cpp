@@ -27,6 +27,7 @@
 #if defined(RR_ANDROID)
 #include <sys/system_properties.h>
 #endif
+extern "C" void rrKeepSound(float dt) __attribute__((weak));  // (patch_raudio.cmake)
 
 namespace {
 
@@ -285,6 +286,7 @@ int main(int argc, char** argv) {
         const bool driving = state == IN_DRIVE || state == IN_ENDURANCE;
         pace::setRate(test || state == IN_BENCHMARK || state == IN_COMPARE ? 0 : oldLimiter ? -1 : driving ? view->rate() : 60);
         const float steps = pace::frameTime();
+        if (rrKeepSound) rrKeepSound(GetFrameTime());
         const float dt = args.bench ? std::min(GetFrameTime(), 0.05f) : test ? 1.0f / 60.0f : steps;
         frameAt = GetTime();
         if (!args.touch.empty()) ui->setFake(fingers(args.touch, t));

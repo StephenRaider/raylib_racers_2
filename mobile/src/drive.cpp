@@ -538,7 +538,7 @@ void Drive::drawMap(UI& ui, Rectangle r, bool car, float thick, Color c) {
     const int n = (int)map_.size();
     auto P = [&](int i) { const Vector2& m = map_[((i % n) + n) % n]; return Vector2{x + m.x * w, y + m.y * h}; };
     // one ribbon, mitred at its joints (a line and a disc for each point were 2300 draw calls)
-    const int step = std::max(1, n / 288), m = n / step;
+    const int step = std::max(1, n / (r.width > 400 ? 288 : 144)), m = n / step;
     {
         soft::Strip ribbon(c);
         auto side = [&](int k) {

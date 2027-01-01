@@ -4,18 +4,18 @@ clear, 30-60 in rain, at night and in the heaviest scenes, never under 30; then 
 
 FPS by build (temperatures differ, so small differences mean nothing):
 
-| Scene | f9e6d8f | 2badfcd | c3aef46 | 9691a40 (held at 60) | e5eb831 | e5eb831, slowest 1% | dff425f |
-|---|---|---|---|---|---|---|---|
-| Clear day | 43.0 | 41.2 | 56.1 | 58.3 | 81.7 | 44.3 | 85.0 |
-| Partly cloudy | 39.5 | 40.9 | 45.0 | 56.8 | 80.1 | 47.2 | 82.9 |
-| Overcast | 38.4 | 42.1 | 42.5 | 57.4 | 64.3 | 44.0 | 74.1 |
-| Damp | 19.6 | 35.0 | 37.1 | 53.0 | 60.0 | 40.6 | 48.9 |
-| Rain | 15.9 | 33.5 | 33.2 | 51.3 | 69.6 | 42.4 | 52.0 |
-| Heavy rain | 12.4 | 33.5 | 41.1 | 50.7 | 65.4 | 43.4 | 53.5 |
-| Clear dusk | 14.8 | 36.5 | 37.6 | 53.2 | 71.2 | 43.5 | 61.0 |
-| Rain, dusk | 12.9 | 32.8 | 33.8 | 47.4 | 59.8 | 35.7 | 65.8 |
-| Clear night | 18.6 | 35.8 | 39.3 | 52.3 | 69.0 | 47.4 | 73.3 |
-| Heavy rain, night | 16.2 | 33.0 | 34.9 | 47.4 | 50.3 | 37.7 | 57.2 |
+| Scene | f9e6d8f | 2badfcd | c3aef46 | 9691a40 (held at 60) | e5eb831 | e5eb831, slowest 1% | dff425f | 9e1d427 (hotter: 34 to 36 C) |
+|---|---|---|---|---|---|---|---|---|
+| Clear day | 43.0 | 41.2 | 56.1 | 58.3 | 81.7 | 44.3 | 85.0 | 75.8 |
+| Partly cloudy | 39.5 | 40.9 | 45.0 | 56.8 | 80.1 | 47.2 | 82.9 | 83.7 |
+| Overcast | 38.4 | 42.1 | 42.5 | 57.4 | 64.3 | 44.0 | 74.1 | 86.8 |
+| Damp | 19.6 | 35.0 | 37.1 | 53.0 | 60.0 | 40.6 | 48.9 | 54.6 |
+| Rain | 15.9 | 33.5 | 33.2 | 51.3 | 69.6 | 42.4 | 52.0 | 58.2 |
+| Heavy rain | 12.4 | 33.5 | 41.1 | 50.7 | 65.4 | 43.4 | 53.5 | 65.7 |
+| Clear dusk | 14.8 | 36.5 | 37.6 | 53.2 | 71.2 | 43.5 | 61.0 | 65.6 |
+| Rain, dusk | 12.9 | 32.8 | 33.8 | 47.4 | 59.8 | 35.7 | 65.8 | 51.1 |
+| Clear night | 18.6 | 35.8 | 39.3 | 52.3 | 69.0 | 47.4 | 73.3 | 50.1 |
+| Heavy rain, night | 16.2 | 33.0 | 34.9 | 47.4 | 50.3 | 37.7 | 57.2 | 47.4 |
 
 | What | Bottleneck | Measured | Looks | Decision |
 |---|---|---|---|---|
@@ -36,8 +36,8 @@ FPS by build (temperatures differ, so small differences mean nothing):
 | Skipping what hills hide, worked out beforehand (dff425f) | triangles: 25% fewer a frame, 224 to 163 scene draw calls | 13.35 ms with, 13.51 without, noise 0.66: no gain shown in that scene | no pixel differs (19.9 M compared) | kept: less work, same picture |
 | Exhaust echo on half the spectrum (a7778fd) | the sound thread was 21% of processor samples | desktop: 1620 to 561 ms for 20 s of sound (1 s response), 660 to 452 (0.36 s) | sound differs by 0.00001 | kept |
 | Several draws in one call (EXT_multi_draw_arrays) | draw calls | the phone does not have it | - | not possible |
-| Performance hints, APerformanceHint (dff425f, `--hint 1`) | main thread woken or clocked too late | 60 s of capped play: 84.9% of frames on time without, 98.5% with; p95 33.5 to 16.9 ms (one run each) | same | on by default |
-| A buffer for each small batch, HUD circles with fewer corners (3982946) | some 15 batches a frame written over the same buffer; 26,000 to 15,000 HUD corners a frame | to be measured | same | to be measured |
+| Performance hints, APerformanceHint (dff425f, `--hint 1`) | main thread woken or clocked too late | 60 s of capped play: 84.9% of frames on time without, 98.5% with; p95 33.5 to 16.9 ms (one run each). On 9e1d427 two runs with and two without: 99.2 to 99.8% on time either way, so the first difference was not the hints, or no longer matters | same | on, no claim |
+| A buffer for each small batch, HUD circles with fewer corners (3982946) | some 15 batches a frame written over the same buffer; 26,000 to 15,000 HUD corners a frame | display 1.3 to 1.7 ms before, 0 ms within the noise (0.5 ms) after; on-time frames 84.9 to 99.4% without hints. The buffers were not in that build (raylib's config.h overruled the setting; mended after) | same | kept |
 | 40 FPS on a 120 Hz screen when hot, 30 only after that (9e1d427) | heat | to be measured | smoother than 30 | to be measured |
 
 ## Twenty minutes
