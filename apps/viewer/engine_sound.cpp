@@ -118,16 +118,23 @@ void fft(std::vector<std::complex<float>>& a, int sign) {
         j ^= bit;
         if (i < j) std::swap(a[i], a[j]);
     }
+    // The turns e^(i 2 pi k / kTurns), worked out once. (Products are written out: std::complex's own check for NaN and cannot be
+    // done four at a time.)
+    constexpr int kTurns = 512;
+    static const std::vector<std::complex<float>> turn = [] {
+        std::vector<std::complex<float>> t(kTurns / 2);
+        for (int k = 0; k < kTurns / 2; ++k) t[k] = {(float)std::cos(2 * 3.14159265358979 * k / kTurns), (float)std::sin(2 * 3.14159265358979 * k / kTurns)};
+        return t;
+    }();
     for (int len = 2; len <= n; len <<= 1) {
-        const float ang = sign * kTwoPi / len;
-        const std::complex<float> wl(std::cos(ang), std::sin(ang));
-        for (int i = 0; i < n; i += len) {
-            std::complex<float> w(1, 0);
-            for (int k = 0; k < len / 2; ++k) {
-                const std::complex<float> u = a[i + k], v = a[i + k + len / 2] * w;
-                a[i + k] = u + v;
-                a[i + k + len / 2] = u - v;
-                w *= wl;
+        const int half = len / 2, step = kTurns / len;
+        for (int k = 0; k < half; ++k) {
+            const float wr = turn[k * step].real(), wi = sign * turn[k * step].imag();
+            for (int i = k; i < n; i += len) {
+                const std::complex<float> u = a[i], b = a[i + half];
+                const float vr = b.real() * wr - b.imag() * wi, vi = b.real() * wi + b.imag() * wr;
+                a[i] = {u.real() + vr, u.imag() + vi};
+                a[i + half] = {u.real() - vr, u.imag() - vi};
             }
         }
     }
@@ -137,24 +144,26 @@ constexpr int kBlock = 256;  // convolution block: 5.8 ms of latency
 
 }  // namespace
 
+// The sound is real, so the upper half of a spectrum mirrors the lower: these bins say it all.
+constexpr int kBins = kBlock + 1;
+
 // The impulse response cut into kBlock-sample partitions and transformed once.
 struct ExhaustIr {
     int parts = 0;
-    std::vector<std::vector<std::complex<float>>> spec;  // [part][2 * kBlock]
+    std::vector<float> re, im;  // [part * kBins + bin]
 };
 
 // One voice's streaming convolution: uniform-partition overlap-save.
 struct IrConvolver {
     std::shared_ptr<ExhaustIr> ir;
-    std::vector<std::vector<std::complex<float>>> history;  // input spectra (ring, newest at head)
-    std::vector<std::complex<float>> frame, acc;
+    std::vector<float> re, im;  // input spectra (ring of parts, newest at head)
+    std::vector<std::complex<float>> frame;
     float prev[kBlock] = {}, cur[kBlock] = {}, out[kBlock] = {};
     int pos = 0, head = 0;
 
     explicit IrConvolver(std::shared_ptr<ExhaustIr> r) : ir(std::move(r)) {
-        history.assign(ir->parts, std::vector<std::complex<float>>(2 * kBlock));
+        re.assign(ir->parts * kBins, 0.0f), im.assign(ir->parts * kBins, 0.0f);
         frame.resize(2 * kBlock);
-        acc.resize(2 * kBlock);
     }
     float process(float x) {
         const float y = out[pos];
@@ -164,16 +173,21 @@ struct IrConvolver {
             for (int i = 0; i < kBlock; ++i) frame[i] = prev[i], frame[kBlock + i] = cur[i];
             fft(frame, -1);
             head = (head + ir->parts - 1) % ir->parts;
-            history[head] = frame;
-            std::fill(acc.begin(), acc.end(), std::complex<float>(0, 0));
+            for (int k = 0; k < kBins; ++k) re[head * kBins + k] = frame[k].real(), im[head * kBins + k] = frame[k].imag();
+            float ar[kBins] = {}, ai[kBins] = {};
             for (int p = 0; p < ir->parts; ++p) {
-                const auto& h = history[(head + p) % ir->parts];
-                const auto& s = ir->spec[p];
-                for (int k = 0; k < 2 * kBlock; ++k) acc[k] += h[k] * s[k];
+                const int at = (head + p) % ir->parts * kBins;
+                const float *hr = &re[at], *hi = &im[at], *sr = &ir->re[p * kBins], *si = &ir->im[p * kBins];
+                for (int k = 0; k < kBins; ++k) {
+                    ar[k] += hr[k] * sr[k] - hi[k] * si[k];
+                    ai[k] += hr[k] * si[k] + hi[k] * sr[k];
+                }
             }
-            fft(acc, +1);
+            for (int k = 0; k < kBins; ++k) frame[k] = {ar[k], ai[k]};
+            for (int k = 1; k < kBlock; ++k) frame[2 * kBlock - k] = {ar[k], -ai[k]};
+            fft(frame, +1);
             for (int i = 0; i < kBlock; ++i) {
-                out[i] = acc[kBlock + i].real() / (2 * kBlock);
+                out[i] = frame[kBlock + i].real() / (2 * kBlock);
                 prev[i] = cur[i];
             }
         }
@@ -188,14 +202,15 @@ void EngineSynth::setExhaustImpulse(const std::vector<float>& ir, float gain) {
     }
     auto r = std::make_shared<ExhaustIr>();
     r->parts = ((int)ir.size() + kBlock - 1) / kBlock;
-    r->spec.assign(r->parts, std::vector<std::complex<float>>(2 * kBlock));
+    r->re.resize(r->parts * kBins), r->im.resize(r->parts * kBins);
     for (int p = 0; p < r->parts; ++p) {
-        std::vector<std::complex<float>>& s = r->spec[p];
+        std::vector<std::complex<float>> s(2 * kBlock);
         for (int i = 0; i < kBlock; ++i) {
             const int idx = p * kBlock + i;
             s[i] = idx < (int)ir.size() ? ir[idx] : 0.0f;
         }
         fft(s, -1);
+        for (int k = 0; k < kBins; ++k) r->re[p * kBins + k] = s[k].real(), r->im[p * kBins + k] = s[k].imag();
     }
     ir_ = std::move(r);
     irGain_ = gain;
@@ -419,7 +434,7 @@ void EngineSynth::render(float* out, int frames) {
                 if (!c.conv) c.conv = std::make_shared<IrConvolver>(ir_);
                 convOut = c.conv->process(exc) * irGain_;
                 // the recording is heavy below 100 Hz: take that out, the body comes from elsewhere
-                const float a = 1 - std::exp(-kTwoPi * 230.0f * dt);
+                static const float a = 1 - std::exp(-kTwoPi * 230.0f / kRate);
                 float hp = convOut;
                 for (int k = 0; k < 3; ++k) {  // three cascaded one-pole high-passes
                     c.irLp[k] += (hp - c.irLp[k]) * a;
