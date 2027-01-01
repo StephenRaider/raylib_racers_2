@@ -9,6 +9,9 @@ def read(path):
         if l.startswith("# SHADER TROUBLE"):
             print(l[2:].strip(), file=sys.stderr)
     rows = list(csv.DictReader(l for l in open(path, encoding="utf-8", errors="replace") if not l.startswith("#")))
+    for r in rows:  # (the last column may hold commas: "spray, rain, halos")
+        if r.get(None):
+            r["passes_ms"] = ",".join([r["passes_ms"]] + r.pop(None))
     return [r for r in rows if r.get("passes_ms") is not None]
 
 
