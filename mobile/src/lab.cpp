@@ -249,7 +249,7 @@ void Lab::begin() {
     // (a picture of another size than there is room for: that room is made, as a build with that size would have it)
     if (view_->r.budget.scale != view_->plain().scale) view_->r.budget.room = view_->r.budget.scale;
     if (timers_) gfx::prof::passTimers(false), timers_ = false;
-    t_.clear(), since_ = 0, warm_ = 0, skip_ = round_ ? 6 : 3;
+    t_.clear(), since_ = 0, warm_ = 0, skip_ = round_ ? 6 : 10;  // (a phone shows, and a picture of it holds, what was drawn some frames ago)
 }
 
 void Lab::picture(const std::string& name) {
