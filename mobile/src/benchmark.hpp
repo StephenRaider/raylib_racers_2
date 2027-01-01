@@ -38,6 +38,10 @@ private:
     void begin();        // the next scene
     void finish();       // writes the results down
     void results(UI& ui);
+    std::string report() const;  // the results as a text to send
+
+    std::string phone_;          // what it ran on
+    float tempAtEnd_ = 0;
 
     View* view_ = nullptr;
     Drive* drive_ = nullptr;

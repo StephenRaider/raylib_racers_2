@@ -6,6 +6,8 @@
 
 #include "platform.hpp"
 
+#define RR_VERSION "0.3"  // (as in android/app/build.gradle)
+
 namespace {
 struct Scene { const char* name; int weather, tod, tyre; };
 const Scene kScenes[] = {
@@ -17,6 +19,7 @@ constexpr int kCount = (int)(sizeof kScenes / sizeof kScenes[0]);
 constexpr float kWarm = 2.0f;
 
 // Android's own words for how hot the phone is (PowerManager's thermal status).
+const char* const kQuality[3] = {"LOW", "MEDIUM", "HIGH"};
 const char* heatName(int h) {
     static const char* n[] = {"NORMAL", "WARM", "HOT", "VERY HOT", "CRITICAL", "CRITICAL", "CRITICAL"};
     return h < 0 ? "-" : n[std::min(h, 6)];
@@ -34,7 +37,7 @@ void Benchmark::start(const Settings& s, View* view, Drive* drive) {
     s_.camera = 0, s_.power = 2, s_.tyreWear = false, s_.showFps = false;
     rows_.clear(), ms_.clear();
     scene_ = 0, t_ = 0, card_ = true, done_ = stopped_ = false;
-    tempAtStart_ = batteryTemp();
+    tempAtStart_ = batteryTemp(), phone_ = deviceInfo();
 }
 
 void Benchmark::begin() {
@@ -51,7 +54,8 @@ void Benchmark::begin() {
 bool Benchmark::frame(UI& ui, float dt) {
     if (done_) {
         results(ui);
-        const bool leave = ui.outlined({ui.W() * 0.5f - 170, ui.H() - 110, 340, 62}, "DONE") || IsKeyPressed(KEY_BACK) || IsKeyPressed(KEY_ESCAPE);
+        if (ui.outlined({ui.W() * 0.5f - 360, ui.H() - 110, 340, 62}, "SHARE")) shareText(report());
+        const bool leave = ui.outlined({ui.W() * 0.5f + 20, ui.H() - 110, 340, 62}, "DONE") || IsKeyPressed(KEY_BACK) || IsKeyPressed(KEY_ESCAPE);
         ui.end2D();
         return !leave;
     }
@@ -104,14 +108,26 @@ bool Benchmark::frame(UI& ui, float dt) {
 }
 
 void Benchmark::finish() {
-    done_ = true;
+    done_ = true, tempAtEnd_ = batteryTemp();
     drive_->setAutopilot(false);
     view_->audio.setMaster(0);  // (the next session sets it again)
     if (FILE* f = std::fopen((std::string(rrDataDir()) + "/benchmark.txt").c_str(), "w")) {
-        std::fprintf(f, "graphics %d, battery at the start %.1f C\n", s_.quality, tempAtStart_);
-        for (const Row& r : rows_) std::fprintf(f, "%-20s %5.1f fps  slowest 1%% %5.1f  battery %.1f C  heat %d\n", r.name.c_str(), r.fps, r.low, r.temp, r.heat);
+        std::fputs(report().c_str(), f);
         std::fclose(f);
     }
+}
+
+std::string Benchmark::report() const {
+    char b[256];
+    std::string s = "Raylib Racers GO " RR_VERSION ", benchmark" + std::string(stopped_ ? " (stopped early)" : "") + "\n" + phone_ + "\n";
+    std::snprintf(b, sizeof b, "Screen %d x %d, %d Hz. Graphics %s, picture %.0f%%, car %s\n", GetScreenWidth(), GetScreenHeight(), screenBestHz(), kQuality[std::clamp(s_.quality, 0, 2)], 100 * view_->scale(), view_->cars()[s_.car].team.c_str());
+    s += b;
+    float sum = 0;
+    for (const Row& r : rows_) sum += r.fps;
+    std::snprintf(b, sizeof b, "Average %.0f FPS, battery %s to %s\n", rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(tempAtEnd_).c_str());
+    s += b;
+    for (const Row& r : rows_) std::snprintf(b, sizeof b, "%s: %.0f FPS, slowest 1%% %.0f, %s, %s\n", r.name.c_str(), r.fps, r.low, degrees(r.temp).c_str(), heatName(r.heat)), s += b;
+    return s;
 }
 
 void Benchmark::results(UI& ui) {
@@ -119,20 +135,20 @@ void Benchmark::results(UI& ui) {
     ClearBackground(BLACK);
     ui.begin2D();
     const float W = ui.W(), mid = W * 0.5f, x[5] = {mid - 700, mid + 60, mid + 270, mid + 480, mid + 700};
-    static const char* quality[3] = {"LOW", "MEDIUM", "HIGH"};
-    ui.text(stopped_ ? "BENCHMARK, STOPPED EARLY" : "BENCHMARK", mid, 70, 42, WHITE, 1, 10);
+    ui.text(stopped_ ? "BENCHMARK, STOPPED EARLY" : "BENCHMARK", mid, 54, 42, WHITE, 1, 10);
     const Color dim = Fade(WHITE, 0.55f);
     float sum = 0;
     for (const Row& r : rows_) sum += r.fps;
     char b[160];
-    std::snprintf(b, sizeof b, "GRAPHICS %s, FULL PICTURE SIZE   AVERAGE %.0f FPS   BATTERY %s TO %s", quality[std::clamp(s_.quality, 0, 2)], rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(batteryTemp()).c_str());
-    ui.text(b, mid, 126, 26, dim, 1, 2);
+    std::snprintf(b, sizeof b, "GRAPHICS %s, FULL PICTURE SIZE   AVERAGE %.0f FPS   BATTERY %s TO %s", kQuality[std::clamp(s_.quality, 0, 2)], rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(tempAtEnd_).c_str());
+    ui.text(phone_, mid, 110, 28, Fade(WHITE, 0.85f), 1, 1);
+    ui.text(b, mid, 150, 26, dim, 1, 2);
     const char* const head[5] = {"CONDITIONS", "FPS", "SLOWEST 1%", "BATTERY", "HEAT"};
     for (int k = 0; k < 5; ++k) ui.text(head[k], x[k], 194, 24, dim, k ? 2 : 0, 2);
     ui.line({x[0], 218}, {x[4], 218}, 1.5f, dim);
     for (size_t i = 0; i < rows_.size(); ++i) {
         const Row& r = rows_[i];
-        const float y = 256 + 66.0f * i;
+        const float y = 260 + 66.0f * i;
         // (below 50 yellow, below 40 red)
         const Color c = r.fps < 40 ? Color{235, 60, 50, 255} : r.fps < 50 ? Color{245, 195, 50, 255} : WHITE;
         ui.text(r.name, x[0], y, 30, WHITE, 0, 2);

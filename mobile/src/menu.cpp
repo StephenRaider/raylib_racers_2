@@ -402,7 +402,7 @@ Menu::Out Menu::frame(UI& ui, float dt) {
     }
     ui.begin2D();
     // The car (or the track) is the picture; the choices are a column down the right side, bent like the edge of a wheel.
-    const float px = W * 0.60f;  // where the column's shade is full
+    const float px = W * 0.58f;  // where the column's shade is full
     if (!inRace_ && carFade_ < 1) DrawRectangleRec({0, 0, W + 2, H + 2}, Fade(BLACK, 1 - carFade_ * carFade_ * (3 - 2 * carFade_)));
     if (inRace_) DrawRectangleRec({0, 0, W + 2, H + 2}, Fade(BLACK, 0.45f));
     DrawRectangleGradientH((int)(px - W * 0.14f), 0, (int)(W * 0.14f) + 1, (int)H + 2, Fade(BLACK, 0), Fade(BLACK, 0.86f));
@@ -414,39 +414,42 @@ Menu::Out Menu::frame(UI& ui, float dt) {
     std::vector<Item> v = items(&title);
     const int n = (int)v.size();
     const float fade = clampf(t_ / 0.25f, 0, 1);
-    const float gap = 168, row = H * 0.5f, k = 50, ix = px + W * 0.055f;
+    const float row = H * 0.5f, ix = px + W * 0.062f;
     int now = std::clamp(at_[screen_] = std::clamp(current(), 0, n - 1), 0, n - 1);
-    // (where an item does something rather than being a choice, one tap does it)
-    const bool direct = screen_ == MAIN || screen_ == PAUSED || screen_ == AIDS_CUSTOM || screen_ == CONTROLS_CUSTOM || screen_ == OPTIONS;
+    // (where the items are doors rather than choices, one tap goes through)
+    const bool direct = screen_ == MAIN || screen_ == PAUSED;
 
-    // A short column stands still and the mark moves along it; a longer one scrolls, without leaving a gap at its ends.
-    const float half = 2.6f;  // how many fit above the middle
-    const bool still = n <= 6;
-    auto middle = [&] { return still ? 0.5f * (n - 1) : clampf(pos_, half, n - 1 - half); };
+    // The chosen one always stands in the middle, large; the others get smaller and closer together away from it.
+    constexpr float kNear = 212, kFar = 118;
+    auto place = [](float d) { const float a = std::fabs(d); return std::copysign(a < 1 ? a * kNear : kNear + (a - 1) * kFar, d); };
+    auto under = [](float y) { const float a = std::fabs(y); return std::copysign(a < kNear ? a / kNear : 1 + (a - kNear) / kFar, y); };
 
     // the column under the finger
     const Rectangle band = {px - 40, 0, W - px + 40, H};
     int hit = -1;
     bool tapped = false;
     for (const Pointer& p : ui.pointers()) {
-        if (p.pressed && grab_ == -1000 && CheckCollisionPointRec(p.pos, band)) grab_ = p.id, grabPos_ = pos_, dragging_ = false;
+        if (p.pressed && grab_ == -1000 && CheckCollisionPointRec(p.pos, band)) grab_ = p.id, grabPos_ = pos_, dragging_ = false, speed_ = 0;
         if (p.id != grab_) continue;
         if (p.down) {
-            if (p.moved > 30) dragging_ = true;
-            if (dragging_) pos_ = still ? clampf(middle() + (p.pos.y - row) / gap, 0, n - 1.0f) : clampf(grabPos_ - (p.pos.y - p.start.y) / gap, -0.35f, n - 0.65f);
+            if (p.moved > 24) dragging_ = true;
+            if (dragging_) {
+                const float was = pos_;
+                pos_ = clampf(grabPos_ - (p.pos.y - p.start.y) / 150, -0.35f, n - 0.65f);
+                if (dt > 0) speed_ += ((pos_ - was) / dt - speed_) * 0.35f;
+            }
         } else {
             grab_ = -1000;
-            if (dragging_) {
-                const float d = pos_ - grabPos_;
-                const int to = std::clamp((int)std::lround(still ? pos_ : grabPos_ + (std::fabs(d) < 0.6f ? (d > 0.18f ? 1 : d < -0.18f ? -1 : 0) : d)), 0, n - 1);
+            if (dragging_) {  // (a flick carries on for a few more)
+                const int to = std::clamp((int)std::lround(pos_ + clampf(speed_ * 0.16f, -4, 4)), 0, n - 1);
                 if (to != now) chosen(to), now = to;
-            } else if (t_ > 0.2f) hit = (int)std::lround(middle() + (p.pos.y - row) / gap), tapped = true;
+            } else if (t_ > 0.2f) hit = (int)std::lround(pos_ + under(p.pos.y - row)), tapped = true;
         }
     }
     if (IsKeyPressed(KEY_DOWN)) hit = now + 1;
     if (IsKeyPressed(KEY_UP)) hit = now - 1;
     if (IsKeyPressed(KEY_ENTER)) hit = now;
-    if (!(grab_ != -1000 && dragging_)) pos_ += (now - pos_) * (1 - std::exp(-13.0f * dt));
+    if (!(grab_ != -1000 && dragging_)) pos_ += (now - pos_) * (1 - std::exp(-11.0f * dt));
 
     // what this screen is about, top left
     soft::rect({80, 66, 8, 62}, Fade(kRed, fade));
@@ -457,34 +460,41 @@ Menu::Out Menu::frame(UI& ui, float dt) {
             for (at = 0; at < 5; ++at) soft::rect({112 + at * 74.0f, 148, 62, 5}, at <= i ? Fade(WHITE, 0.9f * fade) : Fade(WHITE, 0.22f * fade));
 
     for (int i = 0; i < n && screen_ != EVENT; ++i) {
-        const float d = i - pos_, y = row + (i - middle()) * gap, bend = (y - row) / gap;
-        if (y < -gap || y > H + gap) continue;
-        const float near = clampf(1 - std::fabs(d), 0, 1), edge = clampf((H * 0.5f + 40 - std::fabs(y - row)) / 130, 0, 1);
-        const float x = ix + 12 * std::min(bend * bend, 12.0f);
-        const unsigned char a = (unsigned char)(255 * fade * edge * (0.55f + 0.45f * near));
-        v[i].icon({x, y}, k * (0.74f + 0.26f * near), Color{255, 255, 255, a});
-        // (a long name gets smaller rather than leaving the screen)
-        const float tx = x + 92, size = 33 + 9 * near, wide = ui.textWidth(v[i].name, size, 2), room = W - tx - 50;
-        ui.text(v[i].name, tx, y, wide > room ? size * room / wide : size, Color{255, 255, 255, a}, 0, 2);
-        if (near > 0) soft::rect({px - 4, y - 46 * near, 8, 92 * near}, Fade(kRed, fade * near));
+        const float d = i - pos_, far = std::fabs(d), y = row + place(d);
+        if (y < -80 || y > H + 80) continue;
+        const float near = clampf(1 - far, 0, 1), focus = near * near * (3 - 2 * near), small = 1 - 0.09f * std::min(std::max(far - 1, 0.0f), 4.0f);
+        const float edge = clampf((H * 0.5f + 30 - std::fabs(y - row)) / 150, 0, 1);
+        const float x = ix - 26 * focus + 9 * std::min(far * far, 16.0f), k = 38 * small + 48 * focus;
+        const unsigned char a = (unsigned char)(255 * fade * edge * (0.42f * small + 0.58f * focus));
+        v[i].icon({x, y}, k, Color{255, 255, 255, a});
+        // a setting stands under its name ("ABS - HIGH"); a long name gets smaller rather than leaving the screen
+        const size_t dash = v[i].name.find(" - ");
+        const std::string name = v[i].name.substr(0, dash), set = dash == std::string::npos ? "" : v[i].name.substr(dash + 3);
+        const float tx = x + k + 38, room = W - tx - 44;
+        float size = 32 * small + 30 * focus;
+        size = std::min(size, size * room / std::max(ui.textWidth(name, size, 2), 1.0f));
+        const float lift = set.empty() ? 0 : 0.42f * size;
+        ui.text(name, tx, y - lift, size, Color{255, 255, 255, a}, 0, 2);
+        if (!set.empty()) ui.text(set, tx, y - lift + size * 0.92f, size * 0.72f, Color{(unsigned char)(255 - 10 * focus), (unsigned char)(255 - 175 * focus), (unsigned char)(255 - 170 * focus), a}, 0, 2);
     }
+    if (screen_ != EVENT) soft::rect({px - 5, row - 78, 10, 156}, Fade(kRed, fade));
     soft::rect({px - 0.75f, 0, 1.5f, H}, Fade(WHITE, 0.20f));
 
     // the chosen one in words, bottom left
     const Item& it = v[now];
     const float say = fade * clampf(1 - 2.5f * std::fabs(pos_ - now), 0, 1);
     if (screen_ == EVENT) it.icon({px + (W - px) * 0.5f, H * 0.46f}, W * 0.072f, Fade(WHITE, 0.95f * fade));
-    ui.text(it.name, 80, H * 0.735f, 52, Fade(WHITE, say), 0, 3);
+    if (screen_ == EVENT) ui.text(it.name, 80, H * 0.735f, 52, Fade(WHITE, say), 0, 3);
     {   // (in two lines where it needs them)
         std::string one = it.about, two;
         const float room = px - 80 - W * 0.03f;
-        while (ui.textWidth(one, 29, 0.5f) > room) {
+        while (ui.textWidth(one, 33, 0.5f) > room) {
             const size_t cut = one.rfind(' ');
             if (cut == std::string::npos) break;
             two = one.substr(cut + 1) + (two.empty() ? "" : " " + two), one.resize(cut);
         }
-        ui.text(one, 80, H * 0.79f, 29, Fade(WHITE, 0.68f * say), 0, 0.5f);
-        if (!two.empty()) ui.text(two, 80, H * 0.79f + 36, 29, Fade(WHITE, 0.68f * say), 0, 0.5f);
+        ui.text(one, 80, H * 0.79f, 33, Fade(WHITE, 0.68f * say), 0, 0.5f);
+        if (!two.empty()) ui.text(two, 80, H * 0.79f + 40, 33, Fade(WHITE, 0.68f * say), 0, 0.5f);
     }
 
     // buttons under it

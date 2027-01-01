@@ -1,5 +1,6 @@
 package com.raylibracers.go;
 
+import android.app.ActivityManager;
 import android.app.NativeActivity;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -47,6 +48,30 @@ public class GameActivity extends NativeActivity {
         for (Display.Mode m : d.getSupportedModes())
             if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()) best = Math.max(best, m.getRefreshRate());
         return Math.round(best);
+    }
+
+    /** Maker and model, Android's version, memory, and whether it is charging (called from the game). No names or numbers of the owner's. */
+    public String deviceInfo() {
+        String maker = Build.MANUFACTURER, model = Build.MODEL;
+        String s = (model.toLowerCase().startsWith(maker.toLowerCase()) ? model : maker.substring(0, 1).toUpperCase() + maker.substring(1) + " " + model)
+            + ", Android " + Build.VERSION.RELEASE;
+        ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+        ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(m);
+        s += ", " + Math.round(Math.ceil(m.totalMem / 1073741824.0)) + " GB";
+        Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (i != null && i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) s += ", charging";
+        return s;
+    }
+
+    /** Android's own sheet for sending a text on, by whatever the player picks there (called from the game). */
+    public void shareText(final String text) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+                startActivity(Intent.createChooser(i, null));
+            }
+        });
     }
 
     private void hideBars() {

@@ -1,6 +1,6 @@
 #pragma once
 // The screens before the track and the pause menu, one question a screen: the car on the left, the
-// choices in a column that scrolls up and down on the right, the chosen one in words at the bottom left.
+// choices in a column that scrolls up and down on the right, the chosen one always large in its middle and in words at the bottom left.
 #include <functional>
 #include <string>
 #include <vector>
@@ -40,7 +40,7 @@ private:
     int at_[SCREENS] = {};
     float pos_ = 0, t_ = 0;
     int grab_ = -1000;
-    float grabPos_ = 0;
+    float grabPos_ = 0, speed_ = 0;
     bool inRace_ = false, dragging_ = false;
     int shownCar_ = -1;
     float carFade_ = 0;  // 1: the car is seen, 0: black, while another is loaded

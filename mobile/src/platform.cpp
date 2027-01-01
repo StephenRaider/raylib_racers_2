@@ -7,6 +7,7 @@
 #include <vector>
 
 #if defined(RR_ANDROID)
+#include <GLES3/gl3.h>
 #include <android_native_app_glue.h>
 #include <dlfcn.h>
 #include <sys/stat.h>
@@ -88,6 +89,37 @@ int askJava(const char* method, int otherwise) {
     return v;
 }
 }  // namespace
+std::string deviceInfo() {
+    ANativeActivity* act = GetAndroidApp()->activity;
+    JNIEnv* env = nullptr;
+    const bool here = act->vm->GetEnv((void**)&env, JNI_VERSION_1_6) == JNI_OK;
+    if (!here && act->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return "";
+    std::string out;
+    jclass c = env->GetObjectClass(act->clazz);
+    jmethodID m = env->GetMethodID(c, "deviceInfo", "()Ljava/lang/String;");
+    jstring s = m ? (jstring)env->CallObjectMethod(act->clazz, m) : nullptr;
+    if (env->ExceptionCheck()) env->ExceptionClear(), s = nullptr;
+    if (s) {
+        if (const char* t = env->GetStringUTFChars(s, nullptr)) out = t, env->ReleaseStringUTFChars(s, t);
+        env->DeleteLocalRef(s);
+    }
+    env->DeleteLocalRef(c);
+    if (!here) act->vm->DetachCurrentThread();
+    if (const char* gpu = (const char*)glGetString(GL_RENDERER)) out += std::string(out.empty() ? "" : ", ") + gpu;
+    return out;
+}
+void shareText(const std::string& text) {
+    ANativeActivity* act = GetAndroidApp()->activity;
+    JNIEnv* env = nullptr;
+    const bool here = act->vm->GetEnv((void**)&env, JNI_VERSION_1_6) == JNI_OK;
+    if (!here && act->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+    jclass c = env->GetObjectClass(act->clazz);
+    jstring s = env->NewStringUTF(text.c_str());
+    if (jmethodID m = env->GetMethodID(c, "shareText", "(Ljava/lang/String;)V")) env->CallVoidMethod(act->clazz, m, s);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(s), env->DeleteLocalRef(c);
+    if (!here) act->vm->DetachCurrentThread();
+}
 float batteryTemp() { return askJava("batteryTenths", 0) / 10.0f; }
 int thermalStatus() { return askJava("thermalStatus", -1); }
 int screenBestHz() { return askJava("bestHz", 60); }
@@ -109,6 +141,8 @@ float batteryTemp() { return 0; }
 int thermalStatus() { return -1; }
 float thermalHeadroom(int) { return -1; }
 int screenBestHz() { return 60; }
+std::string deviceInfo() { return "test computer"; }
+void shareText(const std::string& text) { std::puts(text.c_str()); }
 const char* rrDataDir() {
     static std::string dir;  // (where the program was started, before prepareData moves away)
     if (dir.empty()) {
