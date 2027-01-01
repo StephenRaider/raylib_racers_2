@@ -67,7 +67,7 @@ set(RR_MOBILE_SRC
 set(A ${RR_ROOT}/apps)
 list(APPEND RR_MOBILE_SRC
   ${A}/trackview/gfx.cpp ${A}/trackview/track_scene.cpp ${A}/trackview/hidden.cpp ${A}/trackview/track_features.cpp ${A}/trackview/venue.cpp
-  ${A}/trackview/venue_a.cpp ${A}/trackview/venue_b.cpp ${A}/trackview/atmosphere.cpp
+  ${A}/trackview/venue_a.cpp ${A}/trackview/venue_b.cpp ${A}/trackview/buildings.cpp ${A}/trackview/atmosphere.cpp
   ${A}/viewer2/renderer2.cpp ${A}/viewer2/car_render.cpp ${A}/viewer2/decals.cpp ${A}/viewer2/presets.cpp
   ${A}/viewer/effects.cpp ${A}/viewer/liveries.cpp
   ${A}/viewer/engine_sound.cpp ${A}/viewer/surface_sound.cpp ${A}/viewer/race_audio.cpp)
@@ -92,4 +92,9 @@ else()
 endif()
 target_include_directories(rr_mobile PRIVATE src ${A}/trackview ${A}/viewer2 ${A}/viewer)
 target_compile_definitions(rr_mobile PRIVATE RR_ES3=1)
+# The version stands in one place, for Android and for what the game says about itself.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/android/app/build.gradle)
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/android/app/build.gradle RR_VERSION_LINE REGEX "versionName \"")
+string(REGEX REPLACE ".*\"(.*)\".*" "\\1" RR_VERSION "${RR_VERSION_LINE}")
+target_compile_definitions(rr_mobile PRIVATE RR_VERSION="${RR_VERSION}")
 target_compile_options(rr_mobile PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)

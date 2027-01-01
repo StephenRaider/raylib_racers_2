@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 #include <functional>
 
 #include "gfx.hpp"
 #include "platform.hpp"
 
-#define RR_VERSION "0.4"  // (as in android/app/build.gradle)
+#ifndef RR_VERSION  // (CMakeLists.txt reads it from android/app/build.gradle)
+#define RR_VERSION "?"
+#endif
 
 namespace {
 struct Scene { const char* name; int weather, tod, tyre; };
@@ -30,6 +33,14 @@ std::string degrees(float t) {
     std::snprintf(b, sizeof b, "%.1f C", t);
     return t > 0 ? b : "-";
 }
+// The day and the time, by the phone's clock.
+std::string now() {
+    const std::time_t t = std::time(nullptr);
+    char b[40] = "";
+    if (const std::tm* l = std::localtime(&t)) std::strftime(b, sizeof b, "%d %b %Y %H:%M", l);
+    return b;
+}
+const char* shaders() { return gfx::gSafe ? "safe" : gfx::gTrouble.empty() ? "all working" : "some refused"; }
 }  // namespace
 
 void Benchmark::start(const Settings& s, View* view, Drive* drive) {
@@ -109,7 +120,7 @@ bool Benchmark::frame(UI& ui, float dt) {
 }
 
 void Benchmark::finish() {
-    done_ = true, tempAtEnd_ = batteryTemp();
+    done_ = true, tempAtEnd_ = batteryTemp(), when_ = now();
     drive_->setAutopilot(false);
     view_->quiet();
     if (FILE* f = std::fopen((std::string(rrDataDir()) + "/benchmark.txt").c_str(), "w")) {
@@ -128,8 +139,8 @@ std::string Benchmark::resolution() const {
 
 std::string Benchmark::report() const {
     char b[256];
-    std::string s = "Raylib Racers GO " RR_VERSION ", benchmark" + std::string(stopped_ ? " (stopped early)" : "") + "\n" + phone_ + "\n";
-    std::snprintf(b, sizeof b, "%s, graphics %s, screen up to %d Hz, %s\n", resolution().c_str(), kQuality[std::clamp(s_.quality, 0, 2)], screenBestHz(), view_->cars()[s_.car].team.c_str());
+    std::string s = "Raylib Racers GO " RR_VERSION ", benchmark" + std::string(stopped_ ? " (stopped early)" : "") + ", " + when_ + "\n" + phone_ + "\n";
+    std::snprintf(b, sizeof b, "%s, graphics %s, screen up to %d Hz, shaders %s, %s, Ardennes Ring\n", resolution().c_str(), kQuality[std::clamp(s_.quality, 0, 2)], screenBestHz(), shaders(), view_->cars()[s_.car].team.c_str());
     s += b;
     float sum = 0;
     for (const Row& r : rows_) sum += r.fps;
@@ -146,21 +157,27 @@ void Benchmark::results(UI& ui) {
     ClearBackground(BLACK);
     ui.begin2D();
     const float W = ui.W(), mid = W * 0.5f, x[5] = {mid - 700, mid + 60, mid + 270, mid + 480, mid + 700};
-    ui.text(stopped_ ? "BENCHMARK, STOPPED EARLY" : "BENCHMARK", mid, 54, 42, WHITE, 1, 10);
+    ui.text(stopped_ ? "BENCHMARK, STOPPED EARLY" : "BENCHMARK", mid, 46, 42, WHITE, 1, 10);
+    ui.text("RAYLIB RACERS GO " RR_VERSION, x[0], 46, 28, WHITE, 0, 2);
+    ui.text(when_, x[4], 46, 26, Fade(WHITE, 0.85f), 2, 1);
     const Color dim = Fade(WHITE, 0.55f);
     float sum = 0;
     for (const Row& r : rows_) sum += r.fps;
-    char b[160];
+    char b[200];
     std::snprintf(b, sizeof b, "%s   GRAPHICS %s   AVERAGE %.0f FPS   BATTERY %s TO %s", resolution().c_str(), kQuality[std::clamp(s_.quality, 0, 2)], rows_.empty() ? 0 : sum / rows_.size(), degrees(tempAtStart_).c_str(), degrees(tempAtEnd_).c_str());
     view_->quiet();
-    ui.text(phone_, mid, 110, 28, Fade(WHITE, 0.85f), 1, 1);
-    ui.text(b, mid, 150, 26, dim, 1, 2);
+    ui.text(phone_, mid, 92, 28, Fade(WHITE, 0.85f), 1, 1);
+    ui.text(b, mid, 126, 25, dim, 1, 2);
+    std::snprintf(b, sizeof b, "%s   ARDENNES RING   SCREEN UP TO %d HZ   SHADERS %s", view_->cars()[s_.car].team.c_str(), screenBestHz(), shaders());
+    for (char* c = b; *c; ++c)
+        if (*c >= 'a' && *c <= 'z') *c -= 32;
+    ui.text(b, mid, 158, 25, dim, 1, 2);
     const char* const head[5] = {"CONDITIONS", "FPS", "SLOWEST 1%", "BATTERY", "HEAT"};
-    for (int k = 0; k < 5; ++k) ui.text(head[k], x[k], 194, 24, dim, k ? 2 : 0, 2);
-    ui.line({x[0], 218}, {x[4], 218}, 1.5f, dim);
+    for (int k = 0; k < 5; ++k) ui.text(head[k], x[k], 204, 24, dim, k ? 2 : 0, 2);
+    ui.line({x[0], 226}, {x[4], 226}, 1.5f, dim);
     for (size_t i = 0; i < rows_.size(); ++i) {
         const Row& r = rows_[i];
-        const float y = 260 + 66.0f * i;
+        const float y = 266 + 65.5f * i;
         // (below 50 yellow, below 40 red)
         const Color c = r.fps < 40 ? Color{235, 60, 50, 255} : r.fps < 50 ? Color{245, 195, 50, 255} : WHITE;
         ui.text(r.name, x[0], y, 30, WHITE, 0, 2);

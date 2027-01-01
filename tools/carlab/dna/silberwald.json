@@ -9,7 +9,7 @@
   "livery_language": "Cool and technical: silver with one teal current that runs along the car.",
   "generations": {
     "2013": {
-      "nose": {"tip_z": 2.84, "tip_y": 0.475, "tip_h": 0.1, "tip_w": 0.29, "top_mid": 0.62, "under": 0.395, "mid_w": 0.33, "round": 5.5, "step": 0.03, "ridge": 0.0, "blunt": 0.005, "plan": 0.1, "plan_n": 2.6},
+      "nose": {"tip_z": 2.84, "tip_y": 0.475, "tip_h": 0.1, "tip_w": 0.29, "top_mid": 0.62, "under": 0.395, "mid_w": 0.33, "round": 5.5, "step": 0.03, "ridge": 0.0, "blunt": 0.005, "plan": 0.1, "plan_n": 2.6, "mast_z": 1.72, "mast_h": 0.13},
       "tub": {"square": 6.0, "vee": 0.3, "under_front": 0.36, "front_w": 0.355, "bulkhead_y": 0.65, "step_z": 0.4},
       "airbox": {"w": 0.18, "h": 0.165, "n": 2.6, "tri": 0.35, "rake": -0.15, "y": 0.885, "splay": 0.35, "leg": 0.03, "blend": 0.03},
       "cover": {"y60": 0.96, "y110": 0.8, "y160": 0.6, "y205": 0.44, "w": 0.26, "tail_w": 0.075, "full": 0.95, "fin": 0.0},
@@ -20,9 +20,9 @@
       "rear_wing": {"louvres": 4, "pylon": "twin", "spoon": 0.0, "chord": 0.265, "angle": 12, "waist": 0.04, "comb": 5, "notch": 0.08, "louvre_bend": 0.02, "bands": [0.1], "plate_end": -2.44, "notch_z": 0.2, "cup": 0.024, "seat": "tall", "plate_low": 0.2},
       "floor": {"slots": 2, "strakes": 3, "fence_gap": 0.048, "roof": 0.158, "skirt": 0.06},
       "barge": {"kind": "double", "h": 0.35, "vane_rise": 0.01, "under": 1, "pod_vane": true, "vane_chord": 0.13},
-      "mirror": {"kind": "stalk", "x": 0.49, "y": 0.71, "w": 0.068, "h": 0.03, "square": 0.6},
+      "mirror": {"kind": "stalk", "x": 0.375, "y": 0.71, "w": 0.068, "h": 0.03, "square": 0.6, "deep": 0.08},
       "suspension": {"front_rod": "push", "rear_rod": "pull", "upper_front_y": 0.575, "anhedral": 0.03},
-      "extras": ["antennae", "nose_fins"],
+      "extras": ["antennae", "nose_fins", "shelf"],
       "rim": {"spokes": 10, "twin": 0.0, "dish": 0.055, "twist": 0.15, "colour": "#3a3d42"},
       "tail": {"y": 0.345, "h": 0.092, "w": 0.07, "n": 5.0, "n_top": 3.4, "end": -2.36, "light": [0.09, 0.1, 0.0], "frame": true},
       "partners": ["petravane", "frenoro", "tidoro", "quillix", "skornvik", "lindqvar", "brunaldi", "halcyra", "hexwerk"]

@@ -205,11 +205,14 @@ private:
         std::vector<int> runoff;              // colours (venue.cpp's kColours) of the bands behind the kerbs where cars run wide
         std::vector<float> grass;             // dry, farmland, long: the terrain's landParams
         std::vector<float> turf;              // r g b: the grass itself
+        int buildings = 0;                    // 2: the weathered buildings of buildings.cpp
+        int pits = 0;                         // which look the pit building has then (kPits in venue.cpp)
     } style_;
     bool parseStyle(const std::string& line);  // (without the word "style"); false: not understood
     void loadVenue(const std::string& assetsDir);
     void buildVenue(const std::string& assetsDir);
     gfx::TextureSet venueAtlas_, venueFence_;
+    gfx::TextureSet wallBrick_, wallPlaster_, wallClad_, wallStone_, wallRibbed_, roofTiles_;  // (only loaded for style buildings 2)
     void buildVenueB();  // venue_b.cpp: palms, vines, village, offices, leaf roofs, light towers
     // The one clearance rule for everything placed beside the track: the point is at least `margin` beyond the barrier
     // of the nearest stretch of track (whichever that is), and not in the pit building.

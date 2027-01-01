@@ -204,6 +204,7 @@ feature parking right 4060 4180 24 4 0.85
 
 # ================ round 3: the valley floor inside the lap, and the ruin over it
 style kerbs green white red
+style buildings 2 4
 style grass 0.20 0.55 0.9
 style turf 0.090 0.100 0.034
 

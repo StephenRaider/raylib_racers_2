@@ -223,6 +223,7 @@ void TrackScene::buildFeatures(const std::string&) {
         for (int side : {1, -1}) {
             if (f.side != 0 && f.side != side) continue;
             // ---- a building: walls with window panes by the floor, a pitched roof
+            if (f.kind == "building" && style_.buildings == 2) continue;  // (Kit::hall in venue.cpp)
             if (f.kind == "building") {
                 const float h = arg(f, 0, 12.0f), setback = arg(f, 1, 14.0f), dep = arg(f, 2, 16.0f);
                 const int id = bld++;

@@ -9,7 +9,7 @@
   "tendencies": {"nose": "broad and smooth", "pods": "tall, square mouths", "engine cover": "full and round", "wings": "few, large elements"},
   "generations": {
     "2013": {
-      "nose": {"tip_z": 2.83, "tip_y": 0.465, "tip_h": 0.105, "tip_w": 0.335, "top_mid": 0.625, "under": 0.365, "mid_w": 0.35, "round": 6.2, "step": 0.0, "blunt": 0.006, "plan": 0.1, "plan_n": 2.8},
+      "nose": {"tip_z": 2.83, "tip_y": 0.465, "tip_h": 0.105, "tip_w": 0.335, "top_mid": 0.625, "under": 0.365, "mid_w": 0.35, "round": 6.2, "step": 0.0, "blunt": 0.006, "plan": 0.1, "plan_n": 2.8, "mast_z": 1.42, "mast_h": 0.12},
       "tub": {"square": 5.0, "vee": 0.12, "front_w": 0.38, "step_z": 0.37},
       "airbox": {"w": 0.205, "h": 0.15, "n": 3.0, "tri": 0.3, "blend": 0.035, "neck": 0.025, "gap": 0.19, "y": 0.875, "splay": 0.45, "leg": 0.026},
       "cover": {"y60": 0.97, "y110": 0.845, "y160": 0.67, "y205": 0.5, "w": 0.3, "tail_w": 0.11, "full": 1.25},
@@ -19,11 +19,9 @@
       "rear_wing": {"louvres": 5, "pylon": "twin", "spoon": 0.0, "chord": 0.262, "comb": 3, "notch": 0.075, "bands": [0.005], "plate_end": -2.38, "waist": 0.0, "cup": 0.02, "seat": "tall"},
       "floor": {"slots": 1, "strakes": 3, "fence_gap": 0.05, "skirt": 0.03},
       "barge": {"kind": "single", "h": 0.32, "vane_rise": -0.03, "under": 1, "pod_vane": true, "vane_chord": 0.15},
-      "mirror": {"kind": "stalk", "x": 0.46, "w": 0.074, "h": 0.034, "square": 0.75},
+      "mirror": {"kind": "stalk", "x": 0.345, "w": 0.074, "h": 0.034, "square": 0.75, "deep": 0.085},
       "suspension": {"front_rod": "push", "rear_rod": "push"},
-      "gills": [
-        {"x": 0.36, "y": 0.56, "z": -0.5, "w": 0.14, "count": 3, "gap": 0.06}
-      ],
+      "gills": [{"x": 0.36, "y": 0.56, "z": -0.5, "w": 0.14, "count": 3, "gap": 0.06}],
       "rim": {"spokes": 10, "twin": 0.0, "dish": 0.05, "twist": 0.0, "colour": "#b48a45"},
       "extras": ["antennae"],
       "tail": {"y": 0.355, "h": 0.1, "w": 0.076, "n_top": 2.3, "end": -2.34, "light": [0.1, 0.108, -0.01], "frame": true}

@@ -237,28 +237,40 @@ def barge(d):
         zv = z - s["sweep"] * (s["out"] - 0.33) + b.get("vane_z", 0.03)
         cv = b.get("vane_chord", 0.17)
         out += both(plate([(zv + cv * 0.45, 0.06), (zv + cv * 0.62, 0.24), (zv + cv * 0.66, top - 0.05), (zv + cv * 0.58, top), (zv - cv * 0.34, top - 0.005), (zv - cv * 0.36, 0.30), (zv - cv * 0.55, 0.06)], lambda zz, y: x1 - 0.30 * np.clip(zz - zv, 0, 1) - 0.05 * np.clip((y - top + 0.07) / 0.07, 0, 1) ** 2, 0.008, "paint_podvane"))
-        out += both(wing([(s["out"] - 0.05, top - 0.004, zv + cv * 0.55, cv * 0.85, 1), (x1 - 0.045, top - 0.004, zv + cv * 0.57, cv * 0.85, 1)], "paint_podvane", n=5, steps=1))
+        out += both(wing([(s["out"] - 0.05, top - 0.004, zv + cv * 0.50, cv * 0.45, 1), (x1 - 0.045, top - 0.004, zv + cv * 0.52, cv * 0.45, 1)], "paint_podvane", n=5, steps=1))
     return out
 
 
 def mirrors(d):
+    """Housings with a curved front and a flat back with the glass in it, close to the cockpit on short blades."""
     m, t = d["mirror"], d["tub"]
     x, z, y = m["x"], m["z"], m.get("y", 0.70)
-    n = 12
-    a = np.arange(n) / n * 2 * np.pi
-    sq = lambda c, k: np.sign(c) * np.abs(c) ** k
+    w, h, deep, sq = m.get("w", 0.072) * 1.10, m.get("h", 0.030) * 1.08, m.get("deep", 0.080), m.get("square", 0.6)
+    back = z - 0.030
+    u = np.array([-1.0, -0.97, -0.87, -0.68, -0.35, 0.0, 0.35, 0.60, 0.77, 0.89, 0.97, 1.0])
     rows = []
-    for dz, k in ((0.05, 0.25), (0.045, 0.62), (0.02, 0.92), (-0.02, 1.0), (-0.045, 0.97)):
-        rows.append(np.stack([x + m.get("w", 0.072) * k * sq(np.cos(a), m.get("square", 0.6)), y + m.get("h", 0.030) * k * sq(np.sin(a), m.get("square", 0.6)), np.full(n, z + dz)], 1))
+    for q in u:
+        # (from above the front runs round to the ends, more so outside; the top and bottom edges stay level)
+        dp = deep * (1 - 0.62 * abs(q) ** (3.2 if q < 0 else 2.2)) * (0.80 if abs(q) == 1 else 1)
+        hh = h * (1 - 0.30 * abs(q) ** (3 + 7 * (1 - sq))) * (0.86 if abs(q) == 1 else 1)
+        rise = m.get("rise", 0.004) * q
+        rows.append([(x + w * q, y + rise + hh * b, back + dp * a) for a, b in ((0, -1.0), (0.45, -1.0), (0.82, -0.80), (0.98, -0.35), (1.0, 0.10), (0.94, 0.55), (0.74, 0.88), (0.35, 1.0), (0, 1.0))])
     out = both(outward(grid_mesh(np.array(rows), "paint_mirror", closed=True, caps=True)))
-    if m["kind"] == "stalk":
-        out += both(strut((0.24, t["rim_y"] - 0.03, z + 0.02), (x - 0.03, y - 0.02, z), 0.045, 0.010, "carbon_mirror", wide2=0.03))
-    elif m["kind"] == "pod":    # standing on the sidepod
-        out += both(strut((x + 0.02, d["pods"]["top"] - 0.02, z - 0.16), (x + 0.01, y - 0.02, z), 0.05, 0.010, "carbon_mirror", wide2=0.03))
-        out += both(strut((0.25, t["rim_y"] - 0.01, z + 0.02), (x - 0.05, y, z), 0.03, 0.008, "carbon_mirror"))
-    else:                       # a hoop over and under
-        out += both(strut((0.24, t["rim_y"] + 0.0, z + 0.02), (x - 0.06, y + 0.012, z), 0.04, 0.008, "carbon_mirror"))
-        out += both(strut((0.25, t["rim_y"] - 0.07, z + 0.02), (x - 0.03, y - 0.022, z), 0.04, 0.008, "carbon_mirror"))
+    # the back: a dark frame, and the glass set in it
+    from shapely.geometry import box
+    for shrink, dz, thick, part in ((1.0, 0.0005, 0.005, "carbon_mirror"), (0.80, -0.0025, 0.004, "glass_mirror")):
+        a, b = w * (0.95 if shrink == 1 else 0.86), h * (0.92 if shrink == 1 else 0.72)
+        g = plate_of(box(-a + 0.014, -b + 0.014, a - 0.014, b - 0.014).buffer(0.014, 4), 0.0, thick, part)
+        out += both(outward(Mesh(np.stack([x + g.v[:, 2], y + g.v[:, 1] + m.get("rise", 0.004) * g.v[:, 2] / w, back + dz - g.v[:, 0]], 1), g.f, part)))
+    tub = 0.245
+    if m["kind"] == "stalk":      # one broad blade up from the cockpit's side
+        out += both(strut((tub, t["rim_y"] - 0.035, z + 0.03), (x - w * 0.35, y - h * 0.8, z + 0.005), 0.060, 0.011, "paint_mirrorstalk", wide2=0.042))
+    elif m["kind"] == "pod":      # on the sidepod's shoulder, steadied by a thin arm to the cockpit
+        out += both(strut((x + w * 0.45, d["pods"]["top"] - 0.02, z - 0.13), (x + w * 0.35, y - h * 0.8, z), 0.055, 0.010, "carbon_mirror", wide2=0.038))
+        out += both(strut((tub, t["rim_y"] - 0.02, z + 0.02), (x - w * 0.75, y - h * 0.3, z), 0.036, 0.009, "carbon_mirror"))
+    else:                         # two thin arms, one above the other
+        out += both(strut((tub, t["rim_y"] - 0.005, z + 0.015), (x - w * 0.80, y + h * 0.45, z), 0.040, 0.008, "carbon_mirror"))
+        out += both(strut((tub, t["rim_y"] - 0.070, z + 0.02), (x - w * 0.30, y - h * 0.85, z), 0.040, 0.008, "carbon_mirror"))
     return out
 
 
@@ -353,11 +365,18 @@ def details(d):
                 else:
                     out += both(wing([(0.325, yy + 0.022, zz, 0.052, -24), (0.385, yy + 0.022, zz - 0.012, 0.052, -24)], "paint_fin", n=5, steps=1, thick=0.08))
                     out += both(plate([(zz - 0.005, yy - 0.01), (zz - 0.008, yy + 0.022), (zz - 0.058, yy - 0.004), (zz - 0.058, yy - 0.01)], 0.387, 0.004, "paint_fin"))
+        elif e == "shelf":       # a level blade from the cockpit's side to the sidepod, over its mouth
+            s, yy = d["pods"], d["tub"]["rim_y"] - 0.030
+            z1 = s["inlet_z"] - s["sweep"] * (s["out"] - 0.13 - 0.33)
+            out += both(wing([(0.235, yy, s["inlet_z"] + 0.155, 0.115, 2), (0.34, yy + 0.004, s["inlet_z"] + 0.105, 0.105, 2), (s["out"] - 0.13, s["top"] + 0.012, z1 + 0.055, 0.075, 3)], "paint_fin", n=7, thick=0.07, camber=0.02))
         elif e == "t_tray":
             out += both(wing([(0.16, 0.085, 1.0, 0.10, 0), (0.36, 0.085, 0.93, 0.10, 0)], "carbon_floor", n=5, steps=1))
         elif e == "antennae":
-            for z in (1.45, 1.38):
-                out.append(strut((0, d["tub"]["bulkhead_y"] - 0.01, z), (0, d["tub"]["bulkhead_y"] + 0.06, z - 0.01), 0.006, 0.006, "metal_pitot", n=4))
+            # the tall one that the driver sees, on its foot, and two short ones behind it
+            by, zm, hm = d["tub"]["bulkhead_y"], d["nose"].get("mast_z", 1.50), d["nose"].get("mast_h", 0.135)
+            out.append(plate([(zm + 0.040, by - 0.02), (zm + 0.016, by + 0.022), (zm + 0.004, by + hm), (zm - 0.008, by + hm), (zm - 0.014, by + 0.022), (zm - 0.050, by - 0.02)], 0.0, 0.010, "carbon_mast"))
+            for z in (1.40, 1.34):
+                out.append(strut((0, by - 0.01, z), (0, by + 0.045, z - 0.01), 0.007, 0.007, "metal_pitot", n=4))
     return out
 
 

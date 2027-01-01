@@ -97,6 +97,7 @@ feature brakeboards left 0 4599
 
 # ================ round 3: the moor itself, and the landmark
 style kerbs blue white
+style buildings 2 6
 style runoff blue
 style grass 0.10 0.25 1.0
 style turf 0.088 0.098 0.034

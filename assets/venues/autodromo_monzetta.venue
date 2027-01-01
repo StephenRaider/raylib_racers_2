@@ -147,6 +147,7 @@ feature parking right 560 900 40 4 0.8
 
 # ================ round 3: the park's tracks and yards
 style kerbs red white
+style buildings 2 3
 style runoff green
 style grass 0.06 0.6 0.55
 # --- the landmark: the old concrete banking, brought out of the trees beside the road

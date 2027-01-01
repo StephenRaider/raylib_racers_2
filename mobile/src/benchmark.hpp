@@ -42,6 +42,7 @@ private:
     std::string report() const;  // the results as a text to send
 
     std::string phone_;          // what it ran on
+    std::string when_;
     float tempAtEnd_ = 0;
 
     View* view_ = nullptr;

@@ -4,27 +4,25 @@
   "country": "Britain",
   "number": [5, 6],
   "philosophy": "A factory as clean as a hospital: precise, elegant, a little proud.",
-  "colours": {"primary": "#d3d7db", "second": "#e01a12", "accent": "#14161a", "dark": "#16181c", "ink": "#ffffff", "deep": "#7b8188"},
+  "colours": {"primary": "#a7acb2", "second": "#e01a12", "accent": "#14161a", "dark": "#16181c", "ink": "#ffffff", "deep": "#7b8188"},
   "finish": {"metalness": 0.92, "roughness": 0.14, "clearcoat": 0.5},
   "livery_language": "Bright silver cut by rocket red blades, black underneath.",
   "generations": {
     "2013": {
-      "nose": {"tip_z": 2.92, "tip_y": 0.455, "tip_h": 0.088, "tip_w": 0.26, "top_mid": 0.6, "under": 0.4, "mid_w": 0.315, "round": 5.0, "step": 0.0, "ridge": 0.0, "blunt": 0.005, "plan": 0.13, "plan_n": 2.2},
+      "nose": {"tip_z": 2.92, "tip_y": 0.455, "tip_h": 0.088, "tip_w": 0.26, "top_mid": 0.6, "under": 0.4, "mid_w": 0.315, "round": 5.0, "step": 0.0, "ridge": 0.0, "blunt": 0.005, "plan": 0.13, "plan_n": 2.2, "mast_z": 1.34, "mast_h": 0.15},
       "tub": {"square": 5.5, "vee": 0.35, "under_front": 0.37, "front_w": 0.345, "bulkhead_y": 0.64, "step_z": 0.35},
       "airbox": {"w": 0.16, "h": 0.18, "n": 2.3, "tri": 0.05, "rake": -0.3, "y": 0.89, "splay": 0.2, "leg": 0.038},
       "cover": {"y60": 0.945, "y110": 0.825, "y160": 0.66, "y205": 0.49, "w": 0.255, "tail_w": 0.08, "full": 1.1, "fin": 0.0},
       "pods": {"inlet_z": 0.56, "out": 0.7, "top": 0.605, "top70": 0.47, "top115": 0.34, "top165": 0.28, "out70": 0.6, "out115": 0.39, "out165": 0.18, "undercut": 0.3, "knee": 0.49, "mouth": 0.36, "slope": 0.02, "slope_rear": 0.17, "n": 8.0, "sweep": 0.18, "lean": 0.14, "hump": 0.0, "belly": 0.005},
       "exhaust": {"x": 0.4, "y": 0.345, "h": 0.075, "w": 0.09, "l": 0.3},
-      "gills": [
-        {"x": 0.33, "y": 0.55, "z": -0.55, "w": 0.13, "count": 4, "gap": 0.05}
-      ],
+      "gills": [{"x": 0.33, "y": 0.55, "z": -0.55, "w": 0.13, "count": 4, "gap": 0.05}],
       "front_wing": {"flaps": 4, "cascade": 1, "arch": 0.02, "endplate": "flat", "chord": 0.275, "angle": 9, "rise": 0.09, "curl": 0.025, "pylon_chord": 0.18, "taper": 0.3},
       "rear_wing": {"louvres": 6, "pylon": "twin", "spoon": 0.0, "chord": 0.258, "angle": 13, "waist": 0.02, "comb": 7, "notch": 0.065, "louvre_bend": 0.0, "bands": [0.16], "plate_end": -2.4, "notch_z": 0.17, "cup": 0.022, "seat": "low", "plate_low": 0.2},
       "floor": {"slots": 4, "strakes": 2, "fence_gap": 0.06, "roof": 0.15, "skirt": 0.05},
       "barge": {"kind": "triple", "h": 0.37, "vane_rise": -0.01, "under": 2, "pod_vane": true, "vane_chord": 0.14},
-      "mirror": {"kind": "pod", "x": 0.53, "y": 0.712, "z": 0.62, "w": 0.064, "h": 0.029, "square": 0.7},
+      "mirror": {"kind": "pod", "x": 0.415, "y": 0.712, "z": 0.62, "w": 0.064, "h": 0.029, "square": 0.7, "deep": 0.088},
       "suspension": {"front_rod": "pull", "rear_rod": "pull", "upper_front_y": 0.58, "anhedral": 0.04},
-      "extras": ["antennae", "shoulder_fins"],
+      "extras": ["antennae", "shoulder_fins", "shelf"],
       "rim": {"spokes": 7, "twin": 0.1, "dish": 0.06, "twist": 0.0, "colour": "#26282c"},
       "tail": {"y": 0.36, "h": 0.085, "w": 0.064, "n": 4.0, "n_top": 2.6, "end": -2.42, "light": [0.074, 0.092, 0.0], "frame": false},
       "partners": ["vermello", "glidanol", "lindqvar", "frenoro", "skornvik", "halcyra", "quillix", "hexwerk", "tidoro"]

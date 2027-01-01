@@ -228,6 +228,11 @@ def picture(u, size, colour, scene, strength):
     at = lambda a: np.einsum("ij,ijk->ik", w, a[f])
     P, N = at(u["v"]), at(u["n"])
     N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+    # (the body's triangles are flat: a stripe drawn over them by height would run in zigzags where the body is nearly level. So each
+    # point is first moved to where the curved surface would be: Phong tessellation)
+    q = sum(w[:, k:k + 1] * (P - np.einsum("ij,ij->i", P - u["v"][f[:, k]], u["n"][f[:, k]])[:, None] * u["n"][f[:, k]]) for k in range(3))
+    move = 0.75 * (q - P) * (u["part"][t] == "body")[:, None]
+    P = P + move * np.minimum(1, 0.008 / np.maximum(np.linalg.norm(move, axis=1, keepdims=True), 1e-9))
     c = colour(P, N, u["part"][t])
     if strength:
         ao = occlusion(u["v"], u["n"], scene)
@@ -244,7 +249,7 @@ def encoded(im, mime="image/png"):
     return {"picture": b.getvalue(), "mime": mime}
 
 
-BARE = {"carbon": (0.062, 0.064, 0.070), "plank": (0.20, 0.155, 0.11), "metal": (0.55, 0.56, 0.58), "camera": (0.90, 0.72, 0.10), "lamp": (0.30, 0.020, 0.018), "wheel_face": (0.06, 0.06, 0.065), "wheel_grip": (0.03, 0.03, 0.032), "wheel_screen": (0.10, 0.28, 0.30)}
+BARE = {"carbon": (0.062, 0.064, 0.070), "plank": (0.20, 0.155, 0.11), "metal": (0.55, 0.56, 0.58), "camera": (0.90, 0.72, 0.10), "glass": (0.34, 0.41, 0.48), "lamp": (0.30, 0.020, 0.018), "wheel_face": (0.06, 0.06, 0.065), "wheel_grip": (0.03, 0.03, 0.032), "wheel_screen": (0.10, 0.28, 0.30)}
 
 
 def bare(P, N, part):
@@ -366,6 +371,7 @@ def build(team, gen, out, quick=False):
         livery(k, t, d)
         paint.may_share(t["name"], int(gen))
         paint.panels(k, d)
+        paint.cockpit_marks(k, d)
         return k.c
     im, used = picture(u, size, colour, scene, 0.62)
     painted = encoded(im)

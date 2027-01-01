@@ -298,7 +298,9 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             onoff("SAFE GRAPHICS", s.safe, "Only if the 3D picture looks broken on your phone. Needs RESTART GAME in the main menu. Tap to change.", shield);
             onoff("MOTION BLUR", s.motionBlur, "The road streaks past at speed. LOW graphics never has it. Tap to change.", [](Vector2 c, float k, Color w) { for (int i = -1; i <= 1; ++i) soft::line({c.x - k * (i ? 0.5f : 0.8f), c.y + i * k * 0.4f}, {c.x + k * 0.7f, c.y + i * k * 0.4f}, 7, w); });
             v.push_back({std::string("SOUND - ") + vol[s.volume], "Tap to change.", [l = s.volume](Vector2 c, float k, Color w) { bars(c, k * 0.8f, w, l, 4); }});
-            onoff("VIBRATION", s.vibrate, "The phone shakes with the kerbs, a locked wheel, ABS and the grass. Tap to change.", [](Vector2 c, float k, Color w) { soft::frame({c.x - k * 0.32f, c.y - k * 0.6f, k * 0.64f, k * 1.2f}, 5, w); for (float d : {-1.0f, 1.0f}) soft::line({c.x + d * k * 0.55f, c.y - k * 0.35f}, {c.x + d * k * 0.55f, c.y + k * 0.35f}, 5, w), soft::line({c.x + d * k * 0.78f, c.y - k * 0.2f}, {c.x + d * k * 0.78f, c.y + k * 0.2f}, 5, w); });
+            static const char* vib[3] = {"OFF", "ON", "NOT ON KERBS"};
+            static const char* viba[3] = {"The phone never shakes. Tap to change.", "The phone shakes with the kerbs, a locked wheel, ABS and the grass. Tap to change.", "The phone shakes with a locked wheel, ABS and the grass; the kerbs are only heard. Tap to change."};
+            v.push_back({std::string("VIBRATION - ") + vib[s.vibrate], viba[s.vibrate], [](Vector2 c, float k, Color w) { soft::frame({c.x - k * 0.32f, c.y - k * 0.6f, k * 0.64f, k * 1.2f}, 5, w); for (float d : {-1.0f, 1.0f}) soft::line({c.x + d * k * 0.55f, c.y - k * 0.35f}, {c.x + d * k * 0.55f, c.y + k * 0.35f}, 5, w), soft::line({c.x + d * k * 0.78f, c.y - k * 0.2f}, {c.x + d * k * 0.78f, c.y + k * 0.2f}, 5, w); }});
             onoff("SHOW FRAME RATE", s.showFps, "Small figures at the bottom left while driving. Tap to change.", [&ui](Vector2 c, float k, Color w) { ui.text("60", c.x, c.y, k * 1.2f, w, 1, 0); });
             if (!inRace_) v.push_back({"BENCHMARK", "Ten kinds of weather and light in about two minutes: frame rate and temperature.", [](Vector2 c, float k, Color w) { soft::ring(c, k * 0.7f, k * 0.8f, 135, 405, 50, w); soft::line(c, {c.x + k * 0.5f, c.y - k * 0.4f}, 6, w); soft::circle(c, 7, w); }});
             break;
@@ -379,7 +381,7 @@ Menu::Out Menu::enter(int i) {
             else if (i == 3) s.safe = !s.safe;
             else if (i == 4) s.motionBlur = !s.motionBlur, view_->setPicture(s.size, s.motionBlur);
             else if (i == 5) up(s.volume, 5);
-            else if (i == 6) s.vibrate = !s.vibrate;
+            else if (i == 6) up(s.vibrate, 3);
             else if (i == 7) s.showFps = !s.showFps;
             else return BENCHMARK;
             break;

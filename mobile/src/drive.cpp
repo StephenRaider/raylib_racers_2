@@ -309,7 +309,7 @@ Drive::Out Drive::frame(UI& ui, float dtReal) {
     if (phase_ == RUN) {
         tyreSound_.update(tyreVoice(sim_), 0.25f * settings_->volume * 0.55f);
         if (settings_->vibrate && !autopilot_)
-            if (const Pulse p = haptics_.next(sim_, dt); p.ms > 0) vibrate(p.ms, p.strength);
+            if (const Pulse p = haptics_.next(sim_, dt, settings_->vibrate == 1); p.ms > 0) vibrate(p.ms, p.strength);
     }
 
     Out out = STAY;

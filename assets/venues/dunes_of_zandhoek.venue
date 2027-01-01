@@ -11,7 +11,7 @@ feature grandstand left 4120 40 16 6 2 0.95 0.8 veloce_y
 feature grandstand left 55 200 14 6 2 0.95 0.75 rr2_r
 feature grandstand left 3990 4105 10 7 2 0.93 0.7 nordwind_w
 feature houses left 3950 210 48 2 3 13
-feature church left 120 120 110
+feature church left 120 120 110 2
 feature skyline left 3900 300 340 34 0
 feature timingtower left 210 210 4 20
 feature flags left 3940 240 16 3.5
@@ -101,6 +101,7 @@ feature brakeboards left 0 4259
 
 # ================ round 3
 style kerbs orange white
+style buildings 2 0
 # --- the landmark: the lighthouse on the dunes behind the last bends
 feature lighthouse left 3560 3560 44 32
 feature lighthouse right 1840 1840 46 26

@@ -1,7 +1,7 @@
 """The bodywork: nose, tub, airbox, engine cover and sidepods as distance fields that flow into each other, then a light mesh."""
 import numpy as np
 
-from geom import Field, Mesh, curve, smax, smin
+from geom import Field, Mesh, both, curve, grid_mesh, smax, smin
 
 
 def superellipse(F, xc, yc, hw, hh, n):
@@ -110,7 +110,7 @@ def body(d, step=0.011, target=13000):
     e = d["exhaust"]
     b = ((X - e["x"]) / e["w"]) ** 2 + ((F.y - e["y"]) / e["h"]) ** 2 + ((F.z - e["z"]) / e["l"]) ** 2
     f = smin(f, F.even((np.sqrt(b) - 1) * e["h"]), 0.07)
-    whole = f      # (what the cuts below open up is the inside: bare carbon)
+    whole = smooth = f      # (what the cuts below open up is the inside: bare carbon)
     # cooling vents in the top of the cover or the pods
     for v in d.get("gills", []):
         for k in range(v["count"]):
@@ -120,14 +120,15 @@ def body(d, step=0.011, target=13000):
 
     # ---- what is cut away: cockpit, mouths, intake, exhaust
     # (a narrow opening with a lining; below the lining's ledge the tub is hollowed out to its walls)
-    opening = curve({0.0: 0.0, 0.022: 0.115, 0.032: 0.136, 0.09: 0.140, 0.20: 0.146, 0.45: 0.155, 0.66: 0.172, 0.78: 0.170, 0.845: 0.135, 0.875: 0.0})(F.ax[2])
+    edge_at = curve({0.0: 0.0, 0.022: 0.115, 0.032: 0.136, 0.09: 0.140, 0.20: 0.146, 0.45: 0.155, 0.66: 0.172, 0.78: 0.170, 0.825: 0.153, 0.850: 0.122, 0.863: 0.085, 0.870: 0.0})
+    opening = edge_at(F.ax[2])
     cavity = curve({0.0: 0.0, 0.05: 0.15, 0.14: 0.200, 0.45: 0.214, 0.72: 0.208, 0.84: 0.165, 0.875: 0.0})(F.ax[2])
     hole = F.even(X - opening[None, None, :].astype(np.float32))
     hole = np.minimum(hole, np.maximum(F.even(X - cavity[None, None, :].astype(np.float32)), F.y - (t["rim_y"] - 0.050)))
     hole = np.maximum(hole, np.maximum(F.z - 0.875, 0.02 - F.z))
     hole = np.maximum(hole, 0.22 + 0.10 * np.clip((0.35 - F.z) / 0.3, 0, 1) - F.y)
     hole = np.maximum(hole, F.y - 1.2)
-    f = smax(f, -hole, 0.007)
+    f = smax(f, -hole, 0.002)      # (crisp: the lining lies over the edge)
     # the cushion behind the helmet
     # (an arched block standing upright: a flat face that leans back a little, a crisp edge round it)
     top = t["rim_y"] + 0.168
@@ -152,10 +153,49 @@ def body(d, step=0.011, target=13000):
     hollow = np.maximum(F.even((hollow - 1) * e["h"] * 0.6), np.maximum(q, -q - 0.42))
     f = smax(f, -hollow, 0.012)
     whole = whole + np.maximum(np.minimum(cuts, hollow), -0.002)      # (below 0 on what a cut made, above it on the outside)
-    return to_mesh(F, f, target, whole)
+    return to_mesh(F, f, target, whole, smooth) + lining(F, f, edge_at)
 
 
-def to_mesh(F, f, target, whole):
+def lining(F, f, opening):
+    """The rubber edge round the cockpit: a thin tube that lies on the body along the opening."""
+    from scipy.ndimage import gaussian_filter1d, map_coordinates
+    z = np.concatenate([np.linspace(0.12, 0.80, 60), np.linspace(0.80, 0.870, 80)[1:]])
+    p = np.stack([opening(z), z], 1)
+    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    at = np.linspace(0, s[-1], 44)
+    p = np.stack([np.interp(at, s, p[:, k]) for k in (0, 1)], 1)
+    t = np.gradient(p, axis=0)
+    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    q = p + np.stack([t[:, 1], -t[:, 0]], 1) * 0.009      # (beside the edge, on the body)
+    q[-1, 0] = 0
+    ys = np.arange(1.0, 0.45, -0.002)
+    g = lambda x, y, z: map_coordinates(f, [(x - F.ax[0][0]) / F.step, (y - F.ax[1][0]) / F.step, (z - F.ax[2][0]) / F.step], order=1)
+    y = np.array([ys[np.argmax(g(np.full(len(ys), a), ys, np.full(len(ys), b)) < 0)] for a, b in q])
+    y = gaussian_filter1d(y, 1.0, mode="nearest")
+    c = np.stack([p[:, 0], y, p[:, 1]], 1)
+    c[-1, 0] = 0
+    d = np.gradient(c, axis=0)
+    d[-1] = (-1, 0, 0)
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    side = np.cross(d, (0, 1.0, 0))
+    side /= np.linalg.norm(side, axis=1, keepdims=True)
+    up = np.cross(side, d)
+    a = np.arange(7) / 7 * 2 * np.pi
+    rows = c[:, None] + 0.0085 * np.cos(a)[None, :, None] * side[:, None] + 0.0075 * np.sin(a)[None, :, None] * up[:, None]
+    return both(tube_out(grid_mesh(rows, "carbon_lining", closed=True), c))
+
+
+def tube_out(m, c):
+    """Turns a tube's triangles away from its middle line."""
+    mid = m.v[m.f].mean(1)
+    near = c[np.argmin(((mid[:, None] - c[None]) ** 2).sum(2), 1)]
+    n = np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]])
+    bad = np.einsum("ij,ij->i", n, mid - near) < 0
+    m.f[bad] = m.f[bad][:, ::-1]
+    return m
+
+
+def to_mesh(F, f, target, whole, smooth):
     import fast_simplification
     from scipy.ndimage import map_coordinates
     from skimage.measure import marching_cubes
@@ -206,7 +246,14 @@ def to_mesh(F, f, target, whole):
     unit = fn / np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
     cn = n2[t2]
     odd = np.einsum("ijk,ik->ij", cn, unit) < 0.55
-    cn = np.where(odd[:, :, None], unit[:, None, :], cn)
+    # beside the cockpit's opening the light follows the body as it was before the cut, or its rounded edge looks dented
+    at = ((v2 - np.array([F.ax[0][0], F.ax[1][0], F.ax[2][0]])) / F.step).T
+    g = np.stack([map_coordinates(q, at, order=1, mode="nearest") for q in np.gradient(smooth, F.step)], 1)
+    g[v2[:, 0] == 0, 0] = 0
+    g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)
+    by = (np.abs(v2[:, 0]) < 0.26) & (v2[:, 2] > 0.10) & (v2[:, 2] < 1.05) & (v2[:, 1] > 0.5)
+    lid = (by[t2]).all(1) & (unit[:, 1] > 0.25) & (np.einsum("ijk,ik->ij", g[t2], unit) > 0.25).all(1)
+    cn = np.where(lid[:, None, None], g[t2], np.where(odd[:, :, None], unit[:, None, :], cn))
     # what the cuts opened up is carbon; the border is cut clean through the triangles, so that it does not show their zigzag
     at = ((v2 - np.array([F.ax[0][0], F.ax[1][0], F.ax[2][0]])) / F.step).T
     s = map_coordinates(whole, at, order=1, mode="nearest") + 0.001

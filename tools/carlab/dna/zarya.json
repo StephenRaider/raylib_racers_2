@@ -8,7 +8,7 @@
   "livery_language": "Dawn: red rays that spread from the front of the car over black.",
   "generations": {
     "2013": {
-      "nose": {"tip_z": 2.85, "tip_y": 0.45, "tip_h": 0.095, "tip_w": 0.31, "top_mid": 0.6, "under": 0.375, "mid_w": 0.33, "round": 6.0, "step": 0.0, "ridge": 0.0, "blunt": 0.005, "plan": 0.06, "plan_n": 2.8},
+      "nose": {"tip_z": 2.85, "tip_y": 0.45, "tip_h": 0.095, "tip_w": 0.31, "top_mid": 0.6, "under": 0.375, "mid_w": 0.33, "round": 6.0, "step": 0.0, "ridge": 0.0, "blunt": 0.005, "plan": 0.06, "plan_n": 2.8, "mast_z": 1.7, "mast_h": 0.13},
       "tub": {"square": 6.5, "vee": 0.22, "under_front": 0.35, "front_w": 0.355, "bulkhead_y": 0.638, "step_z": 0.36},
       "airbox": {"w": 0.155, "h": 0.145, "n": 2.0, "tri": 0.0, "rake": -0.25, "y": 0.88, "splay": 0.45, "leg": 0.026},
       "cover": {"y60": 0.94, "y110": 0.8, "y160": 0.625, "y205": 0.46, "w": 0.26, "tail_w": 0.085, "full": 1.05, "fin": 0.12},
@@ -19,7 +19,7 @@
       "rear_wing": {"louvres": 4, "pylon": "twin", "spoon": 0.0, "chord": 0.26, "angle": 11, "waist": 0.025, "comb": 5, "notch": 0.075, "louvre_bend": 0.025, "bands": [0.22], "plate_end": -2.4, "notch_z": 0.18, "cup": 0.022, "seat": "low", "plate_low": 0.2},
       "floor": {"slots": 2, "strakes": 2, "fence_gap": 0.065, "roof": 0.15, "skirt": 0.05},
       "barge": {"kind": "single", "h": 0.35, "vane_rise": 0.0, "under": 1, "pod_vane": true, "vane_chord": 0.15},
-      "mirror": {"kind": "stalk", "x": 0.48, "y": 0.705, "w": 0.066, "h": 0.033, "square": 0.95},
+      "mirror": {"kind": "stalk", "x": 0.365, "y": 0.705, "w": 0.066, "h": 0.033, "square": 0.95, "deep": 0.074},
       "suspension": {"front_rod": "push", "rear_rod": "pull", "upper_front_y": 0.57, "anhedral": 0.02},
       "extras": ["antennae", "t_tray"],
       "rim": {"spokes": 5, "twin": 0.16, "dish": 0.055, "twist": 0.0, "colour": "#c3261a"},

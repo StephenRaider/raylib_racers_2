@@ -461,7 +461,7 @@ void TrackScene::unload() {
     treeTiles_.clear();
     for (Texture2D* t : {&colorNear_, &colorFar_})
         if (t->id) UnloadTexture(*t), t->id = 0;
-    for (gfx::TextureSet* s : {&tarmac_, &asphaltWorn_, &concrete_, &turf_, &gravel_, &earth_, &metal_, &rubber_, &foliage_, &skyline_, &venueAtlas_, &venueFence_})
+    for (gfx::TextureSet* s : {&tarmac_, &asphaltWorn_, &concrete_, &turf_, &gravel_, &earth_, &metal_, &rubber_, &foliage_, &skyline_, &venueAtlas_, &venueFence_, &wallBrick_, &wallPlaster_, &wallClad_, &wallStone_, &wallRibbed_, &roofTiles_})
         gfx::unloadTextureSet(*s);  // foliage_ owns the tree atlas
     treeAtlas_ = Texture2D{};
 }

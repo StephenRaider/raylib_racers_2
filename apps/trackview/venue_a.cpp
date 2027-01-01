@@ -64,10 +64,11 @@ void face(gfx::MeshBuilder& mb, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vect
     if (flip) n = n * -1.0f;
     const float u = Vector3Distance(a, b), v = Vector3Distance(a, d);
     mb.reserve(4);
-    const int i = mb.add(vtx(a, n, {0, 0}, col, aoA));
-    mb.add(vtx(b, n, {u, 0}, col, aoA));
-    mb.add(vtx(c, n, {u, v}, col, aoC));
-    mb.add(vtx(d, n, {0, v}, col, aoC));
+    const float u0 = std::fmod(std::fabs(a.x) + std::fabs(a.z), 60.0f);  // (no two walls start their texture at the same place)
+    const int i = mb.add(vtx(a, n, {u0, 0}, col, aoA));
+    mb.add(vtx(b, n, {u0 + u, 0}, col, aoA));
+    mb.add(vtx(c, n, {u0 + u, v}, col, aoC));
+    mb.add(vtx(d, n, {u0, v}, col, aoC));
     if (flip) { mb.tri(i, i + 2, i + 1); mb.tri(i, i + 3, i + 2); }
     else { mb.tri(i, i + 1, i + 2); mb.tri(i, i + 2, i + 3); }
 }
@@ -106,6 +107,7 @@ struct Builder {
     const Feature& f;
     int side;
     float L, len;
+    bool weathered;  // brick, render and tiles of buildings.cpp instead of the plain shapes
 
     float wrapS(float s) const { s = std::fmod(s, L); return s < 0 ? s + L : s; }
     float barrier(float s) const { return ctx.track.barrierOffset(s, side, ctx.track.at(ctx.track.indexAt(s)).halfWidth); }
@@ -375,7 +377,8 @@ struct Builder {
                 Frame fr = frame(s, setback + r * 17.0f + 5.0f * rnd(seed, 5, 43)).turned((rnd(seed, 6, 43) - 0.5f) * (style == 2 ? 0.25f : 0.8f));
                 if (!settle(fr, -w * 0.5f - 0.5f, w * 0.5f + 0.5f, -0.5f, dp + 0.5f, 3.0f)) continue;
                 const Sink k = ctx.at(s);
-                house(fr, *k.solid, *k.glass, style, w, dp, h, seed);
+                if (weathered) buildings::house(k.walls, {fr.o, fr.x, fr.z}, style, w, dp, h, seed);
+                else house(fr, *k.solid, *k.glass, style, w, dp, h, seed);
             }
     }
     // ---------------- church SIDE s s setback: a tower and spire over the village roofs
@@ -384,6 +387,7 @@ struct Builder {
         if (!settle(fr, -10, 10, -4, 8, 3.0f)) return;
         const Sink k = ctx.at(f.s0);
         const Col stone{0.36f, 0.33f, 0.27f}, slate{0.06f, 0.07f, 0.09f};
+        if (weathered) return buildings::church(k.walls, {fr.o, fr.x, fr.z}, (int)arg(f, 1, 1), (int)f.s0);
         house(fr, *k.solid, *k.glass, 1, 17, 9, 8, (int)f.s0);
         Frame t = fr;
         t.o = fr.at(-10.5f, 0, 2);
@@ -438,13 +442,17 @@ struct Builder {
             const int seed = (int)wrapS(s);
             Frame fr = frame(s, setback);
             if (W < 6 || pit(s) || !settle(fr, -W, W, 0, depth, 2.0f)) continue;
+            if (weathered) {
+                buildings::hangar(ctx.at(s).walls, {fr.o, fr.x, fr.z}, W, depth, H, seed);
+                continue;
+            }
             gfx::MeshBuilder& mb = *ctx.at(s).solid;
             const Col skin = skins[hash3(seed, 1, 51) % 4], door = mul(skins[(hash3(seed, 1, 51) + 1) % 4], 0.6f);
             const int N = 14;
             const float wall = H * 0.4f;
             auto pt = [&](int k, float z) {
                 const float a = PI * k / N;
-                return fr.at(-W * std::cos(a), wall + (H - wall) * std::pow(std::sin(a), 0.8f), z);
+                return fr.at(-W * std::cos(a), wall + (H - wall) * std::pow(std::max(0.0f, std::sin(a)), 0.8f), z);
             };
             for (int k = 0; k < N; ++k) {
                 const Vector3 a = pt(k, -0.4f), b = pt(k + 1, -0.4f);
@@ -474,24 +482,27 @@ struct Builder {
         const Sink k = ctx.at(f.s0);
         gfx::MeshBuilder& mb = *k.solid;
         const Col render{0.55f, 0.52f, 0.43f}, dark{0.05f, 0.055f, 0.06f}, white{0.7f, 0.7f, 0.68f};
-        box(mb, fr, -9, 9, -1.5f, 4.2f, -2, 8, render);
-        box(mb, fr, -9.3f, 9.3f, 4.2f, 4.5f, -2.3f, 8.3f, white);
-        for (float x = -8; x < 8; x += 2.4f) face(*k.glass, fr.at(x, 1.4f, -2.06f), fr.at(x + 1.5f, 1.4f, -2.06f), fr.at(x + 1.5f, 3.0f, -2.06f), fr.at(x, 3.0f, -2.06f), fr.z * -1.0f, {1, 1, 1});
-        box(mb, fr, -3.2f, 3.2f, 4.5f, H - 4.2f, -0.5f, 5.5f, render);
-        for (float y = 6.5f; y < H - 6; y += 3.2f) face(*k.glass, fr.at(-0.7f, y, -0.56f), fr.at(0.7f, y, -0.56f), fr.at(0.7f, y + 1.7f, -0.56f), fr.at(-0.7f, y + 1.7f, -0.56f), fr.z * -1.0f, {1, 1, 1});
-        box(mb, fr, -5.0f, 5.0f, H - 4.2f, H - 3.8f, -2.3f, 7.3f, white);
-        // the glazed cab: windows leaning out under a flat roof
-        const Vector3 lo[4] = {fr.at(-3.5f, H - 3.8f, -0.8f), fr.at(3.5f, H - 3.8f, -0.8f), fr.at(3.5f, H - 3.8f, 5.8f), fr.at(-3.5f, H - 3.8f, 5.8f)};
-        const Vector3 hi[4] = {fr.at(-4.3f, H - 0.8f, -1.6f), fr.at(4.3f, H - 0.8f, -1.6f), fr.at(4.3f, H - 0.8f, 6.6f), fr.at(-4.3f, H - 0.8f, 6.6f)};
-        for (int i = 0; i < 4; ++i) {
-            const int j = (i + 1) % 4;
-            face(*k.glass, lo[i], lo[j], hi[j], hi[i], (lo[i] + lo[j]) * 0.5f - fr.at(0, H - 3.8f, 2.5f), {1, 1, 1});
-            beam(mb, lo[i], hi[i], 0.18f, white);
-            beam(mb, (lo[i] + lo[j]) * 0.5f, (hi[i] + hi[j]) * 0.5f, 0.1f, white);
-            beam(mb, fr.at(i == 1 || i == 2 ? 5 : -5, H - 2.8f, i > 1 ? 7.3f : -2.3f), fr.at(j == 1 || j == 2 ? 5 : -5, H - 2.8f, j > 1 ? 7.3f : -2.3f), 0.07f, dark);
+        if (weathered) buildings::controltower(k.walls, {fr.o, fr.x, fr.z}, H);
+        else {
+            box(mb, fr, -9, 9, -1.5f, 4.2f, -2, 8, render);
+            box(mb, fr, -9.3f, 9.3f, 4.2f, 4.5f, -2.3f, 8.3f, white);
+            for (float x = -8; x < 8; x += 2.4f) face(*k.glass, fr.at(x, 1.4f, -2.06f), fr.at(x + 1.5f, 1.4f, -2.06f), fr.at(x + 1.5f, 3.0f, -2.06f), fr.at(x, 3.0f, -2.06f), fr.z * -1.0f, {1, 1, 1});
+            box(mb, fr, -3.2f, 3.2f, 4.5f, H - 4.2f, -0.5f, 5.5f, render);
+            for (float y = 6.5f; y < H - 6; y += 3.2f) face(*k.glass, fr.at(-0.7f, y, -0.56f), fr.at(0.7f, y, -0.56f), fr.at(0.7f, y + 1.7f, -0.56f), fr.at(-0.7f, y + 1.7f, -0.56f), fr.z * -1.0f, {1, 1, 1});
+            box(mb, fr, -5.0f, 5.0f, H - 4.2f, H - 3.8f, -2.3f, 7.3f, white);
+            // the glazed cab: windows leaning out under a flat roof
+            const Vector3 lo[4] = {fr.at(-3.5f, H - 3.8f, -0.8f), fr.at(3.5f, H - 3.8f, -0.8f), fr.at(3.5f, H - 3.8f, 5.8f), fr.at(-3.5f, H - 3.8f, 5.8f)};
+            const Vector3 hi[4] = {fr.at(-4.3f, H - 0.8f, -1.6f), fr.at(4.3f, H - 0.8f, -1.6f), fr.at(4.3f, H - 0.8f, 6.6f), fr.at(-4.3f, H - 0.8f, 6.6f)};
+            for (int i = 0; i < 4; ++i) {
+                const int j = (i + 1) % 4;
+                face(*k.glass, lo[i], lo[j], hi[j], hi[i], (lo[i] + lo[j]) * 0.5f - fr.at(0, H - 3.8f, 2.5f), {1, 1, 1});
+                beam(mb, lo[i], hi[i], 0.18f, white);
+                beam(mb, (lo[i] + lo[j]) * 0.5f, (hi[i] + hi[j]) * 0.5f, 0.1f, white);
+                beam(mb, fr.at(i == 1 || i == 2 ? 5 : -5, H - 2.8f, i > 1 ? 7.3f : -2.3f), fr.at(j == 1 || j == 2 ? 5 : -5, H - 2.8f, j > 1 ? 7.3f : -2.3f), 0.07f, dark);
+            }
+            box(mb, fr, -4.7f, 4.7f, H - 0.8f, H - 0.3f, -2.0f, 7.0f, white);
+            for (float x : {-3.0f, -1.0f, 2.5f}) beam(mb, fr.at(x, H - 0.3f, 3), fr.at(x, H + 2.5f + x * 0.4f, 3), 0.09f, dark);
         }
-        box(mb, fr, -4.7f, 4.7f, H - 0.8f, H - 0.3f, -2.0f, 7.0f, white);
-        for (float x : {-3.0f, -1.0f, 2.5f}) beam(mb, fr.at(x, H - 0.3f, 3), fr.at(x, H + 2.5f + x * 0.4f, 3), 0.09f, dark);
         // the windsock on its mast
         const Vector3 m = fr.at(13, 0, 0);
         if (clear(m, 1.0f)) {
@@ -927,7 +938,9 @@ struct Builder {
             wheels(-0.95f, 0.9f, 0.3f, 0.72f);
         }
     }
-    void container(const Frame& fr, gfx::MeshBuilder& mb, int seed) {
+    void container(const Frame& fr, const Sink& k, int seed) {
+        if (weathered) return buildings::container(k.walls, {fr.o, fr.x, fr.z}, seed);
+        gfx::MeshBuilder& mb = *k.solid;
         static const Col cs[] = {{0.42f, 0.43f, 0.44f}, {0.04f, 0.11f, 0.24f}, {0.22f, 0.055f, 0.03f}, {0.055f, 0.105f, 0.075f}, {0.34f, 0.33f, 0.29f}};
         const Col c = cs[hash3(seed, 3, 141) % 5];
         const float L2 = seed % 3 ? 3.03f : 6.1f;
@@ -941,6 +954,7 @@ struct Builder {
         for (float z : {-0.6f, 0.6f}) box(mb, fr, L2, L2 + 0.05f, 0.1f, 2.4f, z - 0.05f, z + 0.05f, {0.4f, 0.4f, 0.4f}, 1);
     }
     void cabin(const Frame& fr, const Sink& k, int seed) {
+        if (weathered) return buildings::cabin(k.walls, {fr.o, fr.x, fr.z}, seed);
         const Col c = seed % 3 ? Col{0.50f, 0.51f, 0.50f} : Col{0.20f, 0.27f, 0.22f};
         box(*k.solid, fr, -3.6f, 3.6f, 0.25f, 2.85f, -1.45f, 1.45f, c);
         box(*k.solid, fr, -3.7f, 3.7f, 2.85f, 3.0f, -1.55f, 1.55f, {0.62f, 0.62f, 0.60f}, 1);
@@ -953,6 +967,7 @@ struct Builder {
     void thing(const Frame& fr, const Sink& k, int what, float s, int seed) {
         gfx::MeshBuilder& mb = *k.solid;
         const auto R = [&](int i) { return rnd(seed, i, 151); };
+        if (what == 0 && weathered) return buildings::toilets(k.walls, {fr.o, fr.x, fr.z}, 2 + seed % 4, seed);
         if (what == 0) {
             const int n = 2 + seed % 4;
             for (int i = 0; i < n; ++i) {
@@ -1059,7 +1074,7 @@ struct Builder {
             Frame fr;
             if (spotFor(s + 13 * (rnd(seed, 5, 161) - 0.5f), z + 7.5f, 0.12f * (rnd(seed, 6, 161) - 0.5f), 3.8f, 1.6f, &fr)) {
                 if (seed % 2) cabin(fr, ctx.at(s), seed);
-                else container(fr, *ctx.at(s).solid, seed);
+                else container(fr, ctx.at(s), seed);
             }
             if (spotFor(s + 15, z + 2, rnd(seed, 7, 161), 1.6f, 1.0f, &fr)) thing(fr, ctx.at(s), (int)(hash3(seed, 8, 161) % 5), s, seed);
         }
@@ -1084,7 +1099,7 @@ struct Builder {
                     if (pick < 5) {
                         static const int kinds[] = {0, 1, 0, 6, 2};
                         vehicle(fr, k, kinds[pick], seed);
-                    } else if (pick < 7) container(fr, *k.solid, seed);
+                    } else if (pick < 7) container(fr, k, seed);
                     else if (pick < 9) cabin(fr, k, seed);
                     else thing(fr, k, pick % 6, s, seed);
                     if (pick != 14) blot(fr.o, 4.5f + 2 * rnd(seed, 8, 171), 3.0f, std::atan2(-fr.x.z, fr.x.x), soil(), surface(1), 0.72f, 0.8f, s, seed, 0.08f);
@@ -1261,19 +1276,22 @@ struct Builder {
         const Sink k = ctx.at(f.s0);
         gfx::MeshBuilder& mb = *k.solid;
         const Col white{0.70f, 0.69f, 0.64f}, brick{0.22f, 0.085f, 0.050f}, tar{0.035f, 0.035f, 0.038f}, wood{0.55f, 0.54f, 0.50f};
-        auto oct = [&](float r0, float y0, float r1, float y1, Col c) {
+        auto oct = [&](gfx::MeshBuilder& to, float r0, float y0, float r1, float y1, Col c) {
             for (int j = 0; j < 8; ++j) {
                 const float a = (j - 0.5f) * PI / 4, b = (j + 0.5f) * PI / 4;
                 auto P = [&](float r, float y, float t) { return fr.at(std::cos(t) * r, y, std::sin(t) * r); };
-                face(mb, P(r0, y0, a), P(r0, y0, b), P(r1, y1, b), P(r1, y1, a), P(1, 0.2f, 0.5f * (a + b)) - fr.o, mul(c, j % 2 ? 0.94f : 1.0f), 0.85f, 1);
+                face(to, P(r0, y0, a), P(r0, y0, b), P(r1, y1, b), P(r1, y1, a), P(1, 0.2f, 0.5f * (a + b)) - fr.o, mul(c, j % 2 ? 0.94f : 1.0f), 0.85f, 1);
             }
         };
-        oct(4.3f, -1.5f, 4.2f, 3.2f, brick);
+        if (weathered) {
+            oct(*k.walls.brick, 4.3f, -1.5f, 4.2f, 3.2f, {0.20f, 0.095f, 0.062f});
+            oct(*k.walls.clad, 4.36f, 3.2f, 2.4f, H, {0.50f, 0.49f, 0.455f});
+        } else oct(mb, 4.3f, -1.5f, 4.2f, 3.2f, brick);
         const int boards = 9;
-        for (int q = 0; q < boards; ++q) {
+        for (int q = 0; q < boards && !weathered; ++q) {
             const float y0 = 3.2f + (H - 3.2f) * q / boards, y1 = 3.2f + (H - 3.2f) * (q + 1) / boards;
             auto r = [&](float y) { return 4.3f - 1.9f * (y - 3.2f) / (H - 3.2f); };
-            oct(r(y0) + 0.06f, y0, r(y1), y1, mul(white, q % 2 ? 0.95f : 1.0f));
+            oct(mb, r(y0) + 0.06f, y0, r(y1), y1, mul(white, q % 2 ? 0.95f : 1.0f));
         }
         for (float zz : {5.3f}) box(mb, fr, -zz, zz, 3.9f, 4.05f, -zz, zz, wood, 1);
         for (float y : {5.6f, 9.0f}) face(*k.glass, fr.at(-0.5f, y, -4.15f + (y - 3.2f) * 0.13f), fr.at(0.5f, y, -4.15f + (y - 3.2f) * 0.13f), fr.at(0.5f, y + 1.2f, -4.0f + (y - 3.2f) * 0.13f), fr.at(-0.5f, y + 1.2f, -4.0f + (y - 3.2f) * 0.13f), fr.z * -1.0f, {1, 1, 1});
@@ -1296,6 +1314,7 @@ struct Builder {
         Frame fr = frame(f.s0, arg(f, 0, 45));
         if (!settle(fr, -5, 5, -5, 5, 2.0f)) return;
         const Sink k = ctx.at(f.s0);
+        if (weathered) return buildings::lighthouse(k.walls, {fr.o, fr.x, fr.z}, H);
         const int N = 12;
         auto ring = [&](gfx::MeshBuilder& mb, float r0, float y0, float r1, float y1, Col c) {
             for (int j = 0; j < N; ++j) {
@@ -1321,8 +1340,8 @@ struct Builder {
         if (!settle(fr, -20, 20, -4, 18, 3.0f)) return;
         fr.o.y += 1.0f;
         const Sink k = ctx.at(f.s0);
-        gfx::MeshBuilder& mb = *k.solid;
-        const Col stone{0.40f, 0.34f, 0.25f}, tile{0.30f, 0.085f, 0.040f}, dark{0.03f, 0.028f, 0.025f};
+        gfx::MeshBuilder& mb = weathered ? *k.walls.stone : *k.solid;
+        const Col stone = weathered ? Col{0.36f, 0.33f, 0.265f} : Col{0.40f, 0.34f, 0.25f}, tile{0.30f, 0.085f, 0.040f}, dark{0.03f, 0.028f, 0.025f};
         box(mb, fr, -6, 5, -6, H, 3, 13, stone);
         for (int i = 0; i < 6; ++i) for (float z : {3.0f, 12.3f}) box(mb, fr, -6 + i * 1.95f, -5 + i * 1.95f, H, H + 1.2f, z, z + 0.7f, mul(stone, 1.06f), 1);
         for (float x : {-4.0f, -0.8f, 2.4f}) for (float y : {4.5f, 8.5f}) face(mb, fr.at(x, y, 2.96f), fr.at(x + 0.9f, y, 2.96f), fr.at(x + 0.9f, y + 1.8f, 2.96f), fr.at(x, y + 1.8f, 2.96f), fr.z * -1.0f, dark);
@@ -1332,9 +1351,11 @@ struct Builder {
                 auto P = [&](float q, float y, float t) { return fr.at(x + std::cos(t) * q, y, z + std::sin(t) * q); };
                 const Vector3 out = P(1, 0, a + 0.3f) - fr.at(x, 0, z);
                 face(mb, P(r, -6, a), P(r, -6, b), P(r * 0.94f, h, b), P(r * 0.94f, h, a), out, mul(stone, 0.9f + 0.14f * rnd(j, (int)x, 191)), 0.7f, 1);
+                if (roof && weathered) continue;
                 if (roof) tri(mb, P(r * 1.15f, h, a), P(r * 1.15f, h, b), fr.at(x, h + r * 2.1f, z), out + Vector3{0, 0.6f, 0}, mul(tile, j % 2 ? 0.9f : 1.0f));
                 else if (j % 2) box(mb, fr, x + std::cos(a) * r * 0.9f - 0.4f, x + std::cos(a) * r * 0.9f + 0.4f, h, h + 1.0f, z + std::sin(a) * r * 0.9f - 0.4f, z + std::sin(a) * r * 0.9f + 0.4f, stone, 1);
             }
+            if (roof && weathered) buildings::cone(*k.walls.tiles, fr.at(x, h - 0.1f, z), r * 1.15f, r * 2.1f, {0.175f, 0.070f, 0.044f});
         };
         turret(-17, 1, 3.2f, H * 0.85f, false);
         turret(7.5f, 5, 3.0f, H * 1.25f, true);
@@ -1512,14 +1533,14 @@ bool footprint(const Feature& f, float* from, float* to) {
     return false;
 }
 
-void build(const Ctx& ctx, const Feature& f, int side) {
+void build(const Ctx& ctx, const Feature& f, int side, bool weathered) {
     const float L = ctx.track.length();
     float len = L;
     if (f.s1 - f.s0 < L - 1.0f) {
         len = std::fmod(f.s1 - f.s0, L);
         if (len < 0) len += L;
     }
-    Builder b{ctx, f, side, L, len};
+    Builder b{ctx, f, side, L, len, weathered};
     if (f.kind == "dunes") b.dunes();
     else if (f.kind == "houses") b.houses();
     else if (f.kind == "church") b.church();

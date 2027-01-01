@@ -20,9 +20,12 @@ class Canvas:
         self.P, self.N, self.part = P, N, part
         self.c = np.tile(base, (len(P), 1))
         self.x, self.y, self.z = P.T
+        self.code = None
 
     def on(self, *names):
-        return np.isin(self.part, [n for n in np.unique(self.part) if any(str(n).startswith(k) for k in names)])
+        if self.code is None:      # (sorting a million names takes a second: once is enough)
+            self.names, self.code = np.unique(self.part, return_inverse=True)
+        return np.array([any(str(n).startswith(k) for k in names) for n in self.names])[self.code]
 
     def put(self, colour, a):
         a = np.clip(a, 0, 1)[:, None]
@@ -429,6 +432,38 @@ def panels(k, d):
         w = k.on(name)
         if at:
             line(k.y - at, w, 0.4)
+
+
+def cockpit_marks(k, d):
+    """What sits round a cockpit: a hatch with its screws, covers on the sidepods, and the signs the rules ask for."""
+    body, ax, top = k.on("body"), np.abs(k.x), k.N[:, 1] > 0.55
+    dark = np.array([0.02, 0.02, 0.025])
+    ring = lambda dist, a=0.55: k.put(dark, a * np.clip(1.25 - np.abs(dist) / 0.0018, 0, 1) * (body & top))
+    def screw(x, z):
+        r = np.hypot(ax - x, k.z - z)
+        k.put(dark, 0.75 * np.clip((0.0062 - r) / 0.0014, 0, 1) * (body & top))
+        k.put(np.array([0.62, 0.63, 0.65]), 0.9 * np.clip((0.0038 - r) / 0.0014, 0, 1) * (body & top))
+    def cover(x0, x1, z0, z1, r=0.022):
+        u, v = np.abs(ax - (x0 + x1) / 2) - (x1 - x0) / 2 + r, np.abs(k.z - (z0 + z1) / 2) - (z1 - z0) / 2 + r
+        ring(np.hypot(np.maximum(u, 0), np.maximum(v, 0)) + np.minimum(np.maximum(u, v), 0) - r)
+        for x in (x0 + 0.013, x1 - 0.013):
+            for z in (z0 + 0.013, 0.5 * (z0 + z1), z1 - 0.013):
+                screw(x, z)
+    s = d["pods"]
+    out = s["out"] - 0.11
+    cover(0.345, out, s["inlet_z"] - 0.47, s["inlet_z"] - 0.225)
+    for z in (1.02, 1.55, 1.65):
+        screw(0.045, z), screw(0.115, z)
+    for x in (0.37, 0.45, 0.53):
+        screw(x, s["inlet_z"] - 0.185)
+    # the warning triangle, and the N of the neutral button in its ring (signs every car carries)
+    bolt = draw((200, 200), lambda g, q: (g.polygon([(100 * q, 8 * q), (196 * q, 178 * q), (4 * q, 178 * q)], fill=255), g.line([(112 * q, 62 * q), (86 * q, 112 * q), (114 * q, 112 * q), (88 * q, 162 * q)], fill=0, width=11 * q)))
+    n = draw((200, 200), lambda g, q: (g.ellipse((6 * q, 6 * q, 194 * q, 194 * q), outline=255, width=18 * q), g.line([(70 * q, 146 * q), (70 * q, 56 * q), (130 * q, 146 * q), (130 * q, 56 * q)], fill=255, width=16 * q)))
+    at = 1.065
+    disc = draw((200, 200), lambda g, q: g.ellipse((2 * q, 2 * q, 198 * q, 198 * q), fill=255))
+    k.stamp(disc, rgb("#f4f4f2"), body, "top", (-0.095, at), 0.043)
+    k.stamp(bolt, rgb("#f4c81c"), body, "top", (0.095, at), 0.046)
+    k.stamp(n, rgb("#e0262c"), body, "top", (-0.095, at), 0.042)
 
 
 def weave(P, N, base):

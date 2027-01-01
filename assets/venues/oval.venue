@@ -74,6 +74,7 @@ feature tvtower left 800 1900 6 7 500
 
 # ================ round 3: the infield, and the landmarks
 style kerbs black yellow
+style buildings 2 8
 style grass 0.0 0.5 0.45
 
 # --- the landmarks: lamps on tall curved masts leaning over the banking, the tower in the middle of the infield

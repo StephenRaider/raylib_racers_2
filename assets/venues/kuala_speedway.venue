@@ -97,6 +97,7 @@ feature parking right 1500 1700 30 4 0.8
 
 # ================ round 3: lakes, yards and red earth between the palms
 style kerbs green yellow
+style buildings 2 7
 style turf 0.062 0.110 0.026
 
 # --- the landmark: more of the leaf roofs, over the stand of the last sweep

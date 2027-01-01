@@ -9,20 +9,18 @@
   "tendencies": {"nose": "slim, with a step and ridges", "pods": "high and deeply undercut", "engine cover": "tight, with a fin", "wings": "many narrow elements"},
   "generations": {
     "2013": {
-      "nose": {"tip_z": 2.9, "tip_y": 0.465, "tip_h": 0.095, "tip_w": 0.3, "top_mid": 0.6, "under": 0.425, "mid_w": 0.325, "round": 7.0, "step": 0.045, "ridge": 0.0, "blunt": 0.005, "plan": 0.14, "plan_n": 2.1},
+      "nose": {"tip_z": 2.9, "tip_y": 0.465, "tip_h": 0.095, "tip_w": 0.3, "top_mid": 0.6, "under": 0.425, "mid_w": 0.325, "round": 7.0, "step": 0.045, "ridge": 0.0, "blunt": 0.005, "plan": 0.14, "plan_n": 2.1, "mast_z": 1.62, "mast_h": 0.14},
       "tub": {"square": 7.0, "vee": 0.42, "under_front": 0.385, "front_w": 0.345, "bulkhead_y": 0.655, "step_z": 0.34},
       "airbox": {"w": 0.15, "h": 0.195, "n": 2.8, "tri": 0.18, "rake": -0.5, "split": true, "gap": 0.22, "splay": 0.12, "leg": 0.045},
       "cover": {"y60": 0.93, "y110": 0.79, "y160": 0.62, "y205": 0.43, "w": 0.245, "tail_w": 0.07, "full": 1.0, "fin": 0.17},
       "pods": {"out": 0.69, "top": 0.615, "top70": 0.45, "top115": 0.32, "top165": 0.285, "out70": 0.59, "out115": 0.38, "out165": 0.165, "undercut": 0.3, "slope": 0.03, "slope_rear": 0.19, "n": 7.0, "sweep": 0.16, "lean": 0.18, "hump": 0.005, "inlet_z": 0.55, "knee": 0.5, "mouth": 0.37},
       "exhaust": {"x": 0.395, "y": 0.335, "h": 0.08, "w": 0.095, "l": 0.3},
-      "gills": [
-        {"x": 0.31, "y": 0.53, "z": -0.6, "w": 0.15, "count": 5, "gap": 0.048}
-      ],
+      "gills": [{"x": 0.31, "y": 0.53, "z": -0.6, "w": 0.15, "count": 5, "gap": 0.048}],
       "front_wing": {"flaps": 4, "cascade": 2, "arch": 0.022, "endplate": "split", "chord": 0.27, "angle": 9, "rise": 0.095, "curl": 0.03, "pylon_chord": 0.19},
       "rear_wing": {"louvres": 6, "pylon": "twin", "spoon": 0.0, "chord": 0.272, "angle": 14, "waist": 0.06, "comb": 6, "notch": 0.085, "louvre_bend": 0.03, "bands": [0.13], "plate_end": -2.5, "notch_z": 0.24, "cup": 0.026, "seat": "box"},
       "floor": {"slots": 3, "strakes": 3, "fence_gap": 0.042, "roof": 0.165, "skirt": 0.07},
       "barge": {"kind": "triple", "h": 0.38, "vane_rise": 0.0, "under": 2, "pod_vane": true, "vane_chord": 0.15},
-      "mirror": {"kind": "hoop", "x": 0.485, "y": 0.72, "w": 0.08, "h": 0.025, "square": 0.42},
+      "mirror": {"kind": "hoop", "x": 0.37, "y": 0.72, "w": 0.08, "h": 0.025, "square": 0.42, "deep": 0.075},
       "suspension": {"front_rod": "pull", "rear_rod": "pull", "upper_front_y": 0.585, "anhedral": 0.035},
       "extras": ["nose_fins", "t_tray", "antennae", "shoulder_fins"],
       "rim": {"spokes": 5, "twin": 0.13, "dish": 0.065, "twist": 0.0, "colour": "#8f9298"},
