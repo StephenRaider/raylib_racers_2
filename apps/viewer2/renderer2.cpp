@@ -1675,7 +1675,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
             fine[i] = shown(i) && Vector3Distance(p.cars[i]->origin(), c) < kCarRadius - 3.5f;
         p.gr.beginShadows(c, kCarRadius, gfx::Renderer::kCarCascade);
         for (int i = 0; i < (int)p.cars.size(); ++i)
-            if (fine[i] && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
+            if (fine[i] && !(budget.leaveOut & 128) && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
         p.gr.endShadows();
     }
     gfx::prof::mark("shadows near");
@@ -1735,6 +1735,8 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
         const Color c = teamColor(near[k].i);
         p.gr.weather.blobTint[k] = {std::pow(c.r / 255.0f, 2.2f) * 0.5f + 0.02f, std::pow(c.g / 255.0f, 2.2f) * 0.5f + 0.02f, std::pow(c.b / 255.0f, 2.2f) * 0.5f + 0.02f};
     }
+    const bool dry = (budget.leaveOut & 256) && p.gr.weather.on;
+    if (dry) p.gr.weather.on = false;  // (given back below)
     const bool weather = p.gr.weather.on;
     if (weather) p.prepareWeather(race, cam);
     gfx::prof::mark("scene");
@@ -1782,5 +1784,6 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
 
     rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
     p.gr.present(0, 0, GetScreenWidth(), GetScreenHeight());
+    if (dry) p.gr.weather.on = true;
     p.synced = false;
 }

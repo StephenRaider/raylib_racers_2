@@ -205,6 +205,9 @@ const Variant kVariants[] = {
     {"no scenery, no trees", [](B& b) { b.leaveOut = 2; }},
     {"no car", [](B& b) { b.leaveOut = 4; }},
     {"no scenery shadows", [](B& b) { b.leaveOut = 8; }},
+    {"no car shadow", [](B& b) { b.leaveOut = 128; }},
+    {"no shadows drawn", [](B& b) { b.leaveOut = 8 | 128; }},  // (they are still looked up, in empty maps)
+    {"no wet road, no floodlights", [](B& b) { b.leaveOut = 256; }},
     {"no figures, no buttons", [](B& b) { b.leaveOut = 32; }},
     {"as it is, again", [](B&) {}},
     {"picture 3/4, in part", [](B& b) { b.scale *= 0.75f; }},  // (what the governor does; the difference to the next is what the parts cost)
@@ -229,9 +232,9 @@ bool Compare::frame(UI& ui, float dt) {
             for (int i = 0; i < kVariantCount; ++i) {
                 float sum = 0;
                 for (float m : ms_[i]) sum += m;
-                TraceLog(LOG_INFO, "RRGO compare: %-24s %.2f ms", kVariants[i].name, sum / std::max<size_t>(ms_[i].size(), 1));
+                TraceLog(LOG_INFO, "RRGO compare: %-28s %.2f ms", kVariants[i].name, sum / std::max<size_t>(ms_[i].size(), 1));
             }
-            TraceLog(LOG_INFO, "RRGO compare: done, battery %.1f C, heat %d", batteryTemp(), thermalStatus());
+            TraceLog(LOG_INFO, "RRGO compare: done, weather %d, time %d, picture %.0f%%, battery %.1f C, heat %d", s_.weather, s_.tod, 100 * view_->plain().scale, batteryTemp(), thermalStatus());
             return false;
         }
         t_ = 0;
