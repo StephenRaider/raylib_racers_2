@@ -16,6 +16,8 @@ drawing, `--touch "x0,y0,x1,y1,t0,t1;..."` plays fingers.
 ## Android
 The "Android APK" GitHub Action (`.github/workflows/android-apk.yml`) builds `raylib-racers-go-apk` (debug-signed), then starts an emulator build of
 it. Locally: `gradle -p mobile/android assembleRelease` with the Android SDK, NDK 26, CMake 3.22 and Python 3.
+The cars are our own fictional teams (`mobile/cars`, made by `tools/carlab`); RR2's 2013 cars do not go into the APK. The series' name is `kSeries` in `src/view.hpp`.
+
 `tools/collect_assets.py` decides which of the repository's files go into the APK.
 
 ## Textures

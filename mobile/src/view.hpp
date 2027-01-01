@@ -10,8 +10,11 @@
 #include "race_audio.hpp"
 #include "settings.hpp"
 
+constexpr const char* kSeries = "Formula Apex";  // the racing series' name, wherever the game says it
+
 struct CarInfo {
     std::string team;
+    int number = 0;  // as painted on the car
     Color colour{200, 200, 200, 255};
 };
 

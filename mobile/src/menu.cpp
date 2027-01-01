@@ -171,8 +171,8 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             *title = "CHOOSE YOUR CAR";
             for (int i = 0; i < (int)view_->cars().size(); ++i) {
                 const CarInfo& c = view_->cars()[i];
-                const std::string no = std::to_string(i + 1);
-                v.push_back({upper(c.team), "2013 Formula One car, 2.4 litre V8", [&ui, no, col = c.colour](Vector2 p, float k, Color w) {
+                const std::string no = std::to_string(c.number);
+                v.push_back({upper(c.team), std::string(kSeries) + " 2013, 2.4 litre V8", [&ui, no, col = c.colour](Vector2 p, float k, Color w) {
                     // a slanted plate in the car's colour
                     const float x = k * 0.95f, y = k * 0.55f, sl = k * 0.3f;
                     const Color f = {(unsigned char)(col.r * w.a / 255), (unsigned char)(col.g * w.a / 255), (unsigned char)(col.b * w.a / 255), 255};

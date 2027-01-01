@@ -538,7 +538,7 @@ void Drive::drawIntro(UI& ui, float t) {
     const float x = W * 0.045f;
     ui.text("ARDENNES RING", x, H * 0.16f, 58, w, 0, 4);
     char b[64];
-    std::snprintf(b, sizeof b, "Grand Prix, %.2f km", track().length() / 1000);
+    std::snprintf(b, sizeof b, "%s, %.2f km", kSeries, track().length() / 1000);
     ui.text(b, x, H * 0.16f + 54, 30, g, 0, 1);
     ui.line({x, H * 0.27f}, {pw - x, H * 0.27f}, 1.5f, Fade(WHITE, 0.5f * in));
     drawMap(ui, {x, H * 0.30f, pw - 2 * x, H * 0.24f}, false, 4, w);

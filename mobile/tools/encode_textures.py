@@ -44,6 +44,8 @@ def recipe(name):
 def sources(name):
     """The repository's files that the picture is made from."""
     path = name.split("#")[0]
+    if os.path.exists(os.path.join(root, path.replace("assets/", "mobile/", 1))):  # (our own cars)
+        path = path.replace("assets/", "mobile/", 1)
     livery = os.path.dirname(path) + "/livery_default.png"
     return [path, livery] if path.endswith(".glb") and os.path.exists(os.path.join(root, livery)) else [path]
 
@@ -100,9 +102,8 @@ def main():
                 subprocess.run([os.path.abspath(game), "--drive", "--car", str(car), "--quality", "0", "--frames", "1", "--size", "320x144", "--shot", tmp + "/s.png"],
                                env=dict(os.environ, RR_DATA=tmp + "/data", RR_DUMP_TEXTURES=raw), check=True, stdout=subprocess.DEVNULL)
         os.makedirs(out, exist_ok=True)
-        for f in glob.glob(out + "/*.rrt"):
-            os.remove(f)
-        pictures, used, done = {}, {}, {}
+        pictures, used = {}, {}
+        done = {os.path.basename(f)[:-4] for f in glob.glob(out + "/*.rrt")}  # (named after what is in them: these need no second run)
         for f in sorted(os.listdir(raw)):
             name = f[:-4].replace("@", "/")
             block, kind = recipe(name)
@@ -119,11 +120,14 @@ def main():
                 data = struct.pack("<4s7i3f", b"RRT1", *map(int, block.split("x")), w, h, len(pics), int(kind in ("normal", "slope")), len(blocks), *mean)
                 data += deflate.compress(blocks) + deflate.flush()
                 open(f"{out}/{key}.rrt", "wb").write(data)
-                done[key] = 1
+                done.add(key)
                 print(f"{name}: {w}x{h} {block} {kind}, {psnr[0]:.1f} dB, alpha {psnr[1]:.1f} dB, {len(blocks) / 1e6:.2f} MB, packed {len(data) / 1e6:.2f} MB", flush=True)
             pictures[name] = {"file": key + ".rrt", "from": sources(name)}
             for s in pictures[name]["from"]:
                 used[s] = sha(os.path.join(root, s))
+        for f in glob.glob(out + "/*.rrt"):
+            if os.path.basename(f) not in {p["file"] for p in pictures.values()}:
+                os.remove(f)
         with open(out + "/index.json", "w", newline="\n") as f:
             json.dump({"sources": used, "pictures": pictures}, f, indent=1, sort_keys=True)
             f.write("\n")

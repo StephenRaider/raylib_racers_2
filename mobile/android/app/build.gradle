@@ -8,8 +8,8 @@ android {
         applicationId 'com.raylibracers.go'
         minSdk 24
         targetSdk 34
-        versionCode 6
-        versionName "0.4"
+        versionCode 7
+        versionName "0.5"
         // phones are arm64; -PrrAbi=x86_64 builds one for the emulator
         ndk { abiFilters(project.findProperty('rrAbi') ?: 'arm64-v8a') }
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared', '-DCMAKE_BUILD_TYPE=Release' } }

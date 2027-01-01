@@ -275,13 +275,13 @@
    "rivals": [],
    "line": "OUTERWEAR"
   },
-  "ardeo": {
-   "name": "ARDEO",
+  "velocita": {
+   "name": "VELOCITA",
    "title_of": null,
    "domain": "tyres",
    "country": "Italy",
    "founded": 1907,
-   "about": "Supplies every team with the same tyres, and says so on each of them.",
+   "about": "Bicycle tyres from a shed by the Milan velodrome, then racing tyres. Supplies every team with the same ones.",
    "rivals": [],
    "line": "TYRES"
   },

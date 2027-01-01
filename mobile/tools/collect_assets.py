@@ -7,7 +7,8 @@ from fnmatch import fnmatch
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 KEEP = [  # (folder in the repository, folder in the APK, patterns)
-    ("assets/cars", "assets/cars", ["f1_2013_??/body.glb", "f1_2013_??/drs_flap.glb", "f1_2013_??/wheel_*.glb", "f1_2013_??/car.json", "f1_2013_??/livery.png", "f1_2013_??/livery_default.png", "driver/driver.glb", "driver/driver_mask.png", "driver/README.md"]),
+    ("mobile/cars", "assets/cars", ["*"]),  # (our own teams, made by tools/carlab; RR2's cars stay out)
+    ("assets/cars", "assets/cars", ["driver/driver.glb", "driver/driver_mask.png", "driver/README.md"]),
     ("assets/fonts", "assets/fonts", ["BarlowSemiCondensed-SemiBold.ttf", "BarlowSemiCondensed-MediumItalic.ttf", "BARLOW_OFL.txt"]),
     ("assets/materials", "assets/materials", ["*"]),
     ("assets/branding", "assets/branding", ["*.png"]),

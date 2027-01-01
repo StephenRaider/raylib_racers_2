@@ -33,12 +33,13 @@ bool View::init(const rr::Track& track, const rr::CarParams& car, const std::str
         std::stringstream ss;
         ss << in.rdbuf();
         CarInfo c;
-        c.team = mjson::parse(ss.str())["livery_of"].str();
+        const mjson::Value j = mjson::parse(ss.str());
+        c.team = j["livery_of"].str(), c.number = (int)j["number"].num(m);
         if (c.team.empty()) c.team = "Car " + std::to_string(m);
         c.colour = stockColour(m);
         cars_.push_back(c);
         CarLivery l;
-        l.team = l.key = c.team, l.number = m, l.color = c.colour, l.model = m;
+        l.team = l.key = c.team, l.number = c.number, l.color = c.colour, l.model = m;
         table.push_back(l);
     }
     setLiveryTable(table);

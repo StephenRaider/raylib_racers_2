@@ -1,0 +1,99 @@
+{
+ "id": "aldermoor_2013",
+ "source": "tools/carlab (made for this project)",
+ "source_material": "Paint",
+ "livery_of": "Aldermoor Grand Prix",
+ "number": 15,
+ "convention": "metres; +Y up; +Z forward (nose); +X = car's left; origin on the ground at the centre of the wheelbase",
+ "dimensions": {
+  "length": 5.279,
+  "width": 1.8,
+  "height": 1.054,
+  "wheelbase": 3.4486
+ },
+ "wheels": {
+  "FL": {
+   "hub": [
+    0.72,
+    0.3645,
+    1.7243
+   ],
+   "radius": 0.3645,
+   "width": 0.27,
+   "file": "wheel_front.glb",
+   "mirrored": false
+  },
+  "FR": {
+   "hub": [
+    -0.72,
+    0.3645,
+    1.7243
+   ],
+   "radius": 0.3645,
+   "width": 0.27,
+   "file": "wheel_front.glb",
+   "mirrored": true
+  },
+  "RL": {
+   "hub": [
+    0.718,
+    0.3837,
+    -1.7243
+   ],
+   "radius": 0.3837,
+   "width": 0.356,
+   "file": "wheel_rear.glb",
+   "mirrored": false
+  },
+  "RR": {
+   "hub": [
+    -0.718,
+    0.3837,
+    -1.7243
+   ],
+   "radius": 0.3837,
+   "width": 0.356,
+   "file": "wheel_rear.glb",
+   "mirrored": true
+  }
+ },
+ "materials": [
+  "Carbon",
+  "Wheel1Mtl",
+  "Paint"
+ ],
+ "rain_light": {
+  "centre": [
+   0,
+   0.311,
+   -2.3092
+  ],
+  "width": 0.072,
+  "height": 0.104,
+  "tilt_deg": 0
+ },
+ "drs": {
+  "file": "drs_flap.glb",
+  "node": "drs_flap",
+  "pivot": [
+   0.0,
+   1.019,
+   -2.126
+  ],
+  "axis": [
+   -1.0,
+   0,
+   0
+  ],
+  "max_angle_deg": 34,
+  "chord": 0.108,
+  "materials": [
+   "Paint"
+  ]
+ },
+ "team_colour": [
+  11,
+  31,
+  70
+ ]
+}

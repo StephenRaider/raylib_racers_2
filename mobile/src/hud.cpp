@@ -99,12 +99,12 @@ void Drive::drawFigures(UI& ui, float left, float right) {
     digits(buf, xr + 13 * S, cy - 42 * S, 60 * S, kWhite, 1);
     ui.fig("km/h", xr + 13 * S, cy + 16 * S, kLabel, kSoft, 1, true);
     {   // the car
-        std::snprintf(buf, sizeof buf, "%d", s.car + 1);
+        std::snprintf(buf, sizeof buf, "%d", view_->cars()[s.car].number);
         const float w = ui.figWidth(buf, 56 * S, false);
         ui.fig(buf, xr, topY, 56 * S, kWhite, 0, false);
         soft::rect({xr + w + 9 * S, topY + 19 * S, 3 * S, 25 * S}, kSignal);
         std::string team = view_->cars()[s.car].team;
-        for (const char* end : {" Formula One Team", " F1 Team", " Racing Team", " Team"}) {
+        for (const char* end : {" Racing", " Grand Prix", " Motorsport"}) {
             const std::string e = end;
             if (team.size() > e.size() && team.compare(team.size() - e.size(), e.size(), e) == 0) { team.resize(team.size() - e.size()); break; }
         }

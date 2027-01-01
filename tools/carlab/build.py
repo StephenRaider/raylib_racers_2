@@ -325,17 +325,20 @@ def sidewall(R, d):
     img = np.repeat(g[:, :, None], 3, 2)
     yellow = np.array([0.98, 0.84, 0.04])
     a = np.degrees(np.arctan2(x - S / 2, -(y - S / 2)))
-    rm, h = 0.290 if R > 0.37 else 0.276, 0.040
-    w = paint.word("ARDEO", "ArchivoBlack-Regular", slant=0.2)
-    for mid in (0, 180):
+    rm = 0.290 if R > 0.37 else 0.276
+    for mid, text, h in ((0, "VELOCITA", 0.050), (180, "GOMME", 0.040)):
+        w = paint.word(text, "BarlowCondensed-ExtraBoldItalic")
+        inked = np.flatnonzero(w.max(1) > 0.5)
+        w = w[inked[0]:inked[-1] + 1]
+        wide = 1.30                                              # (drawn out, as a tyre's letters are)
         da = (a - mid + 180) % 360 - 180
-        px, py = np.radians(da) * rm / h * w.shape[0] + w.shape[1] / 2, (rm + h / 2 - r) / h * w.shape[0]
+        px, py = np.radians(da) * rm / h * w.shape[0] / wide + w.shape[1] / 2, (rm + h / 2 - r) / h * w.shape[0]
         ok = (px > 0) & (px < w.shape[1] - 1) & (py > 0) & (py < w.shape[0] - 1)
         k = np.zeros((S, S)); k[ok] = w[py[ok].astype(int), px[ok].astype(int)]
         img = img * (1 - k[..., None]) + yellow * k[..., None]
-        slant = np.abs(da) + (r - rm) * 420                      # (a long bar and a short one, cut at a slant)
-        side = ((slant > 38) & (slant < 66)) | ((slant > 69) & (slant < 75))
-        k = side * np.clip(0.5 - (np.abs(r - rm) - 0.0055) / 0.0007, 0, 1)
+    for mid in (90, 270):                                        # the compound's colour, a bar on each side between the words
+        da = (a - mid + 180) % 360 - 180
+        k = (np.abs(da) + (r - rm) * 60 < 40) * np.clip(0.5 - (np.abs(r - rm) - 0.0085) / 0.0007, 0, 1)
         img = img * (1 - k[..., None]) + yellow * k[..., None]
     return Image.fromarray((img * 255).astype(np.uint8))
 
@@ -389,7 +392,7 @@ def build(team, gen, out, quick=False):
         x, y, z = d[hub]
         hubs[name] = {"hub": [sg * x, y, z], "radius": d[tyre][0], "width": d[tyre][1], "file": "wheel_front.glb" if name[0] == "F" else "wheel_rear.glb", "mirrored": sg < 0}
     lo, hi = everything.v.min(0), everything.v.max(0)
-    car = {"id": f"{team}_{gen}", "source": "tools/carlab (made for this project)", "source_material": "Paint", "livery_of": t["full_name"],
+    car = {"id": f"{team}_{gen}", "source": "tools/carlab (made for this project)", "source_material": "Paint", "livery_of": t["full_name"], "number": d["number"],
            "convention": "metres; +Y up; +Z forward (nose); +X = car's left; origin on the ground at the centre of the wheelbase",
            "dimensions": {"length": round(hi[2] - lo[2], 3), "width": round(hi[0] - lo[0], 3), "height": round(hi[1], 3), "wheelbase": round(d["hub_front"][2] - d["hub_rear"][2], 4)},
            "wheels": hubs, "materials": ["Carbon", "Wheel1Mtl", "Paint"], "rain_light": {"centre": [0, round(d["tail"]["y"] + d["tail"]["light"][2], 4), round(d["tail"]["end"] - 0.0092, 4)], "width": d["tail"]["light"][0], "height": d["tail"]["light"][1], "tilt_deg": 0},

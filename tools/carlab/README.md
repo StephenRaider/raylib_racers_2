@@ -4,8 +4,7 @@
     CARLAB_FONTS=/path/to/fonts python3 build.py thornbury 2013 OUT_DIR      # about 15 s; --quick for a half-size picture
 
 Writes a car folder as the viewers read it (`body.glb`, `drs_flap.glb`, `wheel_front.glb`, `wheel_rear.glb`, `car.json`,
-`livery_default.png`; with `--template` also `livery_template.png`). `--borrowed-wheels` writes no wheels. To try one, put it in place of an `assets/cars/f1_2013_NN` folder and take that folder's lines out of
-`assets/packed.txt`.
+`livery_default.png`; with `--template` also `livery_template.png`). `--borrowed-wheels` writes no wheels. The phone game's cars are these files, in `mobile/cars/f1_2013_01` to `11`; after a change copy them there and pack the textures again (`mobile/README.md`).
 
 | File | What it holds |
 |---|---|
