@@ -66,7 +66,7 @@ def body(d, step=0.011, target=13000):
     rest = superellipse(F, 0, 0.50, g({0.35: 0.27, 0.0: 0.27, -0.45: 0.20}), g({0.42: 0.10, 0.20: 0.17, 0.0: a["y"] - a["h"] / 2 - 0.50 - 0.075, -0.45: 0.24}), 3.0)
     rest = smax(smax(rest, F.z - 0.40, 0.06), -0.6 - F.z, 0.05)
     lean = a["z"] - 0.055 + 0.35 * (F.y - a["y"])
-    leg = np.maximum(np.maximum(np.abs(np.abs(F.x) - a["w"] * 0.34 - 0.25 * np.clip(0.80 - F.y, 0, 1)) - 0.011, np.abs(F.z - lean) - 0.034), np.maximum(F.y - a["y"], 0.55 - F.y))
+    leg = np.maximum(np.maximum(np.abs(np.abs(F.x) - a["w"] * 0.34 - a["splay"] * np.clip(0.80 - F.y, 0, 1)) - 0.011, np.abs(F.z - lean) - a["leg"]), np.maximum(F.y - a["y"], 0.55 - F.y))
     upper = smin(smin(spine, intake, a["blend"]), smin(rest, leg, 0.025), a["neck"])
 
     # ---- sidepods (drawn on the left, both by |x|)
@@ -91,8 +91,11 @@ def body(d, step=0.011, target=13000):
     shell = pod
     pod = smax(smax(pod, mouth, 0.022), -2.02 - F.z, 0.03)
     # the gearbox and the crash structure behind
-    tail = superellipse(F, 0, g({-1.3: 0.25, -1.9: 0.29, -2.15: 0.318, -2.45: 0.335}), g({-1.3: 0.16, -1.9: 0.085, -2.15: 0.054, -2.48: 0.053}), g({-1.3: 0.17, -1.9: 0.088, -2.15: 0.076, -2.48: 0.074}), g({-1.3: 3.5, -2.1: 4.5, -2.4: 9.0}))
-    tail = smax(smax(tail, -2.435 - F.z, 0.006), F.z + 1.2, 0.05)
+    u = d["tail"]
+    arch = np.where(F.y > u["y"], u["n_top"], u["n"]).astype(np.float32)      # (round on top, squarer below)
+    grow = np.clip((-1.95 - F.z) / 0.25, 0, 1)
+    tail = superellipse(F, 0, g({-1.3: 0.25, -1.9: 0.29, -2.15: u["y"] - 0.006, u["end"]: u["y"]}), g({-1.3: 0.16, -1.9: 0.085, -2.15: u["w"] * 1.06, u["end"]: u["w"]}), g({-1.3: 0.17, -1.9: 0.090, -2.15: u["h"] * 0.94, u["end"]: u["h"]}), 3.6 + (arch - 3.6) * grow)
+    tail = smax(smax(tail, u["end"] - F.z, 0.006), F.z + 1.2, 0.05)
 
     f = smin(tub, upper, 0.06)
     # the raised sides that hold the pads

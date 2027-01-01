@@ -132,9 +132,18 @@ def rear_wing(d):
     kind = w["pylon"]
     if kind == "single":      # a thin post in the middle
         out.append(plate([(-1.96, 0.36), (-1.91, 0.62), (-1.90, low[0] - sp), (-1.99, low[0] - sp - 0.01), (-2.00, 0.62), (-2.07, 0.36)], 0.0, 0.012, "carbon_pylon"))
-    sx, yt = (0.050, 0.60) if kind != "swan" else (0.075, 0.55)
-    out += both(plate([(-2.12, 0.37), (-2.13, yt - 0.02), (-2.16, yt), (-2.27, yt + 0.02), (-2.27, yt - 0.05), (-2.20, yt - 0.06), (-2.19, 0.37)], sx, 0.006, "carbon_pylon"))
-    out += both(wing([(0, yt - 0.005, -2.15, 0.12, 20), (sx + 0.02, yt - 0.005, -2.15, 0.12, 20)], "carbon_pylon", n=6, steps=1, camber=0.10))
+    seat = w.get("seat", "tall")
+    if seat == "tall":       # two thin plates with a small wing across their tops
+        sx, yt = 0.050, 0.60
+        out += both(plate([(-2.12, 0.37), (-2.13, yt - 0.02), (-2.16, yt), (-2.27, yt + 0.02), (-2.27, yt - 0.05), (-2.20, yt - 0.06), (-2.19, 0.37)], sx, 0.006, "carbon_pylon"))
+        out += both(wing([(0, yt - 0.005, -2.15, 0.12, 20), (sx + 0.02, yt - 0.005, -2.15, 0.12, 20)], "carbon_pylon", n=6, steps=1, camber=0.10))
+    elif seat == "box":      # a small biplane between end plates
+        out += both(plate([(-2.08, 0.37), (-2.10, 0.55), (-2.22, 0.57), (-2.23, 0.42), (-2.18, 0.37)], 0.072, 0.006, "carbon_pylon"))
+        for yt, c in ((0.535, 0.105), (0.465, 0.09)):
+            out += both(wing([(0, yt, -2.11, c, 18), (0.071, yt, -2.11, c, 18)], "carbon_pylon", n=6, steps=1, camber=0.10))
+    else:                    # one blade with a short, wide wing low over the gearbox
+        out.append(plate([(-2.04, 0.36), (-2.10, 0.50), (-2.20, 0.515), (-2.17, 0.36)], 0.0, 0.008, "carbon_pylon"))
+        out += both(wing([(0, 0.505, -2.08, 0.13, 16), (0.105, 0.520, -2.10, 0.10, 16)], "carbon_pylon", n=6, steps=1, camber=0.10))
     return out, flap, pivot
 
 
@@ -236,7 +245,7 @@ def mirrors(d):
     sq = lambda c, k: np.sign(c) * np.abs(c) ** k
     rows = []
     for dz, k in ((0.05, 0.25), (0.045, 0.62), (0.02, 0.92), (-0.02, 1.0), (-0.045, 0.97)):
-        rows.append(np.stack([x + 0.072 * k * sq(np.cos(a), 0.6), y + 0.030 * k * sq(np.sin(a), 0.6), np.full(n, z + dz)], 1))
+        rows.append(np.stack([x + m.get("w", 0.072) * k * sq(np.cos(a), m.get("square", 0.6)), y + m.get("h", 0.030) * k * sq(np.sin(a), m.get("square", 0.6)), np.full(n, z + dz)], 1))
     out = both(outward(grid_mesh(np.array(rows), "paint_mirror", closed=True, caps=True)))
     if m["kind"] == "stalk":
         out += both(strut((0.24, t["rim_y"] - 0.03, z + 0.02), (x - 0.03, y - 0.02, z), 0.045, 0.010, "carbon_mirror", wide2=0.03))
@@ -301,11 +310,19 @@ def details(d):
     # the camera on the roll hoop, and the small ones on the nose
     y = a["y"] + a["h"] / 2
     zc = a["z"] - 0.09
-    out += both(wing([(0.0, y + 0.072, zc, 0.13, -2), (0.05, y + 0.074, zc - 0.005, 0.12, -2), (0.105, y + 0.080, zc - 0.02, 0.09, -2)], "carbon_camera", n=7, thick=0.26, camber=0, steps=1))
-    out += both(wing([(0.104, y + 0.080, zc - 0.018, 0.093, -2), (0.116, y + 0.081, zc - 0.022, 0.085, -2)], "camera", n=7, thick=0.34, camber=0, steps=1))
+    out += both(wing([(0.0, y + 0.074, zc - 0.005, 0.115, -1), (0.100, y + 0.074, zc - 0.005, 0.108, -1)], "carbon_camera", n=7, thick=0.27, camber=0, steps=1))
+    out += both(wing([(0.099, y + 0.074, zc - 0.004, 0.110, -1), (0.116, y + 0.074, zc - 0.008, 0.098, -1)], "camera", n=7, thick=0.29, camber=0, steps=1))
     out.append(plate([(zc - 0.01, y - 0.02), (zc - 0.02, y + 0.07), (zc - 0.10, y + 0.07), (zc - 0.14, y - 0.02)], 0.0, 0.026, "carbon_camera"))
-    # the crash structure's end: a plate with a frame, where the rain light sits
-    out.append(Mesh(*box_at((0, 0.337, -2.440), (0.084, 0.118, 0.014)), "carbon_light"))
+    if a["ears"]:            # little wings either side of the intake
+        yy = a["y"] + 0.01
+        out += both(wing([(a["w"] / 2 * 0.9, yy, a["z"] - 0.14, 0.085, 2), (a["w"] / 2 + 0.085, yy + 0.004, a["z"] - 0.155, 0.065, 2)], "paint_fin", n=6, thick=0.20, camber=0, steps=1))
+    # the rain light in the end of the crash structure, with or without a frame round it
+    u = d["tail"]
+    lw, lh, dy = u["light"]
+    out.append(Mesh(*box_at((0, u["y"] + dy, u["end"] - 0.002), (lw, lh, 0.014)), "lamp"))
+    if u["frame"]:
+        for c, s in (((0, lh / 2 + 0.004), (lw + 0.016, 0.008)), ((0, -lh / 2 - 0.004), (lw + 0.016, 0.008)), ((lw / 2 + 0.004, 0), (0.008, lh)), ((-lw / 2 - 0.004, 0), (0.008, lh))):
+            out.append(Mesh(*box_at((c[0], u["y"] + dy + c[1], u["end"] - 0.006), (s[0], s[1], 0.022)), "carbon_light"))
     n = d["nose"]
     out += both(wing([(n["tip_w"] / 2 - 0.01, n["tip_y"] + 0.035, n["tip_z"] - 0.32, 0.09, 0), (n["tip_w"] / 2 + 0.065, n["tip_y"] + 0.04, n["tip_z"] - 0.32, 0.09, 0)], "camera", n=6, thick=0.30, camber=0, steps=1))
     # the windscreen's lip, the pitot tube, aerials

@@ -11,6 +11,7 @@ from PIL import Image
 import body
 import geom
 import glb
+import liveries
 import paint
 import parts
 import regs
@@ -242,7 +243,7 @@ def encoded(im, mime="image/png"):
     return {"picture": b.getvalue(), "mime": mime}
 
 
-BARE = {"carbon": (0.062, 0.064, 0.070), "plank": (0.20, 0.155, 0.11), "metal": (0.55, 0.56, 0.58), "camera": (0.90, 0.72, 0.10), "wheel_face": (0.06, 0.06, 0.065), "wheel_grip": (0.03, 0.03, 0.032), "wheel_screen": (0.10, 0.28, 0.30)}
+BARE = {"carbon": (0.062, 0.064, 0.070), "plank": (0.20, 0.155, 0.11), "metal": (0.55, 0.56, 0.58), "camera": (0.90, 0.72, 0.10), "lamp": (0.30, 0.020, 0.018), "wheel_face": (0.06, 0.06, 0.065), "wheel_grip": (0.03, 0.03, 0.032), "wheel_screen": (0.10, 0.28, 0.30)}
 
 
 def bare(P, N, part):
@@ -324,7 +325,7 @@ def sidewall(R, d):
     yellow = np.array([0.98, 0.84, 0.04])
     a = np.degrees(np.arctan2(x - S / 2, -(y - S / 2)))
     rm, h = 0.290 if R > 0.37 else 0.276, 0.040
-    w = paint.partner("ardeo")
+    w = paint.word("ARDEO", "ArchivoBlack-Regular", slant=0.2)
     for mid in (0, 180):
         da = (a - mid + 180) % 360 - 180
         px, py = np.radians(da) * rm / h * w.shape[0] + w.shape[1] / 2, (rm + h / 2 - r) / h * w.shape[0]
@@ -354,7 +355,7 @@ def build(team, gen, out, quick=False):
     is_paint = np.char.startswith(everything.part.astype(str), "paint") | (everything.part == "body")
     size = 1024 if quick else 2048
     u = painters_sheet(split(everything, is_paint), size)
-    livery = paint.LIVERIES[(t["name"], gen)]
+    livery = liveries.LIVERIES[(t["name"], gen)]
     def colour(P, N, part):
         k = paint.Canvas(P, N, part, paint.rgb(t["colours"]["primary"]))
         livery(k, t, d)
@@ -388,7 +389,7 @@ def build(team, gen, out, quick=False):
     car = {"id": f"{team}_{gen}", "source": "tools/carlab (made for this project)", "source_material": "Paint", "livery_of": t["full_name"],
            "convention": "metres; +Y up; +Z forward (nose); +X = car's left; origin on the ground at the centre of the wheelbase",
            "dimensions": {"length": round(hi[2] - lo[2], 3), "width": round(hi[0] - lo[0], 3), "height": round(hi[1], 3), "wheelbase": round(d["hub_front"][2] - d["hub_rear"][2], 4)},
-           "wheels": hubs, "materials": ["Carbon", "Wheel1Mtl", "Paint"], "rain_light": {"centre": [0, 0.335, -2.437], "width": 0.085, "height": 0.095, "tilt_deg": 0},
+           "wheels": hubs, "materials": ["Carbon", "Wheel1Mtl", "Paint"], "rain_light": {"centre": [0, round(d["tail"]["y"] + d["tail"]["light"][2], 4), round(d["tail"]["end"] - 0.0092, 4)], "width": d["tail"]["light"][0], "height": d["tail"]["light"][1], "tilt_deg": 0},
            "drs": {"file": "drs_flap.glb", "node": "drs_flap", "pivot": [round(float(p), 4) for p in pivot], "axis": [-1.0, 0, 0], "max_angle_deg": 34, "chord": 0.108, "materials": ["Paint"]},
            "team_colour": [int(t["colours"]["primary"][i:i + 2], 16) for i in (1, 3, 5)]}
     json.dump(car, open(f"{out}/car.json", "w"), indent=1)

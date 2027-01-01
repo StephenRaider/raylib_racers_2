@@ -14,6 +14,7 @@ Writes a car folder as the viewers read it (`body.glb`, `drs_flap.glb`, `wheel_f
 | `body.py` | nose, tub, airbox, engine cover and sidepods as distance fields that flow into each other, then a light mesh |
 | `parts.py` | wings, floor, bargeboards, suspension, mirrors, steering wheel, wheels |
 | `paint.py` | badges, partners' names and the liveries, painted by place on the car rather than on a flat sheet |
+- `liveries.py`: one function for each team and year: base colour, one big shape, title partner, engine cover, wings, then the small partners. Shapes and logos come from `paint.py`.
 | `sheet.py` | the livery sheet: where every panel lies, and the template to paint over |
 | `build.py` | puts it together: unwraps, bakes the soft shadows into the paint, writes the files |
 
