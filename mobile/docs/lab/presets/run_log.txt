@@ -20,3 +20,12 @@
 00:20:44 done steps_medium end temp 37.9 thermal 2
 00:22:16 start steps_high q2 temp 39.3 thermal 3
 00:25:25 done steps_high end temp 40.2 thermal 3
+00:27:06 PUBLISHED steps medium and high 5ae70c8 Lab: steps medium and high [skip ci]
+00:28:38 start dust q1 temp 40.6 thermal 3
+00:29:42 done dust end temp 40.7 thermal 3
+00:31:14 start shots q1 temp 40.8 thermal 3
+00:32:03 done shots_medium end temp 41 thermal 3
+00:33:36 start shots q2 temp 41 thermal 3
+00:34:56 done shots_high end temp 41.2 thermal 3
+00:36:29 start shots q0 temp 41.2 thermal 3
+00:37:19 done shots_low end temp 41.3 thermal 3
