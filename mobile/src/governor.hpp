@@ -137,6 +137,7 @@ public:
     void put(int level) { level_ = std::clamp(level, 0, kLast); }  // for tests
     int level() const { return level_; }
     int heatStage() const { return heat_; }
+    void allow40(bool yes) { can40_ = yes; }  // (what the screen can do is only known some frames after the start)
     void cannot40() { can40_ = false; if (rate_ == 40) setRate(30); }  // (the screen stayed at 60 Hz)
 
     static constexpr int kSoft = 11, kLast = 14;

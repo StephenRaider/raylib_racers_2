@@ -43,3 +43,7 @@ FPS by build (temperatures differ, so small differences mean nothing):
 ## Twenty minutes
 dff425f, without hints, on USB power (charging, which warms it): 57.7 FPS in the first third, 37.1 in the last, slowest half minute 29.9; battery 35.8 to 41.1 C. Android's
 thermal status reached 3 after 13 minutes; the governor then aimed at 30 and swung between 30 and 60, which 9e1d427 is to cure.
+
+9e1d427, hints on, USB power: 18.5 minutes before the cable was pulled, only the last minutes of the log kept: 57 to 60 FPS until status 3 (after 11.4 minutes), then 30, and 60 again after
+some minutes of cooling; never under 29.9. It never aimed at 40: what the screen can do was asked before the first refresh had been measured (mended after). The graphics chip's clock falls
+from 850 to 376 MHz at status 3.

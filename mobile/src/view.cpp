@@ -127,9 +127,10 @@ void View::adapt(float dt) {
     const bool heavy = weather_ >= W_DAMP || tod_ != T_DAY;
     if (governed_ != (int)heavy) {
         governed_ = heavy;
-        governor_.start((Governor::Pace)pace_, heavy, pace::bestHz() >= 118 && pace::screenHz() > 0, size_ != 0);
+        governor_.start((Governor::Pace)pace_, heavy, !no40_ && pace::bestHz() >= 118 && pace::screenHz() > 0, size_ != 0);
         setQuality(quality_);
     }
+    governor_.allow40(!no40_ && pace::bestHz() >= 118 && pace::screenHz() > 0);
     if ((heatIn_ -= dt) <= 0) {  // (Android asks not to be asked more often than every 10 s)
         heatIn_ = 10.5f;
         headroom_ = thermalHeadroom(10);
@@ -141,7 +142,7 @@ void View::adapt(float dt) {
     }
     // a screen that was asked for 40 and stays at 60 Hz (the player's setting, a power saver) cannot show it evenly
     wait40_ = governor_.rate() == 40 && pace::screenHz() > 0 && pace::screenHz() < 100 ? wait40_ + dt : 0;
-    if (wait40_ > 3) governor_.cannot40(), wait40_ = 0;
+    if (wait40_ > 3) governor_.cannot40(), no40_ = true, wait40_ = 0, TraceLog(LOG_INFO, "RRGO governor: the screen stays at %.0f Hz, 30 instead of 40", pace::screenHz());
 }
 
 void View::setCar(int i) {

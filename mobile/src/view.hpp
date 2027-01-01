@@ -59,6 +59,7 @@ private:
     Governor governor_;
     int pace_ = 0, governed_ = -1;             // governed_: the conditions it was started for
     float headroom_ = -1, heatIn_ = 3, wait40_ = 0, reach_ = 1;
+    bool no40_ = false;  // asked for 40, the screen stayed at 60 Hz
 };
 // For the benchmark: changes one value of a quality level before the view is made ("scale", "msaa", "reach" ...).
 void tuneTier(int quality, const std::string& what, float v);
