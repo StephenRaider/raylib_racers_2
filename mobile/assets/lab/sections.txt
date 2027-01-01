@@ -1,0 +1,48 @@
+# The same few questions at other spots of the track, from the other cameras, and with more cars.
+rounds 2
+norest 1
+seconds 0.7
+shots 0
+
+group few
+no lighting at all        | shader=UNLIT
+no shadows at all         | shader=NO_SHADOW+NO_CONTACT leave=136
+no trees                  | hide=trees
+no cars                   | leave=4
+no scenery                | leave=2 hide=trees
+no stands and buildings   | hide=structures+buildings+glass+crowd+signs
+no edge smoothing         | msaa=1
+none of the weather       | leave=256
+picture 5%                | scale=5
+
+group cars
+only the player's car     | onlycar=0
+no cars                   | leave=4
+no other cars' pictures   | leave=4
+no car shadow maps        | leave=128
+no shadows at all         | shader=NO_SHADOW+NO_CONTACT leave=136
+no contact shadows        | shader=NO_CONTACT
+car shadows: boxes        | carshadow=box
+cars without wheels       | carparts=1
+no lamp shadows           | shader=NO_FAN
+no spray                  | spray=0
+picture 5%                | scale=5
+
+place start_day        weather=0 time=0 s=6900 : few
+place climb_day        weather=0 time=0 s=1200 : few
+place forest_day       weather=0 time=0 s=3000 : few
+place fast_bend_day    weather=0 time=0 s=4300 : few
+place chicane_day      weather=0 time=0 s=6450 : few
+place start_night      weather=0 time=2 s=6900 : few
+place forest_night     weather=0 time=2 s=3000 : few
+place follow_day       weather=0 time=0 s=600 cam=1 : few
+place tcam_day         weather=0 time=0 s=600 cam=2 : few
+place nose_day         weather=0 time=0 s=600 cam=3 : few
+place tcam_rain_night  weather=4 time=2 s=600 cam=2 : few
+place cars_02_day      weather=0 time=0 s=600 cars=2  : cars
+place cars_06_day      weather=0 time=0 s=600 cars=6  : cars
+place cars_11_day      weather=0 time=0 s=600 cars=11 : cars
+place cars_22_day      weather=0 time=0 s=600 cars=22 : cars
+place cars_11_night    weather=0 time=2 s=600 cars=11 : cars
+place cars_22_night    weather=0 time=2 s=600 cars=22 : cars
+place cars_11_rain     weather=4 time=0 s=600 cars=11 : cars
