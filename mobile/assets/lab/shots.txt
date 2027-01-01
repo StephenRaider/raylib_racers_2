@@ -1,0 +1,15 @@
+# Pictures of a level as it is, whole and 1200 x 660 pixels of the middle: once with each --quality.
+rounds 1
+norest 1
+seconds 0.2
+shots 2
+
+place day                weather=0 time=0 s=600
+place dusk               weather=0 time=1 s=600
+place night              weather=0 time=2 s=600
+place rain_day           weather=4 time=0 s=600
+place rain_night         weather=4 time=2 s=600
+place forest_day         weather=0 time=0 s=3000
+place start_day          weather=0 time=0 s=6900
+place tcam_day           weather=0 time=0 s=600 cam=2
+place cars22_day         weather=0 time=0 s=600 cars=22

@@ -10,7 +10,7 @@
 class Effects {
 public:
     // Phones: fewer and thicker puffs of dust, the same number a second at every frame rate. Test: every wheel throws up dust all the time.
-    static inline bool thinDust = false, dustTest = false;
+    static inline bool thinDust = false, dustTest = false, hideDust = false;
     void setLevel(int level) { level_ = level; }  // 0 off, 1 marks only, 2 everything
     // True for tracks with hills (RR2's renderer): marks sit on the road's height instead of the flat ground.
     void setUseHeights(bool on) { heights_ = on; }

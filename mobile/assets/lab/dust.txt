@@ -1,0 +1,11 @@
+# The car in its own dust, at 60 km/h: the old way (up to 0.6), then the new one. Each against the same picture without it.
+rounds 4
+norest 1
+seconds 1
+shots 2
+
+group dust
+no dust                   | dust=0
+
+place dust_old_day   weather=0 time=0 s=600 speed=14 frames=60 dust=1 : dust
+place dust_new_day   weather=0 time=0 s=600 speed=14 frames=60 dust=2 : dust

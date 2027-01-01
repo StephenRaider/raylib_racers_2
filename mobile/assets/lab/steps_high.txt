@@ -1,0 +1,22 @@
+# What HIGH gains or loses by each setting of its neighbours: one at a time, then together.
+rounds 2
+norest 1
+seconds 0.9
+shots 0
+
+group steps
+shader of MEDIUM          | shader=LEAN
+picture as MEDIUM         | scale=65
+32-bit light              | compact=1
+occlusion off             | ao=0
+haze blur off             | hazeblur=0
+motion blur off           | blur=0
+lights 6                  | lights=6
+near detail as MEDIUM     | reach=0.85
+edge smoothing off        | msaa=1
+most of MEDIUM, HIGH's picture | shader=LEAN compact=1 ao=0 hazeblur=0 lights=6 reach=0.85
+most of MEDIUM            | scale=65 shader=LEAN compact=1 ao=0 hazeblur=0 lights=6 reach=0.85
+
+place day                weather=0 time=0 s=600 : steps
+place rain_night         weather=4 time=2 s=600 : steps
+place forest_day         weather=0 time=0 s=3000 : steps

@@ -44,7 +44,8 @@ private:
     std::vector<int> order_;  // this round's tests; 0 is "as it is", which comes up again and again
     int place_ = -1, round_ = 0, turn_ = -1, settle_ = 0, skip_ = 0, rounds_ = 3, row_ = 0, cars_ = 1;
     float seconds_ = 0.8f, gap_ = 9, warm_ = 0;
-    bool display_ = true, timers_ = false, shots_ = true, noRest_ = false;
+    bool display_ = true, timers_ = false, noRest_ = false;
+    int shots_ = 1;
     double last_ = 0, cpu0_ = 0, all0_ = 0, since_ = 0, rest_ = 0;
     Timed t_;
 };

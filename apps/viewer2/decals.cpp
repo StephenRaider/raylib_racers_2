@@ -303,7 +303,7 @@ void Decals::draw(gfx::Renderer& gr, const Effects& fx, const rr::Race& race, Ve
         gfx::MeshBuilder mb;
         int n = 0;
         for (const Effects::Particle& q : fx.particles()) {
-            if (Effects::thinDust && q.kind != 2) continue;  // (drawn with the smoke: Renderer::Impl::drawWeather)
+            if ((Effects::thinDust || Effects::hideDust) && q.kind != 2) continue;  // (drawn with the smoke: Renderer::Impl::drawWeather)
             if (Vector3Distance(q.p, camPos) > 200 || n >= 700) continue;
             const float t = q.age / q.life;
             const float size = q.kind == 2 ? q.size * 3.0f : q.size;

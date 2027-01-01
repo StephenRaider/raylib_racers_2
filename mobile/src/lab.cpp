@@ -1,5 +1,7 @@
 #include "lab.hpp"
 
+#include "effects.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -90,6 +92,7 @@ bool labSet(Renderer::Budget& b, const std::string& key, const std::string& valu
     else if (is("sky")) l.noSky = !n;
     else if (is("marks")) l.noMarks = !n;
     else if (is("spray")) l.noSpray = !n;
+    else if (is("dust")) Effects::hideDust = !n;
     else if (is("halos")) l.noHalos = !n;
     else if (is("rain")) l.noRain = !n;
     else if (is("texture")) l.texture = value == "1x1";
@@ -205,6 +208,7 @@ void Lab::go() {
     auto num = [&](const char* k, float otherwise) { const auto it = p.at.find(k); return it == p.at.end() ? otherwise : (float)std::atof(it->second.c_str()); };
     s_.weather = (int)num("weather", 0), s_.tod = (int)num("time", 0), s_.camera = (int)num("cam", 0), s_.car = (int)num("car", 7);
     s_.tyre = s_.weather >= W_RAIN ? TY_WET : s_.weather == W_DAMP ? TY_INTER : TY_MEDIUM;
+    Effects::dustTest = num("dust", 0) > 0, Effects::thinDust = num("dust", 0) != 1;  // (1: thrown up the old way, 2: the new way)
     cars_ = (int)num("cars", 1), gap_ = num("gap", 9);
     auto& all = view_->race.carsForReplay();
     all.resize(1);
@@ -243,6 +247,7 @@ void Lab::begin() {
     const Test& t = places_[place_].tests[order_[turn_]];
     gfx::lab = gfx::Lab();
     gfx::lab.motion = 55.0f / 60;
+    Effects::hideDust = false;
     display_ = true;
     view_->r.budget = view_->plain();
     labSetAll(view_->r.budget, t.changes, &display_);
@@ -252,18 +257,29 @@ void Lab::begin() {
     t_.clear(), since_ = 0, warm_ = 0, skip_ = round_ ? 6 : 10;  // (a phone shows, and a picture of it holds, what was drawn some frames ago)
 }
 
-void Lab::picture(const std::string& name) {
-    Image im = LoadImageFromScreen();
-    ImageResize(&im, 1200, 1200 * im.height / std::max(1, im.width));
-    ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+static void savePicture(const std::string& dir, Image& im, const std::string& name) {
     std::string f = name;
     for (char& c : f)
         if (!std::isalnum((unsigned char)c) && c != '.') c = '_';
     int size = 0;
     if (unsigned char* png = ExportImageToMemory(im, ".png", &size)) {
-        if (FILE* out = std::fopen((dir_ + "/shots/" + f + ".png").c_str(), "wb")) std::fwrite(png, 1, (size_t)size, out), std::fclose(out);
+        if (FILE* out = std::fopen((dir + "/shots/" + f + ".png").c_str(), "wb")) std::fwrite(png, 1, (size_t)size, out), std::fclose(out);
         MemFree(png);
     }
+}
+
+void Lab::picture(const std::string& name) {
+    auto save = [this](Image& i, const std::string& n) { savePicture(dir_, i, n); };
+    Image im = LoadImageFromScreen();
+    if (shots_ > 1) {  // the middle as the screen shows it, pixel for pixel: the car and the road ahead
+        Image part = ImageFromImage(im, {im.width * 0.5f - 600, im.height * 0.5f - 330, 1200, 660});
+        ImageFormat(&part, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+        save(part, name + "__close");
+        UnloadImage(part);
+    }
+    ImageResize(&im, 1200, 1200 * im.height / std::max(1, im.width));
+    ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+    save(im, name);
     UnloadImage(im);
 }
 

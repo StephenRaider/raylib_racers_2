@@ -103,7 +103,16 @@ bool Benchmark::frame(UI& ui, float dt) {
         float worst = 0;
         for (size_t i = 0; i < slow && i < ms_.size(); ++i) worst += ms_[ms_.size() - 1 - i];
         Row r{kScenes[scene_].name, fps, worst > 0 ? 1000 * slow / worst : 0, batteryTemp(), thermalStatus()};
-        TraceLog(LOG_INFO, "RRGO benchmark: %-20s %5.1f fps, slowest 1%% %5.1f, battery %.1f C, heat %d", r.name.c_str(), r.fps, r.low, r.temp, r.heat);
+        auto at = [](const std::vector<float>& v, float share) { return v.empty() ? 0.0f : v[std::min(v.size() - 1, (size_t)(share * (float)v.size()))]; };
+        TraceLog(LOG_INFO, "RRGO benchmark: %-20s %5.1f fps, slowest 1%% %5.1f, battery %.1f C, heat %d, median %.2f ms, p95 %.2f, p99 %.2f, worst %.1f, %d frames", r.name.c_str(), r.fps, r.low, r.temp, r.heat,
+                 at(ms_, 0.5f), at(ms_, 0.95f), at(ms_, 0.99f), at(ms_, 1), (int)ms_.size());
+        static std::vector<float> all;  // (every scene together: enough frames for the slowest thousandth)
+        if (!scene_) all.clear();
+        all.insert(all.end(), ms_.begin(), ms_.end()), std::sort(all.begin(), all.end());
+        float tail = 0;
+        const size_t few1000 = std::max<size_t>(1, all.size() / 1000);
+        for (size_t i = 0; i < few1000 && i < all.size(); ++i) tail += all[all.size() - 1 - i];
+        TraceLog(LOG_INFO, "RRGO benchmark so far: %d frames, median %.2f ms, p95 %.2f, p99 %.2f, slowest 0.1%% %.1f fps", (int)all.size(), at(all, 0.5f), at(all, 0.95f), at(all, 0.99f), tail > 0 ? 1000 * few1000 / tail : 0);
         rows_.push_back(r);
         if (shots) {
             Image im = LoadImageFromScreen();

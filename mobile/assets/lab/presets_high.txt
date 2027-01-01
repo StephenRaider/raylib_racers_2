@@ -1,0 +1,21 @@
+# HIGH next to the other levels: run each of presets_low, _medium, _high with its own --quality (mobile/README.md, "The lab").
+rounds 2
+norest 1
+seconds 1.2
+shots 0
+
+group same
+HIGH at 65%               | scale=65
+
+place day                weather=0 time=0 s=600 : same
+place overcast           weather=2 time=0 s=600 : same
+place dusk               weather=0 time=1 s=600 : same
+place night              weather=0 time=2 s=600 : same
+place rain_day           weather=4 time=0 s=600 : same
+place rain_night         weather=4 time=2 s=600 : same
+place forest_day         weather=0 time=0 s=3000 : same
+place start_day          weather=0 time=0 s=6900 : same
+place tcam_day           weather=0 time=0 s=600 cam=2 : same
+place nose_day           weather=0 time=0 s=600 cam=3 : same
+place cars22_day         weather=0 time=0 s=600 cars=22 : same
+place cars22_rain_night  weather=4 time=2 s=600 cars=22 : same

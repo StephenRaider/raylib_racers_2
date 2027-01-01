@@ -1,0 +1,30 @@
+# What MEDIUM gains or loses by each setting of its neighbours: one at a time, then together.
+rounds 2
+norest 1
+seconds 0.9
+shots 0
+
+group steps
+shader of HIGH            | shader=FULL
+picture as LOW            | scale=60
+edge smoothing 2x         | msaa=2
+near map 1024             | nearmap=1024
+car map 512               | carmap=512
+motion blur off           | blur=0
+lights 3                  | lights=3
+near detail as LOW        | reach=0.30
+far trees as LOW          | far=0.55
+all of LOW                | scale=60 msaa=2 nearmap=1024 carmap=512 blur=0 lights=3 reach=0.30 far=0.55
+all of LOW, same picture  | msaa=2 nearmap=1024 carmap=512 blur=0 lights=3 reach=0.30 far=0.55
+picture as HIGH           | scale=90
+64-bit light              | compact=0
+occlusion on              | ao=1
+haze blur on              | hazeblur=1
+lights 12                 | lights=12
+near detail as HIGH       | reach=1.0
+most of HIGH, same picture | shader=FULL compact=0 ao=1 hazeblur=1 lights=12 reach=1.0
+most of HIGH              | scale=90 shader=FULL compact=0 ao=1 hazeblur=1 lights=12 reach=1.0
+
+place day                weather=0 time=0 s=600 : steps
+place rain_night         weather=4 time=2 s=600 : steps
+place forest_day         weather=0 time=0 s=3000 : steps

@@ -1,0 +1,24 @@
+# What LOW gains or loses by each setting of its neighbours: one at a time, then together.
+rounds 2
+norest 1
+seconds 0.9
+shots 0
+
+group steps
+shader of HIGH            | shader=FULL
+edge smoothing 4x         | msaa=4
+edge smoothing off        | msaa=1
+near map 2048             | nearmap=2048
+car map 1024              | carmap=1024
+motion blur on            | blur=1
+occlusion on              | ao=1
+lights 6                  | lights=6
+lights 12                 | lights=12
+near detail as MEDIUM     | reach=0.85
+far trees as MEDIUM       | far=1.0
+mipmaps on                | mips=1
+picture as MEDIUM         | scale=65
+
+place day                weather=0 time=0 s=600 : steps
+place rain_night         weather=4 time=2 s=600 : steps
+place forest_day         weather=0 time=0 s=3000 : steps

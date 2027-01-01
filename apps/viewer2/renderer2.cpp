@@ -1424,7 +1424,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         list.clear();
     }
     // phones: dust off the grass and the gravel as clouds too, each tone in a go of its own (puffs lit like the road, hundreds over one another, were far too slow)
-    if (Effects::thinDust && !gfx::lab.noSpray) {
+    if (Effects::thinDust && !Effects::hideDust && !gfx::lab.noSpray) {
         const Vector3 sun = gr.sun().irradiance, sky = Vector3Scale(gr.ambientColor(), 1.1f);
         const float blown = (float)std::fmod(race.time(), 600.0);
         std::vector<Color> tones;

@@ -1978,6 +1978,11 @@ const LabEdit kLabEdits[] = {
     {"NO_GLINTS", "    if (lightCount > 0 && (film > 0.05", "    if (false && (film > 0.05"},
     {"NO_FAN", "camDist < 160.0 ? lampShade() : 1.0;", "camDist < 160.0 ? 1.0 : 1.0;"},
     {"NO_WETMIRROR", "    if (film > 0.0) envSpec = wetMirror", "    if (false) envSpec = wetMirror"},
+    // (HIGH's scene shader on MEDIUM and LOW, and the other way round)
+    {"FULL", "#if PHONE >= 2\n#define LEAN 1", "#if 0\n#define LEAN 1"},
+    {"FULL", "#if PHONE >= 2\n    // (four taps", "#if 0\n    // (four taps"},
+    {"LEAN", "#if PHONE >= 2\n#define LEAN 1", "#if 1\n#define LEAN 1"},
+    {"LEAN", "#if PHONE >= 2\n    // (four taps", "#if 1\n    // (four taps"},
     {"NO_FLOOD", "    mediump vec3 fillE = floodFill.rgb", "    mediump vec3 fillE = vec3(0.0); // floodFill.rgb"},
 };
 std::string labShader(std::string s) {
