@@ -4,18 +4,18 @@ clear, 30-60 in rain, at night and in the heaviest scenes, never under 30; then 
 
 FPS by build (temperatures differ, so small differences mean nothing):
 
-| Scene | f9e6d8f | 2badfcd | c3aef46 | 9691a40 (held at 60) | e5eb831 | e5eb831, slowest 1% |
-|---|---|---|---|---|---|---|
-| Clear day | 43.0 | 41.2 | 56.1 | 58.3 | 81.7 | 44.3 |
-| Partly cloudy | 39.5 | 40.9 | 45.0 | 56.8 | 80.1 | 47.2 |
-| Overcast | 38.4 | 42.1 | 42.5 | 57.4 | 64.3 | 44.0 |
-| Damp | 19.6 | 35.0 | 37.1 | 53.0 | 60.0 | 40.6 |
-| Rain | 15.9 | 33.5 | 33.2 | 51.3 | 69.6 | 42.4 |
-| Heavy rain | 12.4 | 33.5 | 41.1 | 50.7 | 65.4 | 43.4 |
-| Clear dusk | 14.8 | 36.5 | 37.6 | 53.2 | 71.2 | 43.5 |
-| Rain, dusk | 12.9 | 32.8 | 33.8 | 47.4 | 59.8 | 35.7 |
-| Clear night | 18.6 | 35.8 | 39.3 | 52.3 | 69.0 | 47.4 |
-| Heavy rain, night | 16.2 | 33.0 | 34.9 | 47.4 | 50.3 | 37.7 |
+| Scene | f9e6d8f | 2badfcd | c3aef46 | 9691a40 (held at 60) | e5eb831 | e5eb831, slowest 1% | dff425f |
+|---|---|---|---|---|---|---|---|
+| Clear day | 43.0 | 41.2 | 56.1 | 58.3 | 81.7 | 44.3 | 85.0 |
+| Partly cloudy | 39.5 | 40.9 | 45.0 | 56.8 | 80.1 | 47.2 | 82.9 |
+| Overcast | 38.4 | 42.1 | 42.5 | 57.4 | 64.3 | 44.0 | 74.1 |
+| Damp | 19.6 | 35.0 | 37.1 | 53.0 | 60.0 | 40.6 | 48.9 |
+| Rain | 15.9 | 33.5 | 33.2 | 51.3 | 69.6 | 42.4 | 52.0 |
+| Heavy rain | 12.4 | 33.5 | 41.1 | 50.7 | 65.4 | 43.4 | 53.5 |
+| Clear dusk | 14.8 | 36.5 | 37.6 | 53.2 | 71.2 | 43.5 | 61.0 |
+| Rain, dusk | 12.9 | 32.8 | 33.8 | 47.4 | 59.8 | 35.7 | 65.8 |
+| Clear night | 18.6 | 35.8 | 39.3 | 52.3 | 69.0 | 47.4 | 73.3 |
+| Heavy rain, night | 16.2 | 33.0 | 34.9 | 47.4 | 50.3 | 37.7 | 57.2 |
 
 | What | Bottleneck | Measured | Looks | Decision |
 |---|---|---|---|---|
@@ -33,6 +33,13 @@ FPS by build (temperatures differ, so small differences mean nothing):
 | - ASTC textures | bandwidth, memory | memory 1.2 GB to 0.78 GB | same | kept |
 | - window without its own MSAA, soft edges drawn on the HUD | tile work | part of the above | same | kept |
 | Smaller picture (3/4 of its size) | pixels | only 0.8 to 1.0 ms | softer | only when it helps: the governor goes back up when two steps gain under 3% |
-| Skipping what hills hide, worked out beforehand (dff425f) | triangles: 25% fewer a frame, 224 to 163 scene draw calls | to be measured | no pixel differs (19.9 M compared) | kept |
+| Skipping what hills hide, worked out beforehand (dff425f) | triangles: 25% fewer a frame, 224 to 163 scene draw calls | 13.35 ms with, 13.51 without, noise 0.66: no gain shown in that scene | no pixel differs (19.9 M compared) | kept: less work, same picture |
 | Exhaust echo on half the spectrum (a7778fd) | the sound thread was 21% of processor samples | desktop: 1620 to 561 ms for 20 s of sound (1 s response), 660 to 452 (0.36 s) | sound differs by 0.00001 | kept |
 | Several draws in one call (EXT_multi_draw_arrays) | draw calls | the phone does not have it | - | not possible |
+| Performance hints, APerformanceHint (dff425f, `--hint 1`) | main thread woken or clocked too late | 60 s of capped play: 84.9% of frames on time without, 98.5% with; p95 33.5 to 16.9 ms (one run each) | same | on by default |
+| A buffer for each small batch, HUD circles with fewer corners (3982946) | some 15 batches a frame written over the same buffer; 26,000 to 15,000 HUD corners a frame | to be measured | same | to be measured |
+| 40 FPS on a 120 Hz screen when hot, 30 only after that (9e1d427) | heat | to be measured | smoother than 30 | to be measured |
+
+## Twenty minutes
+dff425f, without hints, on USB power (charging, which warms it): 57.7 FPS in the first third, 37.1 in the last, slowest half minute 29.9; battery 35.8 to 41.1 C. Android's
+thermal status reached 3 after 13 minutes; the governor then aimed at 30 and swung between 30 and 60, which 9e1d427 is to cure.
