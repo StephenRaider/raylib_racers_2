@@ -22,42 +22,46 @@ def front_wing(d):
     step_z, rise = (0.50 - 0.04 * (k < 3)) / (k + 1.6), w["rise"] / k
     for i in range(k):
         x0 = w["inner"] + 0.018 * i + (0.03 if i == k - 1 and w.get("clipped") else 0)
-        ang = w["angle"] + 8.5 * i
+        ang = w["angle"] + 6.0 * i
         fx = np.array([x0, x0 + 0.06, 0.50, 0.66, 0.80, half - 0.012])
         sec = []
         for j, x in enumerate(fx):
             t = (x - x0) / (half - x0)
             chord = (0.135 - 0.008 * i) * (0.55 if j == 0 else 1.0) * (1 + w.get("taper", 0.0) * (0.5 - t))
             tip = w.get("curl", 0.0) * max(0, t - 0.72) ** 2 * 6
-            sec.append((x, y + arch(x) + 0.014 + rise * (i + 0.55) + tip, z0 - sweep(x) - c * 0.72 - step_z * i * 0.62, chord, ang * (0.45 if j == 0 else 1)))
+            sec.append((x, y + arch(x) + 0.010 + rise * (i + 0.35) + tip, z0 - sweep(x) - c * 0.72 - step_z * i * 0.62, chord, ang * (0.45 if j == 0 else 1)))
         out += both(wing(sec, f"paint_flap{i}", n=7, thick=0.07, camber=0.10))
     # endplates
-    xe = half - 0.008
+    xe = half - 0.030
     za, zb = z0 - sweep(0.9) + 0.03, z0 - sweep(0.9) - 0.58
     flare = {"curved": 0.045, "flat": 0.0, "split": 0.03}[w["endplate"]]
     lean = lambda z, yy: xe - flare * np.clip((z - zb) / (za - zb), 0, 1) ** 1.5 + 0.012 * np.clip((0.2 - yy) / 0.15, 0, 1)
-    top = y + w["rise"] + 0.095
-    shape = [(za, 0.055), (za - 0.01, y + 0.045), (za - 0.16, y + 0.10), (za - 0.27, top), (zb + 0.03, top + 0.012), (zb, top - 0.03), (zb + 0.02, 0.055)]
+    top = w.get("plate_top", 0.282)
+    shape = [(za, 0.055), (za - 0.005, 0.15), (za - 0.055, top - 0.035), (za - 0.16, top - 0.012), (zb + 0.03, top), (zb, top - 0.025), (zb + 0.03, 0.17), (zb + 0.01, 0.055)]
     if w["endplate"] == "split":  # in two pieces, the rear one further out, with a gap for the air
-        out += both(plate([(za, 0.055), (za - 0.01, y + 0.05), (za - 0.15, y + 0.12), (za - 0.27, top - 0.02), (za - 0.30, 0.055)], lean, 0.007, "paint_endplate"))
-        out += both(plate([(za - 0.24, 0.055), (za - 0.27, top), (zb + 0.03, top + 0.02), (zb, top - 0.04), (zb + 0.02, 0.055)], lambda z, yy: xe + 0.004 + 0 * z, 0.007, "paint_endplate"))
+        out += both(plate([(za, 0.055), (za - 0.005, 0.16), (za - 0.06, top - 0.03), (za - 0.27, top - 0.01), (za - 0.30, 0.055)], lean, 0.007, "paint_endplate"))
+        out += both(plate([(za - 0.24, 0.055), (za - 0.25, top - 0.005), (zb + 0.03, top + 0.008), (zb, top - 0.03), (zb + 0.02, 0.055)], lambda z, yy: xe + 0.004 + 0 * z, 0.007, "paint_endplate"))
     else:
         out += both(plate(shape, lean, 0.008, "paint_endplate"))
     out += both(flat([(half - 0.075, za - 0.03), (half, za - 0.01), (half, zb + 0.01), (half - 0.11, zb + 0.01)], 0.058, 0.006, "carbon_foot"))
-    # the small wings on top
+    out += both(plate([(za - 0.05, 0.058), (za - 0.09, 0.098), (zb + 0.04, 0.105), (zb + 0.02, 0.058)], lambda z, yy: half - 0.004 + 0 * z, 0.006, "carbon_foot"))
+    # a fence inside the plate, and the small wings on top
+    out += both(plate([(za - 0.05, 0.10), (za - 0.07, 0.20), (za - 0.20, top - 0.035), (za - 0.34, top - 0.05), (za - 0.34, 0.12)], lambda z, yy: 0.775 + 0.10 * np.clip((za - z) / 0.34, 0, 1) ** 2, 0.005, "paint_endplate2"))
     for i in range(w["cascade"]):
-        x0, x1, yy, zz = (0.60, half - 0.02, top - 0.035, z0 - 0.20) if i == 0 else (0.50, 0.58, top - 0.055, z0 - 0.14)
-        out += both(wing([(x0, yy, zz, 0.105, 14), (0.5 * (x0 + x1), yy + 0.004, zz - 0.01, 0.11, 18), (x1, yy, zz - 0.02, 0.115, 22)], "paint_cascade", n=6, thick=0.07, camber=0.12))
-        out += both(wing([(x0 + 0.02, yy + 0.042, zz - 0.075, 0.075, 34), (x1, yy + 0.042, zz - 0.085, 0.08, 38)], "paint_cascade", n=6, thick=0.07, camber=0.12))
-        out += both(plate([(zz + 0.01, yy - 0.03), (zz - 0.02, yy + 0.03), (zz - 0.16, yy + 0.085), (zz - 0.16, yy - 0.05), (zz - 0.05, yy - 0.075)], x0, 0.005, "carbon_vane"))
+        x0, x1, yy, zz = (0.62, half - 0.02, top - 0.050, z0 - 0.13) if i == 0 else (0.50, 0.60, top - 0.072, z0 - 0.16)
+        out += both(wing([(x0, yy, zz, 0.115, 8), (0.5 * (x0 + x1), yy + 0.003, zz - 0.01, 0.12, 11), (x1, yy, zz - 0.02, 0.125, 14)], "paint_cascade", n=6, thick=0.07, camber=0.12))
+        out += both(wing([(x0 + 0.02, yy + 0.024, zz - 0.095, 0.075, 22), (x1, yy + 0.024, zz - 0.105, 0.08, 25)], "paint_cascade", n=6, thick=0.07, camber=0.12))
+        out += both(plate([(zz + 0.015, yy - 0.045), (zz - 0.01, yy + 0.022), (zz - 0.17, yy + 0.052), (zz - 0.18, yy - 0.05), (zz - 0.06, yy - 0.085)], x0, 0.005, "carbon_vane"))
     # pylons: from the nose down to the plane
-    ty = n["tip_y"] - n["tip_h"] / 2 + 0.035
-    zp, pc = n["tip_z"] - 0.05, w.get("pylon_chord", 0.18)
+    ty = n["tip_y"] - 0.020
+    # (broad plates, almost upright, standing flush with the nose's sides)
+    pc = w.get("pylon_chord", 0.20)
     t = np.linspace(0, 1, 7)
-    zp -= n["plan"] * 0.95
-    front_z = zp + (z0 - 0.05 - zp) * t ** 1.5
-    back_z = front_z - pc * (1.9 - 0.9 * np.sin(np.pi * np.minimum(t * 1.25, 1) / 2))
-    px = n["tip_w"] / 2 * 1.04 - 0.008
+    zp = min(n["tip_z"] - n["plan"] * 0.9, 2.70)
+    ze = min(z0 - 0.045, zp + 0.06)
+    front_z = zp + (ze - zp) * t ** 2 - w.get("pylon_waist", 0.02) * np.sin(np.pi * t)
+    back_z = front_z - pc * (1.45 - 0.45 * np.minimum(t * 1.6, 1) ** 0.6)
+    px = n["tip_w"] / 2 * 0.96 - 0.008
     yy = ty + 0.05 + (y + 0.004 - ty - 0.05) * t
     out += both(plate(list(zip(front_z, yy)) + list(zip(back_z, yy))[::-1], lambda z, h: px + (ty - h) * w.get("pylon_flare", 0.03), 0.016, "paint_pylon"))
     return out
@@ -68,36 +72,44 @@ def rear_wing(d):
     w, r = d["rear_wing"], d["wing_rear"]
     half, top = r["half"], r["top"]
     out = []
-    z0, c, sp = -2.055, w["chord"], w["spoon"]
-    low = lambda x: top - 0.082 - sp * (1 - (x / half) ** 2)
+    z0, c, sp = -1.835, w["chord"], w["spoon"]
+    low = lambda x: top - 0.150 - sp * (1 - (x / half) ** 2)
     xs = np.linspace(0, half - 0.004, 5)
-    out += both(wing([(x, low(x), z0, c, w["angle"]) for x in xs], "paint_rearmain", n=9, thick=0.09, camber=0.11))
+    out += both(wing([(x, low(x), z0, c, w["angle"]) for x in xs], "paint_rearmain", n=9, thick=0.10, camber=0.13))
     # the flap: above and behind, turning about its rear end
     ang = np.radians(w["angle"])
-    fz, fy, fc = z0 - c * np.cos(ang) + 0.020, top - 0.062, 0.105
-    deg = 36
+    fz, fy, fc = z0 - c * np.cos(ang) + 0.022, top - 0.088, 0.125
+    deg = 44
     flap = both(wing([(x, fy, fz, fc, deg) for x in np.linspace(0, half - 0.006, 3)], "paint_rearflap", n=7, thick=0.07, camber=0.08))
     pivot = np.array([0.0, fy + fc * np.sin(np.radians(deg)), fz - fc * np.cos(np.radians(deg))])
     for m in flap:
         m.v = m.v - pivot
     # endplates with their slots
-    zr, zf = -2.42, -1.985
-    lo = w.get("plate_low", 0.33)
-    shape = [(zf, top - 0.02), (zf + 0.0, top), (zr, top), (zr, lo + 0.11), (zr + 0.09, lo), (zf - w.get("waist", 0.05), lo + 0.02), (zf - w.get("waist", 0.05) - 0.01, 0.62), (zf, 0.72)]
+    zr, zf = -2.385, -1.905
+    ws, lo = w.get("waist", 0.05), w.get("plate_low", 0.20)
+    shape = [(zf + 0.005, top - 0.02), (zf, top), (zr + 0.14, top), (zr + 0.02, top - 0.012), (zr, top - 0.05), (zr + 0.012, 0.62), (zr, 0.40), (zr + 0.03, lo), (zf - 0.10, lo + 0.03), (zf - 0.03, 0.40),
+             (zf - 0.015, 0.52), (zf - 0.02 - ws * 0.6, 0.64), (zf - ws, 0.72), (zf - ws * 0.5, 0.80), (zf, 0.86)]
     from shapely.geometry import Polygon
     p = Polygon(shape)
+    for k in range(w.get("comb", 4)):      # the slits at the foot
+        zz = zr + 0.055 + 0.038 * k
+        p = p.difference(Polygon([(zz, lo - 0.05), (zz + 0.010, lo - 0.05), (zz + 0.022, lo + 0.17 - 0.012 * k), (zz + 0.014, lo + 0.17 - 0.012 * k)]))
     for k in range(w["louvres"]):
         yy = top - 0.045 - 0.030 * k
         p = p.difference(Polygon([(zf - 0.03, yy), (zf - 0.17 + 0.012 * k, yy + 0.014), (zf - 0.17 + 0.012 * k, yy + 0.021), (zf - 0.03, yy + 0.007)]))
     ends = plate_of(p, half, 0.010, "paint_rearend")
     out += both(ends)
-    # beam wing and the supports
+    # the little box that opens the flap
+    out.append(strut((0, low(0) + 0.035, z0 - 0.02), (0, top - 0.045, z0 - c - 0.02), 0.030, 0.030, "carbon_pylon", n=8))
+    # beam wing, and the little wing with its bracket over the exhaust's plume
     if w["beam"]:
-        out += both(wing([(x, 0.385 - 0.01 * (x < 0.1), -2.13, 0.16, 12) for x in (0, 0.2, half - 0.004)], "carbon_beam", n=7, thick=0.10, camber=0.09))
-    if w["pylon"] == "single":
-        out.append(plate([(-2.05, 0.36), (-2.06, top - 0.10 - sp), (-2.16, top - 0.085 - sp), (-2.22, 0.36)], 0.0, 0.014, "carbon_pylon"))
-    elif w["pylon"] == "twin":
-        out += both(plate([(-2.02, 0.37), (-2.06, top - 0.10 - sp * 0.9), (-2.15, top - 0.085 - sp * 0.9), (-2.15, 0.37)], lambda z, yy: 0.055 + 0.10 * (yy - 0.37), 0.010, "carbon_pylon"))
+        out += both(wing([(x, 0.400 - 0.02 * (x < 0.1), -2.02, 0.19, 10) for x in (0, 0.2, half - 0.004)], "carbon_beam", n=7, thick=0.10, camber=0.10))
+    kind = w["pylon"]
+    if kind == "single":      # a thin post in the middle
+        out.append(plate([(-1.96, 0.36), (-1.91, 0.62), (-1.90, low(0) + 0.006), (-1.99, low(0) - 0.004), (-2.00, 0.62), (-2.07, 0.36)], 0.0, 0.012, "carbon_pylon"))
+    sx, yt = (0.050, 0.60) if kind != "swan" else (0.075, 0.55)
+    out += both(plate([(-2.12, 0.37), (-2.13, yt - 0.02), (-2.16, yt), (-2.27, yt + 0.02), (-2.27, yt - 0.05), (-2.20, yt - 0.06), (-2.19, 0.37)], sx, 0.006, "carbon_pylon"))
+    out += both(wing([(0, yt - 0.005, -2.15, 0.12, 20), (sx + 0.02, yt - 0.005, -2.15, 0.12, 20)], "carbon_pylon", n=6, steps=1, camber=0.10))
     return out, flap, pivot
 
 
@@ -130,29 +142,36 @@ def floor(d):
     f, r = d["floor"], d["hub_rear"]
     out = []
     fw, mw = f["front_w"], f["mid_w"]
-    edge = [(0.0, 0.92), (0.15, 0.92), (0.18, 0.62), (fw - 0.10, 0.56), (fw, 0.50), (mw, 0.30), (mw, -0.9), (mw - 0.03, -1.22), (0.505, -1.33), (0.50, -1.76), (0.0, -1.76)]
-    out += both(flat(edge, 0.052, 0.014, "carbon_floor"))
-    out += both(flat([(0, 0.90), (0.145, 0.90), (0.145, -1.72), (0, -1.72)], 0.032, 0.026, "plank"))
+    edge = [(0.0, 1.34), (0.05, 1.34), (0.12, 1.24), (0.20, 1.00), (0.26, 0.86), (0.27, 0.66), (fw, 0.645), (mw - 0.03, 0.60), (mw, 0.50), (mw, -1.05), (mw - 0.03, -1.24), (0.505, -1.33), (0.50, -1.76), (0.0, -1.76)]
+    out += both(flat(edge, 0.078, 0.014, "carbon_floor"))
+    out += both(flat([(0, 1.36), (0.05, 1.36), (0.10, 1.28), (0.145, 1.00), (0.145, -1.72), (0, -1.72)], 0.032, 0.026, "plank"))
     # a raised lip along the edge, cut into pieces
     for k in range(f["slots"] + 1):
         a = 0.25 - k * 1.1 / (f["slots"] + 1)
         b = a - 1.1 / (f["slots"] + 1) + 0.05
-        out += both(plate([(a, 0.055), (a - 0.03, 0.088), (b, 0.088), (b, 0.055)], mw - 0.004, 0.006, "carbon_floor"))
-    # the diffuser rises behind the axle
-    zs = np.array([-1.72, -1.85, -2.0, -2.14])
-    ys = np.array([0.058, 0.090, 0.140, 0.185])
-    P = np.array([[(x, yy, z) for x in (0.0, 0.17, 0.34, 0.50)] for z, yy in zip(zs, ys)])
-    under = grid_mesh(P, "carbon_diffuser")
-    P2 = P.copy(); P2[..., 1] += 0.010
-    over = grid_mesh(P2, "carbon_diffuser", flip=True)
-    for m, want in ((under, -1), (over, 1)):
-        n = np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]])[:, 1].sum()
-        if n * want < 0:
-            m.f = m.f[:, ::-1]
-        out += both(m)
-    for x in [0.50] + [0.16 + 0.12 * k for k in range(f["strakes"])]:
-        out += both(plate([(-1.72, 0.045), (-1.72, 0.062), (-2.14, 0.198), (-2.16, 0.19), (-2.14, 0.075), (-1.95, 0.045)], x, 0.007, "carbon_diffuser"))
-    out += both(wing([(0.0, 0.212, -2.10, 0.05, 30), (0.49, 0.212, -2.10, 0.05, 30)], "carbon_diffuser", n=5, steps=1))
+        out += both(plate([(a, 0.080), (a - 0.05, 0.120), (b, 0.112), (b, 0.080)], mw - 0.004, 0.006, "carbon_floor"))
+    # the diffuser: a shallow roof whose ends roll down into skirts, a lip along its rear edge, a keel in the middle and thin fences
+    zs, xs = np.array([-1.72, -1.84, -1.96, -2.08, -2.20]), np.array([0.0, 0.14, 0.28, 0.39, 0.43, 0.462, 0.486, 0.500, 0.506])
+    h = f.get("roof", 0.155)
+    def roof(x, z):
+        u = np.clip((-1.72 - z) / 0.48, 0, 1)
+        return 0.080 + (h - 0.080) * u ** 1.35 - f.get("skirt", 0.06) * u * np.clip((x - 0.39) / 0.116, 0, 1) ** 2.2
+    def sheet(P, part="carbon_diffuser", thick=(0, 0.010, 0)):
+        for m, want in ((grid_mesh(P, part), -1), (grid_mesh(P + np.array(thick), part), 1)):
+            n = np.cross(m.v[m.f[:, 1]] - m.v[m.f[:, 0]], m.v[m.f[:, 2]] - m.v[m.f[:, 0]]) @ np.array(thick)
+            m.f = np.where((n * want < 0)[:, None], m.f[:, ::-1], m.f)
+            out.extend(both(m))
+    sheet(np.array([[(x, roof(x, z), z) for x in xs] for z in zs]))
+    sheet(np.array([[(x, roof(x, -2.20) + e, -2.20 - 0.35 * e) for x in xs] for e in (-0.004, 0.030)]), thick=(0, 0.0, 0.008))
+    for k in range(f["strakes"] + 1):      # (close together, either side of the keel)
+        x = f.get("fence_x", 0.145) + f.get("fence_gap", 0.052) * k
+        zz = np.linspace(-1.84, -2.215, 4)
+        out += both(plate([(z, roof(x, z) + 0.004) for z in zz] + [(-2.235, 0.085 + 0.010 * k), (-2.20, 0.058), (-1.95, 0.046), (-1.84, 0.048)], x, 0.005, "carbon_diffuser"))
+    keel = []
+    for z, hw, lo in ((-1.70, 0.125, 0.034), (-1.90, 0.115, 0.040), (-2.05, 0.095, 0.060), (-2.17, 0.070, 0.095)):
+        up = roof(0, z) + 0.006
+        keel.append([(-hw, up, z), (-hw * 0.72, lo, z), (hw * 0.72, lo, z), (hw, up, z)])
+    out.append(outward(grid_mesh(np.array(keel), "carbon_diffuser", closed=True, caps=True)))
     return out
 
 
@@ -161,7 +180,7 @@ def barge(d):
     out, h = [], b["h"]
     z = s["inlet_z"]
     if b["kind"] in ("single", "double"):
-        out += both(plate([(1.02, 0.07), (0.98, h - 0.05), (0.90, h), (0.66, h * 0.72), (0.58, 0.07)], lambda zz, y: 0.27 + 0.30 * np.clip((1.02 - zz) / 0.45, 0, 1) ** 1.4, 0.006, "carbon_barge"))
+        out += both(plate([(1.02, 0.07), (0.98, h - 0.05), (0.90, h), (0.66, h * 0.72), (0.58, 0.07)], lambda zz, y: 0.28 + 0.36 * np.clip((1.02 - zz) / 0.45, 0, 1) ** 1.5, 0.006, "carbon_barge"))
     if b["kind"] in ("double", "triple"):
         for k in range(2 if b["kind"] == "double" else 3):
             dz, dh = 0.11 * k, 0.05 * k
@@ -170,15 +189,17 @@ def barge(d):
         zz, yu = 1.95 - 0.20 * k, d["nose"]["under"] + 0.03
         out += both(plate([(zz, yu), (zz - 0.02, yu - 0.17), (zz - 0.05, yu - 0.23), (zz - 0.30, yu - 0.20), (zz - 0.26, yu)], lambda z, y, zz=zz: 0.085 + 0.035 * k + 0.16 * np.clip((zz - z) / 0.3, 0, 1) ** 1.6, 0.006, "carbon_barge"))
     # the upright vane at the corner of the sidepod
-    x1 = s["out"] + 0.055
+    x1 = s["out"] + 0.045
     if b.get("mouth_split", True):
         ym = 0.5 * (s["mouth"] + s["top"]) + 0.015
         zm = s["inlet_z"] - s["lean"] * (ym - s["top"]) - 0.03
-        out += both(wing([(x, ym, zm - s["sweep"] * (x - 0.33), 0.10, 4) for x in (0.345, s["out"] - 0.03)], "carbon_mouth", n=5, thick=0.12, steps=1))
+        out += both(wing([(x, ym, zm - s["sweep"] * (x - 0.33), 0.10, 4) for x in (0.385, s["out"] - 0.03)], "carbon_mouth", n=5, thick=0.12, steps=1))
     if b.get("pod_vane", True):
         top = s["top"] + b.get("vane_rise", 0.0)
-        out += both(plate([(z + 0.03, 0.06), (z + 0.055, 0.22), (z + 0.075, top - 0.06), (z + 0.05, top), (z - 0.02, top), (z - 0.005, top - 0.10), (z - 0.03, 0.22), (z - 0.075, 0.06)], lambda zz, y: x1 - 0.25 * np.clip(zz - z, 0, 1), 0.008, "paint_podvane"))
-        out += both(wing([(s["out"] - 0.03, top - 0.006, z + 0.04, 0.085, 2), (x1, top - 0.006, z + 0.045, 0.085, 2)], "paint_podvane", n=5, steps=1))
+        zv = z - s["sweep"] * (s["out"] - 0.33) + b.get("vane_z", 0.03)
+        cv = b.get("vane_chord", 0.17)
+        out += both(plate([(zv + cv * 0.45, 0.06), (zv + cv * 0.62, 0.24), (zv + cv * 0.66, top - 0.05), (zv + cv * 0.58, top), (zv - cv * 0.34, top - 0.005), (zv - cv * 0.36, 0.30), (zv - cv * 0.55, 0.06)], lambda zz, y: x1 - 0.30 * np.clip(zz - zv, 0, 1) - 0.05 * np.clip((y - top + 0.07) / 0.07, 0, 1) ** 2, 0.008, "paint_podvane"))
+        out += both(wing([(s["out"] - 0.05, top - 0.004, zv + cv * 0.55, cv * 0.85, 1), (x1 - 0.045, top - 0.004, zv + cv * 0.57, cv * 0.85, 1)], "paint_podvane", n=5, steps=1))
     return out
 
 
@@ -243,6 +264,12 @@ def face_from(m, p):
     return m
 
 
+def box_at(c, size):
+    v = np.array([(x, y, z) for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)]) * size + np.array(c)
+    f = np.array([(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)])
+    return v, f
+
+
 def details(d):
     out = []
     a = d["airbox"]
@@ -252,6 +279,8 @@ def details(d):
     out += both(wing([(0.0, y + 0.072, zc, 0.13, -2), (0.05, y + 0.074, zc - 0.005, 0.12, -2), (0.105, y + 0.080, zc - 0.02, 0.09, -2)], "carbon_camera", n=7, thick=0.26, camber=0, steps=1))
     out += both(wing([(0.104, y + 0.080, zc - 0.018, 0.093, -2), (0.116, y + 0.081, zc - 0.022, 0.085, -2)], "camera", n=7, thick=0.34, camber=0, steps=1))
     out.append(plate([(zc - 0.01, y - 0.02), (zc - 0.02, y + 0.07), (zc - 0.10, y + 0.07), (zc - 0.14, y - 0.02)], 0.0, 0.026, "carbon_camera"))
+    # the crash structure's end: a plate with a frame, where the rain light sits
+    out.append(Mesh(*box_at((0, 0.337, -2.440), (0.084, 0.118, 0.014)), "carbon_light"))
     n = d["nose"]
     out += both(wing([(n["tip_w"] / 2 - 0.01, n["tip_y"] + 0.035, n["tip_z"] - 0.32, 0.09, 0), (n["tip_w"] / 2 + 0.065, n["tip_y"] + 0.04, n["tip_z"] - 0.32, 0.09, 0)], "camera", n=6, thick=0.30, camber=0, steps=1))
     # the windscreen's lip, the pitot tube, aerials

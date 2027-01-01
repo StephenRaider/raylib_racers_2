@@ -17,21 +17,26 @@ def along(F, stations):
 
 def body(d, step=0.011, target=13000):
     """d: the team's figures for this generation (see regs.py). Returns the mesh of the whole bodywork."""
-    F = Field(step, (-0.80, 0.0, -2.50), (0.80, 1.06, 2.92))
+    F = Field(step, (-0.80, 0.0, -2.50), (0.80, 1.06, 2.97))
     n, t, a, c, s = d["nose"], d["tub"], d["airbox"], d["cover"], d["pods"]
 
     # ---- nose and tub: one long section
     tip, drop = n["tip_z"], n["tip_y"]
-    top = along(F, {tip: drop + n["tip_h"] / 2, tip - 0.20: n["top_mid"] * 0.55 + 0.45 * (drop + n["tip_h"] / 2), 2.05: n["top_mid"], 1.74: max(n["top_mid"], t["bulkhead_y"] - n["step"]),
-                    1.60: t["bulkhead_y"], 1.05: t["bulkhead_y"] + 0.012, 0.78: t["rim_y"], 0.30: t["rim_y"] + 0.045, 0.0: t["rim_y"] + 0.06, -0.5: t["rim_y"]})
-    low = along(F, {tip: drop - n["tip_h"] / 2, tip - 0.22: drop - n["tip_h"] / 2 + 0.03, 2.05: n["under"], 1.60: t["under_front"], 1.0: t["under_front"] - 0.07, 0.55: 0.14, 0.1: 0.06, -0.5: 0.06})
-    half = along(F, {tip: n["tip_w"] / 2, tip - 0.10: n["tip_w"] / 2 * 1.06, 2.05: n["mid_w"] / 2, 1.60: t["front_w"] / 2, 1.0: t["front_w"] / 2 + 0.05, 0.70: 0.255, 0.40: 0.310, 0.1: 0.325, -0.5: 0.30})
-    sharp = along(F, {tip: n["round"], 2.0: n["round"] + 0.3, 1.5: t["square"], 0.5: t["square"] + 0.4, -0.5: 3.0})
+    lip = drop - 0.020          # the flat underside of the tip; the top rises from a thin lip, as a wedge
+    rise = n["tip_h"] / 0.10
+    top = along(F, {tip: lip + 0.014, tip - 0.03: lip + 0.045 * rise, tip - 0.08: lip + 0.062 * rise, tip - 0.15: lip + 0.080 * rise, tip - 0.25: lip + 0.100 * rise, 2.05: n["top_mid"], 1.74: max(n["top_mid"], t["bulkhead_y"] - n["step"]),
+                    1.60: t["bulkhead_y"], 1.05: t["bulkhead_y"] + 0.016, 0.78: t["rim_y"], 0.30: t["rim_y"] - 0.005, 0.0: t["rim_y"] + 0.02, -0.5: t["rim_y"] - 0.03})
+    low = along(F, {tip: lip, tip - 0.25: lip - 0.003, 2.05: n["under"], 1.60: t["under_front"], 1.18: t["under_front"] - 0.05, 0.98: 0.13, 0.80: 0.05, 0.1: 0.05, -0.5: 0.06})
+    half = along(F, {tip: n["tip_w"] / 2 * 0.93, tip - 0.12: n["tip_w"] / 2, tip - 0.28: n["tip_w"] / 2 * 1.04, 2.05: n["mid_w"] / 2, 1.60: t["front_w"] / 2, 1.0: t["front_w"] / 2 + 0.055, 0.72: 0.25, 0.40: 0.310, 0.1: 0.325, -0.5: 0.30})
+    sharp = along(F, {tip: n["round"] * 0.50, 2.1: n["round"] * 0.55, 1.5: t["square"], 0.5: t["square"] + 0.4, -0.5: 3.0})
     half = half * (1 - 0.94 * np.clip((F.z - (tip - n["plan"])) / n["plan"], 0, 1) ** n["plan_n"]) ** 0.5     # (the tip's shape from above)
     yc, hh = 0.5 * (top + low), 0.5 * (top - low)
     # (a keel: the section narrows towards the bottom by this much)
-    vee = 1 - along(F, {tip: 0, 1.9: t["vee"] * 0.6, 1.0: max(t["vee"], 0.42), 0.6: 0.35, 0.2: 0.0}) * np.clip((yc + 0.3 * hh - F.y) / (1.3 * hh), 0, 1)
-    tub = superellipse(F, 0, yc, half * vee, hh, sharp)
+    vee = 1 - along(F, {tip: 0, 1.9: t["vee"] * 0.6, 1.12: max(t["vee"], 0.35), 0.92: 0.08, 0.2: 0.0}) * np.clip((yc + 0.3 * hh - F.y) / (1.3 * hh), 0, 1)
+    # (widest low down: a flat belly with crisp lower edges under a rounded back; further aft the two halves are alike)
+    yw = low + (top - low) * along(F, {tip: 0.30, tip - 0.3: 0.28, 2.0: 0.34, 1.5: 0.5})
+    belly = along(F, {tip: 4.0, tip - 0.2: 6.0, 1.5: t["square"], 0.5: t["square"] + 0.4, -0.5: 3.0})
+    tub = superellipse(F, 0, yw, half * vee, np.where(F.y > yw, top - yw, yw - low), np.where(F.y > yw, sharp, belly))
     if n["ridge"]:   # two raised edges along the nose's top, as some had over the front suspension
         rz = along(F, {2.5: 0.0, 2.05: 0.6, 1.55: 1.0, 1.0: 0.5, 0.8: 0.0})
         r = np.sqrt((np.abs(F.x) - half * 0.80) ** 2 + (F.y - top + 0.022) ** 2) - (0.030 + n["ridge"]) * np.maximum(rz, 1e-3)
@@ -46,6 +51,7 @@ def body(d, step=0.011, target=13000):
     blade = curve({0.0: 0.0, 0.012: 0.030, 0.04: 0.055, 0.09: 0.076, 0.18: 0.090, 0.28: 0.125, 0.38: 0.215, 0.48: 0.31, 0.62: 0.38, 1.1: 0.40})
     width = np.minimum(blade(np.clip(deep, 0, 1.1)).astype(np.float32) * g({0.1: c["full"], -0.6: c["full"], -1.4: c["full"] * 0.88, -2.0: c["full"] * 0.72, -2.3: c["full"] * 0.6}), g({0.10: 0.30, -0.5: c["w"] + 0.10, -1.1: c["w"], -1.6: c["w"] * 0.72, -2.1: c["w"] * 0.5}))
     spine = F.even(np.where(deep > 0, np.abs(F.x) - width, np.abs(F.x) - deep))
+    spine = smax(spine, g({-1.3: 0.08, -1.7: 0.20, -2.0: 0.29}) - F.y, 0.04)
     spine = smax(spine, F.z + a["gap"] + 0.35 * (F.y - 0.75), 0.03)
     spine = smax(spine, -2.18 - F.z, 0.05)
     # the intake: an oval that runs back into the cover
@@ -75,15 +81,20 @@ def body(d, step=0.011, target=13000):
     under = np.clip((ptop - F.y) / np.maximum(ptop - pbot, 0.05), 0, 1)
     cut = g({z0: s["undercut"], -0.3: s["undercut"] * 0.9, -0.95: s["undercut"] * 0.35, -1.5: 0.0})
     o = np.maximum(out - cut * under ** s["cut_shape"] - g({z0: s["slope"], -0.35: s["slope"], -1.1: s["slope_rear"], -1.7: 0.08}) * (1 - under) ** 1.6, 0.09)
-    pod = superellipse(L, 0.5 * (inn + o), 0.5 * (ptop + pbot), 0.5 * (o - inn), 0.5 * (ptop - pbot), g({z0: s["n"], -0.8: s["n"] * 0.8, -1.3: 3.2, -1.7: 2.6}))
+    pod = superellipse(L, 0.5 * (inn + o), 0.5 * (ptop + pbot), 0.5 * (o - inn), 0.5 * (ptop - pbot), g({z0: s["n"], 0.1: s["n"] * 0.75, -0.3: 3.8, -0.8: 2.9, -1.3: 2.6, -1.7: 2.5}))
     mouth = F.z - z0 + s["chin"] * np.clip(s["mouth"] - F.y, 0, 1) + s["sweep"] * (X - 0.33) + s["lean"] * (F.y - s["top"])
     shell = pod
     pod = smax(smax(pod, mouth, 0.022), -2.02 - F.z, 0.03)
     # the gearbox and the crash structure behind
-    tail = superellipse(F, 0, g({-1.3: 0.25, -1.9: 0.29, -2.45: 0.335}), g({-1.3: 0.16, -1.9: 0.095, -2.3: 0.058, -2.48: 0.050}), g({-1.3: 0.17, -1.9: 0.11, -2.48: 0.072}), 3.5)
-    tail = smax(smax(tail, -2.42 - F.z, 0.012), F.z + 1.2, 0.05)
+    tail = superellipse(F, 0, g({-1.3: 0.25, -1.9: 0.29, -2.15: 0.318, -2.45: 0.335}), g({-1.3: 0.16, -1.9: 0.085, -2.15: 0.054, -2.48: 0.053}), g({-1.3: 0.17, -1.9: 0.088, -2.15: 0.076, -2.48: 0.074}), g({-1.3: 3.5, -2.1: 4.5, -2.4: 9.0}))
+    tail = smax(smax(tail, -2.435 - F.z, 0.006), F.z + 1.2, 0.05)
 
     f = smin(tub, upper, 0.06)
+    # the raised sides that hold the pads
+    hp = t.get("pads", 0.018)
+    edge = along(F, {0.56: t["rim_y"] - 0.03, 0.43: t["rim_y"] + hp * 0.5, 0.36: t["rim_y"] + hp, 0.10: t["rim_y"] + 0.010 + hp, -0.12: t["rim_y"] + hp, -0.45: t["rim_y"] - 0.02})
+    pads = np.maximum(np.maximum(np.abs(np.abs(F.x) - 0.215) - 0.052 - 0.10 * np.clip(edge - F.y, 0, 0.3), F.y - edge), np.maximum(F.z - 0.56, -0.45 - F.z))
+    f = smin(f, np.maximum(pads, 0.45 - F.y), 0.022)
     f = smin(f, pod, s["blend"])
     f = smin(f, tail, 0.05)
     # the exhaust's blister (2013: the gas is turned down to the floor beside the tyre)
@@ -99,15 +110,15 @@ def body(d, step=0.011, target=13000):
             f = smax(f, -np.maximum(box, -(f + 0.018)), 0.006)
 
     # ---- what is cut away: cockpit, mouths, intake, exhaust
-    u = np.clip((F.ax[2] - 0.447) / 0.43, -1, 1)
-    half_open = 0.240 * (1 - np.abs(u) ** 2.7) ** 0.5 * (1 - 0.13 * u)
+    # (wide where the arms work, narrow between the pads beside the helmet)
+    half_open = curve({0.0: 0.0, 0.03: 0.10, 0.07: 0.135, 0.15: 0.158, 0.34: 0.168, 0.43: 0.215, 0.50: 0.232, 0.74: 0.222, 0.83: 0.19, 0.865: 0.13, 0.88: 0.0})(F.ax[2])
     hole = np.maximum(F.even(X - half_open[None, None, :].astype(np.float32)), np.maximum(F.z - 0.875, 0.02 - F.z))
     hole = np.maximum(hole, 0.22 + 0.10 * np.clip((0.35 - F.z) / 0.3, 0, 1) - F.y)
     hole = np.maximum(hole, F.y - 1.2)
     f = smax(f, -hole, 0.022)
     cuts = hole
     rim = s["rim"]
-    throat = smax(np.maximum(shell + rim, z0 - 0.42 - F.z), 0.352 + 0.25 * np.clip(0.42 - F.z, 0, 1) - X, 0.03)
+    throat = smax(np.maximum(shell + rim, z0 - 0.42 - F.z), 0.385 + 0.20 * np.clip(0.42 - F.z, 0, 1) - X, 0.03)
     throat = smax(throat, s["mouth"] - F.y, 0.04)      # (closed below: the air that goes under the pod)
     throat = np.maximum(throat, F.z - z0 - 0.2)
     f = smax(f, -throat, 0.010)
