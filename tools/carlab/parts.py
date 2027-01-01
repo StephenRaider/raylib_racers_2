@@ -214,30 +214,53 @@ def floor(d):
 
 
 def barge(d):
+    """What guides the air from the front wheels round the sidepods: boards, slats, upright vanes with their feet, small fins."""
     b, s = d["barge"], d["pods"]
     out, h = [], b["h"]
     z = s["inlet_z"]
-    if b["kind"] in ("single", "double"):
-        out += both(plate([(1.02, 0.07), (0.98, h - 0.05), (0.90, h), (0.66, h * 0.72), (0.58, 0.07)], lambda zz, y: 0.28 + 0.36 * np.clip((1.02 - zz) / 0.45, 0, 1) ** 1.5, 0.006, "carbon_barge"))
-    if b["kind"] in ("double", "triple"):
-        for k in range(2 if b["kind"] == "double" else 3):
-            dz, dh = 0.11 * k, 0.05 * k
-            out += both(plate([(1.16 - dz, 0.10), (1.14 - dz, h - 0.02 - dh), (1.05 - dz, h + 0.01 - dh), (0.90 - dz, h * 0.6 - dh), (0.88 - dz, 0.10)], lambda zz, y, k=k: 0.20 + 0.07 * k + 0.18 * np.clip((1.16 - 0.11 * k - zz) / 0.3, 0, 1) ** 1.5, 0.006, "carbon_barge"))
+    n = {"single": 1, "double": 2, "triple": 3}[b["kind"]]
+    # the boards, each further out and lower than the last; the outermost wears the team's colours. Their tops step down to the rear.
+    for k in range(n):
+        za, zb, top = 1.10 - 0.10 * k, 0.70 - 0.05 * k, h - 0.045 * (n - 1 - k) * (n > 1)
+        x0, x1, teeth = 0.235 + 0.085 * k, 0.43 + 0.085 * k, b.get("teeth", 3)
+        edge = [(za, 0.085), (za - 0.015, top - 0.07), (za - 0.07, top)]
+        for q in range(teeth):        # (the steps)
+            zq = za - 0.07 - (za - 0.07 - zb) * (q + 1) / teeth
+            edge += [(zq + 0.012, top - 0.045 * q - 0.012), (zq, top - 0.045 * (q + 1))]
+        edge += [(zb - 0.03, 0.085)]
+        out += both(plate(edge, lambda zz, y, za=za, zb=zb, x0=x0, x1=x1: x0 + (x1 - x0) * np.clip((za - zz) / (za - zb), 0, 1) ** 1.6 + 0.10 * np.clip(0.16 - y, 0, 1), 0.007, "paint_barge" if k == n - 1 else "carbon_barge"))
+    # slats between the boards and the sidepod, one above the other
+    for k in range(b.get("slats", 2)):
+        y = 0.135 + 0.052 * k
+        out += both(wing([(0.36, y, z + 0.215 - 0.02 * k, 0.085, 5), (0.50, y + 0.004, z + 0.175 - 0.02 * k, 0.085, 7), (s["out"] + 0.02, y + 0.010, z + 0.105 - 0.02 * k, 0.075, 9)], "carbon_barge", n=6, thick=0.06, steps=1))
+    # a comb of swept blades on the cockpit's side, ahead of the sidepod (what the camera over the driver sees there)
+    for k in range(b.get("comb", 0)):
+        zr, y, far = z + 0.70 - 0.105 * k, 0.400 + 0.014 * k, 0.455 + 0.022 * k
+        out += both(wing([(0.20, y, zr, 0.085, 4), (0.5 * (0.24 + far), y + 0.006, zr - 0.050, 0.066, 6), (far, y + 0.016, zr - 0.125, 0.034, 8)], "paint_slat", n=6, thick=0.07, steps=1))
     for k in range(b.get("under", 0)):   # turning vanes that hang under the nose
         zz, yu = 1.95 - 0.20 * k, d["nose"]["under"] + 0.03
         out += both(plate([(zz, yu), (zz - 0.02, yu - 0.17), (zz - 0.05, yu - 0.23), (zz - 0.30, yu - 0.20), (zz - 0.26, yu)], lambda z, y, zz=zz: 0.085 + 0.035 * k + 0.16 * np.clip((zz - z) / 0.3, 0, 1) ** 1.6, 0.006, "carbon_barge"))
-    # the upright vane at the corner of the sidepod
-    x1 = s["out"] + 0.045
     if b.get("mouth_split", True):
         ym = 0.5 * (s["mouth"] + s["top"]) + 0.015
         zm = s["inlet_z"] - s["lean"] * (ym - s["top"]) - 0.03
-        out += both(wing([(x, ym, zm - s["sweep"] * (x - 0.33), 0.10, 4) for x in (0.325, s["out"] - 0.03)], "carbon_mouth", n=5, thick=0.12, steps=1))
+        out += both(wing([(x, ym, zm - s["sweep"] * (x - 0.33), 0.10, 4) for x in (0.325, s["out"] - 0.07)], "carbon_mouth", n=5, thick=0.12, steps=1))
+    # the upright vane at the corner of the sidepod, on a foot that runs inwards along the floor
     if b.get("pod_vane", True):
-        top = s["top"] + b.get("vane_rise", 0.0)
-        zv = z - s["sweep"] * (s["out"] - 0.33) + b.get("vane_z", 0.03)
-        cv = b.get("vane_chord", 0.17)
-        out += both(plate([(zv + cv * 0.45, 0.06), (zv + cv * 0.62, 0.24), (zv + cv * 0.66, top - 0.05), (zv + cv * 0.58, top), (zv - cv * 0.34, top - 0.005), (zv - cv * 0.36, 0.30), (zv - cv * 0.55, 0.06)], lambda zz, y: x1 - 0.30 * np.clip(zz - zv, 0, 1) - 0.05 * np.clip((y - top + 0.07) / 0.07, 0, 1) ** 2, 0.008, "paint_podvane"))
-        out += both(wing([(s["out"] - 0.05, top - 0.004, zv + cv * 0.50, cv * 0.45, 1), (x1 - 0.045, top - 0.004, zv + cv * 0.52, cv * 0.45, 1)], "paint_podvane", n=5, steps=1))
+        x1, top, cv = s["out"] + 0.045, s["top"] - 0.012 + b.get("vane_rise", 0.0), b.get("vane_chord", 0.17)
+        zv = z - s["sweep"] * (s["out"] - 0.33) + b.get("vane_z", 0.05)
+        xc = s["out"] - 0.075     # (the arm that holds it starts inside the sidepod's swept corner)
+        zc = z - s["sweep"] * (xc - 0.33) - s["corner"] * (xc - 0.49) ** 2 + 0.030
+        lean = lambda zz, y: x1 - 0.22 * np.clip(zz - zv, 0, 1) - 0.016 * np.clip((y - top + 0.10) / 0.10, 0, 1) ** 2 - 0.085 * np.clip((0.19 - y) / 0.11, 0, 1) ** 2
+        out += both(plate([(zv + cv * 0.95, 0.088), (zv + cv * 0.80, 0.13), (zv + cv * 0.62, 0.19), (zv + cv * 0.56, top - 0.05), (zv + cv * 0.46, top), (zv - cv * 0.34, top - 0.008), (zv - cv * 0.36, 0.24), (zv - cv * 0.60, 0.15), (zv - cv * 0.75, 0.088)], lean, 0.008, "paint_podvane"))
+        out += both(wing([(xc, s["top"] - 0.055, zc, 0.085, 3), (x1 - 0.018, top - 0.045, zv + cv * 0.32, 0.060, 3)], "carbon_vane", n=6, steps=1, thick=0.10))
+    # low fins that stand on the sidepod just behind its lip, nearly in line with the car
+    for k in range(b.get("fins", 2)):
+        x, zf = s["out"] - 0.105 - 0.055 * k, z - 0.060 - 0.015 * k - s["sweep"] * 0.3
+        out += both(plate([(zf + 0.050, s["top"] - 0.02), (zf + 0.010, s["top"] + 0.012), (zf - 0.030, s["top"] + 0.022), (zf - 0.046, s["top"] + 0.022), (zf - 0.046, s["top"] - 0.02)], lambda zz, y, x=x, zf=zf: x + 0.14 * (zf - zz), 0.005, "paint_podfin"))
+    # little fences on the floor's leading edge
+    for k in range(4):
+        x = 0.34 + 0.065 * k
+        out += both(plate([(0.665, 0.080), (0.640, 0.120), (0.560, 0.128), (0.545, 0.080)], lambda zz, y, x=x: x + 0.30 * (0.66 - zz), 0.005, "carbon_floor"))
     return out
 
 
@@ -300,6 +323,9 @@ def suspension(d):
         out += both(face_from(drum, (x0 + 0.1, y, z)))
         sc = s.get("scoop", 1.0)
         out += both(plate([(z + rad + 0.055 * sc, y - 0.07), (z + rad + 0.04 * sc, y + 0.10 * sc), (z + 0.05, y + 0.15), (z + 0.05, y - 0.12)], x0 + 0.012, 0.055, "carbon_duct"))
+        if k == 1:        # fins one above the other on the inside of the front drums
+            for i in range(s.get("duct_fins", 4)):
+                out += both(wing([(x0 - 0.050, y + 0.150 - 0.058 * i, z - 0.005, 0.085, 10), (x0 + 0.02, y + 0.150 - 0.058 * i, z + 0.01, 0.105, 10)], "carbon_duct", n=5, steps=1))
         if k == 2:
             for i in range(3):
                 out += both(wing([(x0 - 0.045, y + 0.14 - 0.10 * i, z - 0.02, 0.10, 18), (x0 + 0.02, y + 0.14 - 0.10 * i, z - 0.02, 0.11, 18)], "carbon_duct", n=5, steps=1))

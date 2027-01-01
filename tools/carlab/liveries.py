@@ -77,7 +77,6 @@ def thornbury_2013(k, t, d):
     plate = k.on("paint_endplate")
     k.put(red, plate)
     k.put(gold, plate * k.edge(0.262 - k.y))
-    k.put(gold, k.on("paint_podvane") * k.edge(0.50 - k.y))
     k.put(gold, k.on("paint_mirror") * k.edge(np.abs(k.y - 0.70) - 0.006))
     rear = k.on("paint_rearend")
     cut = k.y - 0.665 - 0.35 * (k.z + 2.1)
@@ -142,9 +141,8 @@ def valdoro_2013(k, t, d):
     k.put(red, k.on("paint_flap0", "paint_cascade", "paint_mirror", "paint_podvane"))
     k.put(black, k.on("paint_wing", "paint_rearmain"))
     k.put(red, k.on("paint_wing") * k.edge(0.34 - ax)), k.put(white, k.on("paint_wing") * k.edge(np.abs(ax - 0.345) - 0.006))
-    k.put(white, k.on("paint_mirror") * k.edge(k.y - 0.712))
     vane = k.on("paint_podvane")
-    k.put(white, vane * k.edge(0.505 - k.y)), k.put(green, vane * k.edge(np.abs(k.y - 0.490) - 0.006)), k.put(black, vane * k.edge(k.y - 0.19))
+    k.put(black, vane * k.edge(k.y - 0.19))
     plate = k.on("paint_endplate")
     k.put(red, plate)
     k.put(white, plate * k.edge(np.abs(k.y - 0.205 - 0.15 * (k.z - 2.4)) - 0.036)), k.put(black, plate * k.edge(k.y - 0.150 - 0.15 * (k.z - 2.4)))
@@ -214,17 +212,14 @@ def nightjar_2013(k, t, d):
     k.put(navy, body * (up < -0.3) * (k.z > 0.6))
     behind_exhaust(k, d, HEAT)
     # wings
-    k.put(navy, k.on("paint_wing", "paint_rearmain", "paint_podvane", "paint_pylon", "paint_fin"))
-    k.put(red, k.on("paint_flap", "paint_rearflap", "paint_mirror"))
+    k.put(navy, k.on("paint_wing", "paint_rearmain", "paint_podvane", "paint_pylon", "paint_fin", "paint_mirror"))
+    k.put(red, k.on("paint_flap", "paint_rearflap"))
     k.put(navy, k.on("paint_flap0")), k.put(yellow, k.on("paint_flap2", "paint_cascade"))
     k.put(yellow, k.on("paint_wing") * k.edge(np.abs(ax - 0.31) - 0.010))
-    k.put(yellow, k.on("paint_mirror") * k.edge(k.y - d["mirror"]["y"] + 0.012))
     plate = k.on("paint_endplate")
     k.put(navy, plate)
     for o, c in ((0.030, yellow), (0.014, red)):
         k.put(c, plate * k.edge(k.y - 0.125 - o - 0.42 * (k.z - 2.36)))
-    vane = k.on("paint_podvane")
-    k.put(red, vane * k.edge(0.485 - k.y)), k.put(yellow, vane * k.edge(np.abs(k.y - 0.480) - 0.006))
     rear = k.on("paint_rearend")
     k.put(navy, rear)
     for i, (c, o) in enumerate(((yellow, 0.016), (red, 0.0))):
@@ -305,6 +300,7 @@ def finish(k, t, d, hues, title=(-0.20, 0.35), title_h=0.16, team_word=None, tea
     for j, (name, parts, side, at, h, *tilt) in enumerate(rows):
         if j not in skip:
             put_logo(k, name, hues, parts, side, at, h, *tilt, widest=0.44 if parts in (REAR, PLATE) else 9.0)
+    put_logo(k, P[2], hues, ("paint_barge",), "both", (0.80, 0.205), 0.034, widest=0.20)
     put_logo(k, P[0], hues, REAR, "both", (-2.15, 0.575), 0.110, widest=0.47, sub=True)
     put_logo(k, P[0], hues, ("paint_rearmain",), "top", (0, -1.895), 0.072)
     put_logo(k, P[1], hues, ("paint_rearflap",), "back", (0, 0.968), 0.054)
@@ -345,7 +341,6 @@ def silberwald_2013(k, t, d):
     k.put(teal, plate), k.put(silver, plate * k.edge(0.235 - k.y))
     f = k.y - 0.66 + 0.10 * np.sin((k.z + 2.45) * 7)
     k.put(silver, rear), k.put(pale, rear * k.edge(f - 0.010)), k.put(teal, rear * k.edge(f)), k.put(dark, rear * k.edge(f + 0.19))
-    k.put(teal, k.on("paint_podvane") * k.edge(k.y - 0.40))
     finish(k, t, d, [teal, C["ink"]], title=(-0.20, 0.330), title_h=0.150, team_word=word("SILBERWALD", "Montserrat", weight=800, space=6), team_at=(-0.86, 0.715), team_h=0.062)
 
 
@@ -369,12 +364,11 @@ def kingsmere_2013(k, t, d):
         k.put(c, k.edge(np.maximum(sl - a, b - sl)) * body * k.edge(0.745 - k.y) * (k.z < 0.16))
     k.shape([(3.0, 0.075), (3.0, 0.30), (2.55, 0.30), (2.40, 0.13), (1.70, 0.10), (2.35, 0.085)], red, nose_top(k, d, 0.035), rims=[(0.006, black)], flat="top", round_=0.0)
     behind_exhaust(k, d, HEAT)
-    coat(k, {"paint_wing": silver, "paint_flap": red, "paint_flap0": silver, "paint_flap3": black, "paint_cascade": silver, "paint_rearflap": red, "paint_rearmain": black, "paint_mirror": red, "paint_podvane": silver, "paint_pylon": silver})
+    coat(k, {"paint_wing": silver, "paint_flap": red, "paint_flap0": silver, "paint_flap3": black, "paint_cascade": silver, "paint_rearflap": red, "paint_rearmain": black, "paint_mirror": silver, "paint_podvane": silver, "paint_pylon": silver})
     plate, rear = k.on("paint_endplate"), k.on("paint_rearend")
     k.put(silver, plate), k.put(red, plate * k.edge(k.y - 0.235 - 0.35 * (k.z - 2.42)))
     s = k.z + 0.55 * (k.y - 0.65)
     k.put(silver, rear), k.put(red, rear * k.edge(k.y - 0.655)), k.put(black, rear * k.edge(k.y - 0.490)), k.put(C["ink"], rear * k.edge(np.abs(k.y - 0.660) - 0.005)), k.put(red, rear * k.edge(s + 2.36) * k.edge(0.665 - k.y))
-    k.put(red, k.on("paint_podvane") * k.edge(0.46 - k.y))
     finish(k, t, d, [red, C["ink"]], title=(-0.05, 0.365), title_h=0.165, team_word=word("KINGSMERE", "ArchivoBlack-Regular", space=4), team_at=(-0.98, 0.680), team_h=0.058, team_tilt=14)
 
 
@@ -396,9 +390,8 @@ def aldermoor_2013(k, t, d):
     k.put(sky, hood * k.edge(-0.335 - s)), k.put(white, hood * k.edge(-0.318 - s)), k.put(red, hood * k.edge(-0.300 - s)), k.put(navy, hood * k.edge(-0.280 - s))
     k.put(C["dark"], body * k.edge(k.y - 0.125))
     behind_exhaust(k, d, HEAT)
-    coat(k, {"paint_wing": navy, "paint_flap": white, "paint_flap0": navy, "paint_cascade": navy, "paint_rearflap": white, "paint_rearmain": navy, "paint_mirror": white, "paint_podvane": navy, "paint_pylon": navy, "paint_fin": navy})
+    coat(k, {"paint_wing": navy, "paint_flap": white, "paint_flap0": navy, "paint_cascade": navy, "paint_rearflap": white, "paint_rearmain": navy, "paint_mirror": navy, "paint_podvane": navy, "paint_pylon": navy, "paint_fin": navy})
     k.put(red, k.on("paint_flap") * k.edge(np.abs(ax - 0.37) - 0.008)), k.put(red, k.on("paint_fin") * k.edge(np.abs(k.z + 1.18 + 0.75 * (k.y - 0.8)) - 0.012)), k.put(white, k.on("paint_fin") * k.edge(k.z + 1.20 + 0.75 * (k.y - 0.8)))
-    k.put(red, k.on("paint_podvane") * k.edge(np.abs(k.y - 0.545) - 0.006)), k.put(white, k.on("paint_podvane") * k.edge(0.552 - k.y))
     plate, rear = k.on("paint_endplate"), k.on("paint_rearend")
     k.put(navy, plate), k.put(white, plate * k.edge(k.y - 0.150)), k.put(red, plate * k.edge(np.abs(k.y - 0.152) - 0.005))
     f = k.y - 0.645 + 0.55 * (k.z + 2.15)
@@ -423,13 +416,13 @@ def vayura_2013(k, t, d):
     k.shape(ribbon([(z, y + 0.030) for z, y in keel], [(0.62, 0.012), (2.0, 0.008), (2.75, 0.0)]), saffron, body, round_=0.0)
     k.put(dark, body * k.edge(k.y - 0.130))
     behind_exhaust(k, d, HEAT)
-    coat(k, {"paint_wing": white, "paint_flap": saffron, "paint_flap0": white, "paint_flap2": green, "paint_cascade": white, "paint_rearflap": saffron, "paint_rearmain": white, "paint_mirror": saffron, "paint_podvane": white, "paint_pylon": white, "paint_fin": saffron})
+    coat(k, {"paint_wing": white, "paint_flap": saffron, "paint_flap0": white, "paint_flap2": green, "paint_cascade": white, "paint_rearflap": saffron, "paint_rearmain": white, "paint_mirror": white, "paint_podvane": white, "paint_pylon": white, "paint_fin": saffron})
     plate, rear = k.on("paint_endplate"), k.on("paint_rearend")
     f = k.y - 0.205 - 0.06 * np.sin((k.z - 2.2) * 12)
     k.put(white, plate), k.put(green, plate * k.edge(f)), k.put(dark, plate * k.edge(np.abs(f) - 0.004))
     f = k.y - 0.655 - 0.045 * np.sin((k.z + 2.5) * 9)
     k.put(saffron, rear), k.put(dark, rear * k.edge(f - 0.007)), k.put(white, rear * k.edge(f)), k.put(green, rear * k.edge(f + 0.150))
-    k.put(green, k.on("paint_podvane") * k.edge(k.y - 0.24)), k.put(saffron, k.on("paint_podvane") * k.edge(0.53 - k.y))
+    k.put(green, k.on("paint_podvane") * k.edge(k.y - 0.24))
     finish(k, t, d, [saffron, green], title=(-0.20, 0.425), title_h=0.150, team_word=word("VAYURA", "RacingSansOne-Regular"), team_at=(-0.80, 0.800), team_h=0.085)
 
 
@@ -455,14 +448,13 @@ def edelmatt_2013(k, t, d):
     k.shape([(3.0, 0.0), (3.0, 0.03), (2.3, 0.075), (2.05, 0.0)], white, nose_top(k, d), flat="top", round_=0.0), k.shape([(2.02, 0.0), (2.27, 0.083), (2.22, 0.083), (1.94, 0.0)], red, nose_top(k, d), flat="top", round_=0.0)
     k.put(C["dark"], body * k.edge(k.y - 0.120))
     behind_exhaust(k, d, HEAT)
-    coat(k, {"paint_wing": dark, "paint_flap": white, "paint_flap0": dark, "paint_flap2": red, "paint_cascade": dark, "paint_rearflap": white, "paint_rearmain": dark, "paint_mirror": red, "paint_podvane": dark, "paint_pylon": dark})
+    coat(k, {"paint_wing": dark, "paint_flap": white, "paint_flap0": dark, "paint_flap2": red, "paint_cascade": dark, "paint_rearflap": white, "paint_rearmain": dark, "paint_mirror": dark, "paint_podvane": dark, "paint_pylon": dark})
     plate, rear = k.on("paint_endplate"), k.on("paint_rearend")
     zig = lambda a, b, base, h: np.interp(k.z, np.linspace(a, b, 6), base + h * np.array([0, .7, .35, 1, .3, .1]))
     f = k.y - zig(2.15, 2.75, 0.135, 0.11)
     k.put(dark, plate), k.put(red, plate * k.edge(f - 0.010)), k.put(white, plate * k.edge(f))
     f = k.y - zig(-2.5, -1.8, 0.56, 0.20)
     k.put(dark, rear), k.put(red, rear * k.edge(f - 0.014)), k.put(white, rear * k.edge(f)), k.put(dark, rear * k.edge(k.y - 0.470))
-    k.put(white, k.on("paint_podvane") * k.edge(0.535 - k.y)), k.put(red, k.on("paint_podvane") * k.edge(np.abs(k.y - 0.530) - 0.006))
     finish(k, t, d, [red, white], title=(-0.18, 0.440), title_h=0.125, team_word=word("EDELMATT", "Montserrat", weight=800, space=14), team_at=(-1.02, 0.655), team_h=0.056, team_tilt=14, skip=(6,))
 
 
@@ -486,12 +478,11 @@ def falconara_2013(k, t, d):
     k.shape([(3.0, -0.05), (3.0, 0.32), (2.62, 0.32), (2.56, 0.10), (2.30, 0.0), (2.3, -0.05)], gold, nose_top(k, d, -0.02), rims=[(0.010, red)], flat="top", round_=0.0)
     k.put(C["dark"], body * k.edge(k.y - 0.120))
     behind_exhaust(k, d, HEAT)
-    coat(k, {"paint_wing": navy, "paint_flap": gold, "paint_flap0": navy, "paint_flap2": red, "paint_cascade": red, "paint_rearflap": gold, "paint_rearmain": red, "paint_mirror": gold, "paint_podvane": navy, "paint_pylon": navy})
+    coat(k, {"paint_wing": navy, "paint_flap": gold, "paint_flap0": navy, "paint_flap2": red, "paint_cascade": red, "paint_rearflap": gold, "paint_rearmain": red, "paint_mirror": navy, "paint_podvane": navy, "paint_pylon": navy})
     plate, rear = k.on("paint_endplate"), k.on("paint_rearend")
     k.put(navy, plate), k.put(red, plate * k.edge(0.225 - k.y)), k.put(gold, plate * k.edge(np.abs(k.y - 0.225) - 0.005))
     f = k.y - 0.625 - 0.9 * (np.abs(k.z + 2.12) - 0.12) * 0.5
     k.put(red, rear), k.put(gold, rear * k.edge(f - 0.012)), k.put(navy, rear * k.edge(f))
-    k.put(red, k.on("paint_podvane") * k.edge(0.50 - k.y)), k.put(gold, k.on("paint_podvane") * k.edge(np.abs(k.y - 0.495) - 0.006))
     finish(k, t, d, [gold, red, white], title=(-0.40, 0.385), title_h=0.175, team_word=word("FALCONARA", "SairaCondensed-Black", space=6, slant=0.2), team_at=(-0.84, 0.800), team_h=0.075, team_tilt=16, ring=(0.02, 0.665), skip=(7,))
 
 
@@ -519,7 +510,7 @@ def harimau_2013(k, t, d):
     k.put(C["dark"], body * k.edge(k.y - 0.120))
     k.put(light, body * (k.z < 0.16) * k.edge(0.805 - k.y) * k.edge(-0.20 - k.z)), k.put(yellow, body * (k.z < 0.16) * k.edge(0.80 - k.y) * k.edge(np.abs(k.z + 0.215) - 0.010))
     behind_exhaust(k, d, HEAT)
-    coat(k, {"paint_wing": green, "paint_flap": yellow, "paint_cascade": green, "paint_rearflap": yellow, "paint_rearmain": green, "paint_mirror": yellow, "paint_podvane": green, "paint_pylon": green})
+    coat(k, {"paint_wing": green, "paint_flap": yellow, "paint_cascade": green, "paint_rearflap": yellow, "paint_rearmain": green, "paint_mirror": green, "paint_podvane": green, "paint_pylon": green})
     plate, rear = k.on("paint_endplate"), k.on("paint_rearend")
     k.put(yellow, plate), k.put(green, rear)
     for i in range(4):
@@ -528,7 +519,6 @@ def harimau_2013(k, t, d):
     for i in range(6):
         z = -1.86 - 0.112 * i
         k.put(deep, rear * k.edge(np.abs(k.z - z + 0.30 * (k.y - 0.9)) - 0.026 * np.clip((k.y - 0.835) / 0.16, 0, 1)) * (k.y > 0.835))
-    k.put(yellow, k.on("paint_podvane") * k.edge(0.49 - k.y))
     finish(k, t, d, [yellow, white, deep], title=(-0.26, 0.390), title_h=0.165, team_word=word("HARIMAU", "ArchivoBlack-Regular", slant=0.1), team_at=(-0.48, 0.690), team_h=0.056, team_tilt=6, skip=(6, 7), ring=(-0.10, 0.700))
 
 
@@ -552,7 +542,7 @@ def zarya_2013(k, t, d):
     k.shape([(3.0, 0.0), (3.0, 0.16), (2.5, 0.115), (1.9, 0.04), (1.35, 0.0)], black, nose_top(k, d), rims=[(0.008, white)], flat="top", round_=0.0)
     k.put(C["dark"], body * k.edge(k.y - 0.120))
     behind_exhaust(k, d, HEAT)
-    coat(k, {"paint_wing": black, "paint_flap": red, "paint_cascade": white, "paint_rearflap": red, "paint_rearmain": black, "paint_mirror": white, "paint_podvane": black, "paint_pylon": black, "paint_fin": red})
+    coat(k, {"paint_wing": black, "paint_flap": red, "paint_cascade": white, "paint_rearflap": red, "paint_rearmain": black, "paint_mirror": red, "paint_podvane": black, "paint_pylon": black, "paint_fin": red})
     plate, rear = k.on("paint_endplate"), k.on("paint_rearend")
     k.put(black, plate), k.put(red, plate * k.edge(0.235 - k.y)), k.put(white, plate * k.edge(np.abs(k.y - 0.235) - 0.004))
     ang = np.degrees(np.arctan2(k.y - 0.47, k.z + 2.62))

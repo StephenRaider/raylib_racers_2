@@ -7,7 +7,7 @@ AXES = ("left", "right", "top", "under", "front", "back")
 RIGHT = {"left": (2, -1), "right": (2, 1), "top": (2, -1), "under": (2, -1), "front": (0, 1), "back": (0, -1)}
 UP = {"left": (1, 1), "right": (1, 1), "top": (0, -1), "under": (0, 1), "front": (1, 1), "back": (1, 1)}
 NAMES = {"paint_endplate": "FRONT WING ENDPLATES", "paint_flap": "FRONT WING FLAPS", "paint_wing": "FRONT WING", "paint_cascade": "CASCADES", "paint_pylon": "NOSE PILLARS", "paint_rearend": "REAR WING ENDPLATES",
-         "paint_rearmain": "REAR WING", "paint_rearflap": "DRS FLAP", "paint_mirror": "MIRRORS", "paint_podvane": "SIDEPOD VANES", "paint_fin": "FINS", "body": "BODY, HIDDEN PARTS"}
+         "paint_rearmain": "REAR WING", "paint_rearflap": "DRS FLAP", "paint_mirror": "MIRRORS", "paint_podvane": "SIDEPOD VANES", "paint_barge": "BARGEBOARDS", "paint_slat": "SLATS", "paint_podfin": "SIDEPOD FINS", "paint_fin": "FINS", "body": "BODY, HIDDEN PARTS"}
 
 
 def group(part):

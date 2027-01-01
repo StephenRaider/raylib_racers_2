@@ -65,12 +65,12 @@ def charts(v, f, part):
     true = fn @ A.T
     # (nothing seen at a flatter angle than that: a texel there would stretch to a centimetre, and stripes' edges to teeth)
     side = np.where(true > 0.36, score, -9).argmax(1)
-    plate = np.char.startswith(part.astype(str), "paint")
+    plate = np.char.startswith(part.astype(str), "paint") & (part != "paint_mirror")
     layer = np.zeros(n, int)
     def islands():
         k = (side[i] == side[j]) & (layer[i] == layer[j])
         return connected_components(coo_matrix((np.ones(k.sum()), (i[k], j[k])), (n, n)), directed=False)[1]
-    def tidy(limit):   # small islands join what surrounds them, where they can be seen from there (a plate's thin edge: always)
+    def tidy(limit):   # small islands join what surrounds them, where they are not seen too flat from there (crumbs and a plate's thin edge: nearly always)
         nonlocal side, layer
         comp = islands()
         size = np.bincount(comp, area)
@@ -79,7 +79,7 @@ def charts(v, f, part):
         other = comp[i] != comp[j]
         np.add.at(votes, (comp[i], code[j]), other * np.sqrt(size[comp[j]]))
         np.add.at(votes, (comp[j], code[i]), other * np.sqrt(size[comp[i]]))
-        seen = np.stack([np.bincount(comp, (true[:, q] > np.where(plate, -0.25, 0.03)) * area, minlength=n) for q in range(6)], 1)[comp] / size[comp][:, None]
+        seen = np.stack([np.bincount(comp, (true[:, q] > np.where(plate, -0.25, np.where(size[comp] < 0.0012, 0.03, 0.28))) * area, minlength=n) for q in range(6)], 1)[comp] / size[comp][:, None]
         votes = votes[comp] * np.repeat(seen > 0.85, 4, axis=1)
         want = votes.argmax(1)
         move = (size[comp] < np.where(plate, 0.006, limit)) & (votes.max(1) > 0)
@@ -351,7 +351,7 @@ def sidewall(R, d):
 def build(team, gen, out, quick=False):
     t, d = design(team, gen)
     os.makedirs(out, exist_ok=True)
-    fixed = body.body(d, 0.011 if quick else 0.0085, d.get("triangles", 13000))
+    fixed = body.body(d, 0.011 if quick else 0.0085, d.get("triangles", 18000))
     for p in (parts.front_wing, parts.floor, parts.barge, parts.mirrors, parts.suspension, parts.details):
         fixed += p(d)
     rear, flap, pivot = parts.rear_wing(d)
@@ -359,7 +359,8 @@ def build(team, gen, out, quick=False):
     shut = [geom.Mesh(m.v + pivot, m.f, m.part) for m in flap]
     everything = geom.join(fixed + shut)
     wheel = geom.join(parts.steering(d))
-    scene = geom.join([everything, wheel])
+    # (not the cockpit's lining: it lies on the body, whose corners beneath it would be black and shade whole triangles)
+    scene = geom.join([split(everything, everything.part != "carbon_lining"), wheel])
     # the flap shares the body's sheet: unwrapped together, then taken apart
     is_paint = np.char.startswith(everything.part.astype(str), "paint") | (everything.part == "body")
     size = 1024 if quick else 2048
@@ -368,6 +369,7 @@ def build(team, gen, out, quick=False):
     def colour(P, N, part):
         k = paint.Canvas(P, N, part, paint.rgb(t["colours"]["primary"]))
         paint.SEEN.clear()
+        paint.air_parts(k, t)
         livery(k, t, d)
         paint.may_share(t["name"], int(gen))
         paint.panels(k, d)

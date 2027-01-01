@@ -5,6 +5,7 @@
   "number": [15, 16],
   "philosophy": "A family team in a converted mill: tight rear ends, narrow gearboxes, stubborn ideas.",
   "colours": {"primary": "#0b1f46", "second": "#f4f6f8", "accent": "#d5202c", "dark": "#07122b", "ink": "#ffffff", "deep": "#5fb4e5"},
+  "aero": {"paint_podfin": "second"},
   "livery_language": "Navy below, white above, parted by one long line with red and sky blue in it.",
   "generations": {
     "2013": {
@@ -12,13 +13,13 @@
       "tub": {"square": 7.5, "vee": 0.2, "under_front": 0.355, "front_w": 0.36, "bulkhead_y": 0.648, "step_z": 0.38},
       "airbox": {"w": 0.15, "h": 0.17, "n": 2.2, "tri": 0.25, "rake": -0.1, "y": 0.88, "splay": 0.5, "leg": 0.024},
       "cover": {"y60": 0.925, "y110": 0.77, "y160": 0.585, "y205": 0.42, "w": 0.245, "tail_w": 0.06, "full": 0.9, "fin": 0.1},
-      "pods": {"inlet_z": 0.52, "out": 0.695, "top": 0.595, "top70": 0.44, "top115": 0.3, "top165": 0.24, "out70": 0.58, "out115": 0.37, "out165": 0.15, "undercut": 0.25, "knee": 0.46, "mouth": 0.345, "slope": 0.05, "slope_rear": 0.22, "n": 5.5, "sweep": 0.02, "lean": 0.08, "hump": 0.0, "belly": 0.005},
+      "pods": {"inlet_z": 0.475, "corner": 4.5, "out": 0.695, "top": 0.595, "top70": 0.44, "top115": 0.3, "top165": 0.24, "out70": 0.58, "out115": 0.37, "out165": 0.15, "undercut": 0.25, "knee": 0.46, "mouth": 0.345, "slope": 0.05, "slope_rear": 0.22, "n": 5.5, "sweep": 0.02, "lean": 0.08, "hump": 0.0, "belly": 0.005},
       "exhaust": {"x": 0.395, "y": 0.315, "h": 0.07, "w": 0.095, "l": 0.33},
       "gills": [],
       "front_wing": {"flaps": 2, "cascade": 2, "arch": 0.012, "endplate": "curved", "chord": 0.3, "angle": 11, "rise": 0.08, "curl": 0.0, "pylon_chord": 0.23},
       "rear_wing": {"louvres": 3, "pylon": "twin", "spoon": 0.0, "chord": 0.27, "angle": 11, "waist": 0.065, "comb": 4, "notch": 0.09, "louvre_bend": 0.035, "bands": [0.005, 0.24], "plate_end": -2.46, "notch_z": 0.24, "cup": 0.026, "seat": "box", "plate_low": 0.2},
       "floor": {"slots": 1, "strakes": 4, "fence_gap": 0.04, "roof": 0.162, "skirt": 0.065},
-      "barge": {"kind": "single", "h": 0.33, "vane_rise": 0.02, "under": 2, "pod_vane": true, "vane_chord": 0.17},
+      "barge": {"comb": 3, "slats": 2, "fins": 3, "teeth": 2, "kind": "single", "h": 0.33, "vane_rise": 0.02, "under": 2, "pod_vane": true, "vane_chord": 0.17},
       "mirror": {"kind": "hoop", "x": 0.36, "y": 0.705, "w": 0.07, "h": 0.032, "square": 0.9, "deep": 0.072},
       "suspension": {"front_rod": "push", "rear_rod": "pull", "upper_front_y": 0.57, "anhedral": 0.025},
       "extras": ["antennae", "t_tray"],

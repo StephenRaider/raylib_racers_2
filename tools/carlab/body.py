@@ -28,7 +28,7 @@ def body(d, step=0.011, target=13000):
                     1.60: t["bulkhead_y"], 1.05: t["bulkhead_y"] + 0.014, 0.92: t["rim_y"] + 0.034, 0.80: t["rim_y"] + 0.008, 0.50: t["rim_y"], 0.30: t["rim_y"] + 0.012, 0.0: t["rim_y"] + 0.075, -0.5: t["rim_y"] + 0.03})
     low = along(F, {tip: lip, tip - 0.25: lip - 0.003, 2.05: n["under"], 1.60: t["under_front"], 1.18: t["under_front"] - 0.05, 0.98: 0.13, 0.80: 0.05, 0.1: 0.05, -0.5: 0.06})
     half = along(F, {tip: n["tip_w"] / 2 * 0.93, tip - 0.12: n["tip_w"] / 2, tip - 0.28: n["tip_w"] / 2 * 1.04, 2.05: n["mid_w"] / 2, 1.60: t["front_w"] / 2, 1.0: t["front_w"] / 2 + 0.055, 0.72: 0.25, 0.40: 0.310, 0.1: 0.325, -0.5: 0.30})
-    sharp = along(F, {tip: n["round"] * 0.50, 2.1: n["round"] * 0.55, 1.5: t["square"], 0.5: t["square"] + 0.4, -0.5: 3.0})
+    sharp = along(F, {tip: n["round"] * 0.50, 2.1: n["round"] * 0.95, 1.5: t["square"] * 1.3, 0.9: t["square"] * 1.3, 0.5: t["square"] * 1.2, -0.5: 3.0})
     half = half * (1 - 0.94 * np.clip((F.z - (tip - n["plan"])) / n["plan"], 0, 1) ** n["plan_n"]) ** 0.5     # (the tip's shape from above)
     yc, hh = 0.5 * (top + low), 0.5 * (top - low)
     # (a keel: the section narrows towards the bottom by this much)
@@ -79,14 +79,14 @@ def body(d, step=0.011, target=13000):
     pbot = g({z0: -0.02, -2.1: 0.0})      # (below the floor: the foot stands on it at full width, it is not rounded in)
     inn = 0.05
     # below the knee the pod is tucked in, most at the inlet: the air for the tail runs round it there
-    depth = g({z0: s["undercut"], 0.30: s["undercut"] * 0.70, 0.15: s["undercut"] * 0.46, 0.0: s["undercut"] * 0.30, -0.45: s["undercut"] * 0.20, -0.75: s["undercut"] * 0.30, -1.5: 0.0})
+    depth = g({z0: s["undercut"] * 1.18, 0.30: s["undercut"] * 0.84, 0.15: s["undercut"] * 0.46, 0.0: s["undercut"] * 0.30, -0.45: s["undercut"] * 0.20, -0.75: s["undercut"] * 0.30, -1.5: 0.0})
     knee = g({z0: s["knee"], 0.0: s["knee"] - 0.06, -0.7: s["knee"] - 0.13, -2.1: 0.2})
     k = np.clip((knee - F.y) / 0.19, 0, 1)
-    foot = np.clip((0.15 - F.y) / 0.09, 0, 1) ** 2 * g({z0: 0.10, 0.15: 0.05, -0.3: 0.0, -2.1: 0.0})
+    foot = np.clip((0.15 - F.y) / 0.09, 0, 1) ** 2 * g({z0: 0.05, 0.15: 0.04, -0.3: 0.0, -2.1: 0.0})
     under = np.clip((ptop - F.y) / np.maximum(ptop - 0.07, 0.05), 0, 1)
     o = np.maximum(out - depth * k * k * (3 - 2 * k) + foot - g({z0: s["slope"], -0.35: s["slope"], -1.1: s["slope_rear"], -1.7: 0.08}) * (1 - under) ** 1.6, 0.09)
     pod = superellipse(L, 0.5 * (inn + o), 0.5 * (ptop + pbot), 0.5 * (o - inn), 0.5 * (ptop - pbot), g({z0: s["n"] * 0.8, 0.2: 4.2, -0.3: 3.3, -0.8: 2.9, -1.3: 2.6, -1.7: 2.5}))
-    mouth = F.z - z0 + s["chin"] * np.clip(s["mouth"] - F.y, 0, 1) + s["sweep"] * (X - 0.33) + s["lean"] * (F.y - s["top"])
+    mouth = F.z - z0 + s["chin"] * np.clip(s["mouth"] - F.y, 0, 1) + s["sweep"] * (X - 0.33) + s["lean"] * (F.y - s["top"]) + s["corner"] * np.clip(X - 0.49, 0, 1) ** 2      # (the outer corner swept well back)
     pod = np.maximum(pod, 0.070 - F.y)      # (it ends inside the floor)
     shell = pod
     pod = smax(smax(pod, mouth, 0.022), -2.02 - F.z, 0.03)
@@ -138,7 +138,7 @@ def body(d, step=0.011, target=13000):
     f = smin(f, roll, 0.008)
     cuts = hole
     rim = s["rim"]
-    throat = smax(np.maximum(shell + rim, z0 - 0.42 - F.z), 0.318 + 0.25 * np.clip(0.45 - F.z, 0, 1) - X, 0.03)
+    throat = smax(np.maximum(shell + rim + 0.10 * np.clip(X - s["out"] + 0.16, 0, 0.16), z0 - 0.42 - F.z), 0.318 + 0.25 * np.clip(0.45 - F.z, 0, 1) - X, 0.03)
     throat = smax(throat, s["mouth"] - F.y, 0.04)      # (closed below: the air that goes under the pod)
     throat = np.maximum(throat, F.z - z0 - 0.2)
     f = smax(f, -throat, 0.010)

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <functional>
 
@@ -114,7 +115,8 @@ bool Benchmark::frame(UI& ui, float dt) {
             UnloadImage(im);
         }
         t_ = 0, card_ = true;
-        if (++scene_ >= kCount) finish();
+        static const char* const few = std::getenv("RR_BENCH_SCENES");  // (to look at the results without waiting for all)
+        if (++scene_ >= (few ? std::atoi(few) : kCount)) finish();
     } else if (out == Drive::PAUSE) stopped_ = true, finish();
     return true;
 }

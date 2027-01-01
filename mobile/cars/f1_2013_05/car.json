@@ -11,7 +11,7 @@
  },
  "convention": "metres; +Y up; +Z forward (nose); +X = car's left; origin on the ground at the centre of the wheelbase",
  "dimensions": {
-  "length": 5.348,
+  "length": 5.349,
   "width": 1.8,
   "height": 1.069,
   "wheelbase": 3.4486
@@ -97,8 +97,8 @@
   ]
  },
  "team_colour": [
-  211,
-  215,
-  219
+  131,
+  136,
+  143
  ]
 }

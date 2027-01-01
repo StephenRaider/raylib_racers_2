@@ -31,8 +31,8 @@ class Canvas:
         a = np.clip(a, 0, 1)[:, None]
         self.c = self.c * (1 - a) + np.asarray(colour) * a
 
-    def edge(self, d, soft=0.0022):
-        """Coverage where the distance d (metres) is below 0."""
+    def edge(self, d, soft=0.0042):
+        """Coverage where the distance d (metres) is below 0. (Faded over a texel and a half: less, and slanting edges are stairs.)"""
         return np.clip(0.5 - d / soft, 0, 1)
 
     def line(self, pts, at):
@@ -70,7 +70,7 @@ class Canvas:
 
     def field(self, pts, flat="side", round_=0.008):
         """Distance (metres, below 0 inside) to a shape drawn in (z, y), or in (z, |x|) seen from above."""
-        from scipy.ndimage import distance_transform_edt, map_coordinates
+        from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
         from shapely.geometry import Polygon
         q = Polygon(pts).buffer(0)
         q = q.buffer(-round_ * 0.5).buffer(round_).buffer(-round_ * 0.5)
@@ -80,7 +80,7 @@ class Canvas:
         for p in getattr(q, "geoms", [q]):
             d.polygon([((a - lo[0]) / g, (b - lo[1]) / g) for a, b in p.exterior.coords], fill=1)
         m = np.asarray(im)
-        sd = (distance_transform_edt(~m) - distance_transform_edt(m)) * g
+        sd = gaussian_filter((distance_transform_edt(~m) - distance_transform_edt(m)) * g, 1.2)      # (the drawing's own steps taken out)
         return map_coordinates(sd, [((np.abs(self.x) if flat == "top" else self.y) - lo[1]) / g, (self.z - lo[0]) / g], order=1, mode="nearest")
 
     def shape(self, pts, colour, where, rims=(), flat="side", round_=0.008):
@@ -432,6 +432,15 @@ def panels(k, d):
         w = k.on(name)
         if at:
             line(k.y - at, w, 0.4)
+
+
+def air_parts(k, t):
+    """The small aero parts as the real cars wear them: bare carbon, or the colour of the body they stand on. A team's "aero" says which."""
+    C = {n: rgb(h) for n, h in t["colours"].items()}
+    C["carbon"] = (0.062, 0.064, 0.070)
+    wear = {"paint_barge": "carbon", "paint_slat": "primary", "paint_podfin": "primary", **t.get("aero", {})}
+    for part, colour in wear.items():
+        k.put(C[colour], k.on(part))
 
 
 def cockpit_marks(k, d):
