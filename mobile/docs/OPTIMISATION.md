@@ -47,3 +47,8 @@ thermal status reached 3 after 13 minutes; the governor then aimed at 30 and swu
 9e1d427, hints on, USB power: 18.5 minutes before the cable was pulled, only the last minutes of the log kept: 57 to 60 FPS until status 3 (after 11.4 minutes), then 30, and 60 again after
 some minutes of cooling; never under 29.9. It never aimed at 40: what the screen can do was asked before the first refresh had been measured (mended after). The graphics chip's clock falls
 from 850 to 376 MHz at status 3.
+
+Its own file, read later, has the whole run: 59.7 to 59.9 FPS for 8.4 minutes, 46 to 55 in the rain up to minute 10.7, 30 from minute 11.2, 48 to 60 between minutes 14.7 and 16.3, then 30.
+
+527a907, cool phone (29.4 to 30.0 C, status 0), 6 s a scene, in the order of the table: 84.6 84.5 93.0 69.5 63.1 74.8 67.9 57.8 71.6 64.7 FPS. The sound started at the first try, so the
+retry has only been tried on the desktop, with a made-up device that fails.
