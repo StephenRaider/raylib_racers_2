@@ -40,6 +40,9 @@ if(CUSTOMIZE_BUILD)
   target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1)  # the road's textures; off in this kind of build
 endif()
 if(raylib_SOURCE_DIR)
+  # Some 15 small batches a frame (each full-screen pass is one). Writing each over the last one's buffer, which the graphics chip
+  # is still to read, makes the driver copy or wait; with these every batch of three frames has its own.
+  target_compile_definitions(raylib PRIVATE RL_DEFAULT_BATCH_BUFFERS=48 RL_DEFAULT_BATCH_BUFFER_ELEMENTS=1024)
   set(RL_GL "${raylib_SOURCE_DIR}/src/rlgl.h")
   include(patch_rlgl.cmake)
 endif()

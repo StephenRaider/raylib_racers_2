@@ -31,6 +31,11 @@ void quad(Color c, P a, P b, P d, P e) {
         rlVertex2f(p.v.x, p.v.y);
     }
 }
+// Corners for a whole circle: as many as it takes for its sides to stay within an eighth of a pixel of the round.
+int corners(float radius) {
+    const float px = std::max(radius / pixel, 1.0f);
+    return std::clamp((int)std::ceil(2 * PI * std::sqrt(px)), 12, 160);
+}
 Color faint(Color c, float k) { return {c.r, c.g, c.b, (unsigned char)std::lround(c.a * std::clamp(k, 0.0f, 1.0f))}; }
 }  // namespace
 
@@ -70,7 +75,7 @@ void Strip::row(const Vector2 (&p)[4], bool visible) {
     have_ = true, lastSeen_ = visible;
 }
 
-void ring(Vector2 c, float inner, float outer, float from, float to, int segments, Color col) {
+void ring(Vector2 c, float inner, float outer, float from, float to, int, Color col) {
     if (to < from) std::swap(from, to);
     if (outer < inner) std::swap(inner, outer);
     if (to <= from || outer <= 0) return;
@@ -82,8 +87,7 @@ void ring(Vector2 c, float inner, float outer, float from, float to, int segment
         const float m = 0.5f * (from + to);
         col = faint(col, (to - from) / (2 * cap)), from = m - cap, to = m + cap;
     }
-    // (raylib's rings are as round as they were told to be: at least a corner every 4 pixels here)
-    segments = std::max(segments, std::min(120, (int)((to - from) * DEG2RAD * outer / (4 * pixel))));
+    const int segments = std::max(1, (int)std::ceil(corners(outer) * (to - from) / 360));
     Strip s(col);
     auto row = [&](float deg, bool visible) {
         const Vector2 d{std::cos(deg * DEG2RAD), std::sin(deg * DEG2RAD)};
@@ -101,7 +105,7 @@ void circle(Vector2 c, float radius, Color col) {
     if (radius <= 0) return;
     const float h = 0.5f * pixel;
     if (radius < h) col = faint(col, radius * radius / (h * h)), radius = h;
-    const int n = std::clamp((int)(2 * PI * radius / (4 * pixel)), 24, 120) & ~1;
+    const int n = (corners(radius) + 1) & ~1;
     open();
     auto at = [&](int i, float r) { const float a = 2 * PI * i / n; return Vector2{c.x + std::cos(a) * r, c.y + std::sin(a) * r}; };
     for (int i = 0; i < n; i += 2) quad(col, {c, col.a}, {at(i, radius - h), col.a}, {at(i + 1, radius - h), col.a}, {at(i + 2, radius - h), col.a});

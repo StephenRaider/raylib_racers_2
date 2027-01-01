@@ -13,7 +13,7 @@ struct Settings {
     int size = 0;                // the picture: 0 by the frame rate, 1 sharp, 2 balanced, 3 fast
     bool motionBlur = true;
     int pace = 0;                // frames a second: 0 up to 60, 1 always even, 2 an even 30 (Governor::Pace)
-    bool perfHint = false;       // tell Android the main thread's work time (not in the menu: --hint, until measured)
+    bool perfHint = true;        // tell Android the main thread's work time (not in the menu: --hint 0 turns it off)
     bool showFps = false;
     int volume = 3;              // 0..4
     int control = 0;             // 0 wheel touch, 1 arrow touch

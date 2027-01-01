@@ -56,7 +56,7 @@ struct Col { float r, g, b; };  // linear albedo
 constexpr Col kWhite{0.72f, 0.72f, 0.70f}, kPanel{0.55f, 0.56f, 0.56f}, kConcrete{0.40f, 0.39f, 0.36f}, kOldConcrete{0.27f, 0.26f, 0.235f},
     kSteel{0.30f, 0.31f, 0.32f}, kDarkSteel{0.09f, 0.095f, 0.10f}, kBlack{0.022f, 0.022f, 0.024f}, kTarmac{0.115f, 0.112f, 0.108f},
     kOrange{0.68f, 0.17f, 0.03f}, kRed{0.47f, 0.022f, 0.025f}, kBlue{0.025f, 0.075f, 0.30f}, kGreen{0.03f, 0.135f, 0.05f},
-    kYellow{0.72f, 0.45f, 0.02f}, kGrass{0.10f, 0.13f, 0.035f}, kWood{0.20f, 0.13f, 0.075f};
+    kYellow{0.72f, 0.45f, 0.02f}, kWood{0.20f, 0.13f, 0.075f};
 Col mul(Col c, float k) { return {c.r * k, c.g * k, c.b * k}; }
 
 // The advertising boards of the atlas, by the name the venue files use.
