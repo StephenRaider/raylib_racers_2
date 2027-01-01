@@ -89,6 +89,10 @@ void flag(Vector2 c, float k, Color w) {
             if ((x + y) % 2 == 0) soft::rect({c.x - k * 0.72f + x * s, c.y - k * 0.82f + y * s, s, s}, w);
     soft::frame({c.x - k * 0.72f, c.y - k * 0.82f, 4 * s, 3 * s}, 2.5f, w);
 }
+void leave(Vector2 c, float k, Color w) {
+    soft::line({c.x - k * 0.6f, c.y - k * 0.6f}, {c.x + k * 0.6f, c.y + k * 0.6f}, 9, w);
+    soft::line({c.x + k * 0.6f, c.y - k * 0.6f}, {c.x - k * 0.6f, c.y + k * 0.6f}, 9, w);
+}
 }  // namespace
 
 void Menu::open(Screen s) {
@@ -154,7 +158,8 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
             v = {{"PRACTICE", "Drive alone, for as long as you like. Choose the car, the weather, the hour and the tyres.", flag},
                  {"DRIVING AIDS", "How much the car helps you.", shield},
                  {"CONTROLS", "The steering wheel on the glass or two arrows, and how they feel.", wheelIcon},
-                 {"OPTIONS", "Picture and sound.", gear}};
+                 {"OPTIONS", "Picture and sound.", gear},
+                 {"EXIT", "Close the game.", leave}};
             break;
         case CAR:
             *title = "CHOOSE YOUR CAR";
@@ -293,7 +298,7 @@ std::vector<Menu::Item> Menu::items(std::string* title) {
                  {"DRIVING AIDS", "How much the car helps you.", shield},
                  {"CONTROLS", "The steering wheel on the glass or two arrows, and how they feel.", wheelIcon},
                  {"OPTIONS", "Picture and sound.", gear},
-                 {"QUIT", "Back to the main menu.", [](Vector2 c, float k, Color w) { soft::line({c.x - k * 0.6f, c.y - k * 0.6f}, {c.x + k * 0.6f, c.y + k * 0.6f}, 9, w); soft::line({c.x + k * 0.6f, c.y - k * 0.6f}, {c.x - k * 0.6f, c.y + k * 0.6f}, 9, w); }}};
+                 {"QUIT", "Back to the main menu.", leave}};
             break;
         default: break;
     }
@@ -305,7 +310,10 @@ Menu::Out Menu::enter(int i) {
     AssistSettings& a = s.assists;
     auto up = [](int& v, int n) { v = (v + 1) % n; };
     switch (screen_) {
-        case MAIN: go(i == 0 ? CAR : i == 1 ? AIDS : i == 2 ? CONTROLS : OPTIONS); break;
+        case MAIN:
+            if (i == 4) return EXIT;
+            go(i == 0 ? CAR : i == 1 ? AIDS : i == 2 ? CONTROLS : OPTIONS);
+            break;
         case CAR: go(WEATHER); break;
         case WEATHER: go(TIME); break;
         case TIME: {
@@ -381,7 +389,7 @@ Menu::Out Menu::frame(UI& ui, float dt) {
     dt = std::min(dt, 0.05f);  // (the picture after a load took long: nothing should leap)
     t_ += dt;
     Out out = STAY;
-    const float W = ui.W(), H = ui.H(), mid = W * 0.5f;
+    const float W = ui.W(), H = ui.H();
     BeginDrawing();
     ClearBackground(BLACK);
     if (inRace_) drive_->still(ui);
@@ -393,74 +401,122 @@ Menu::Out Menu::frame(UI& ui, float dt) {
         view_->studio(dt);
     }
     ui.begin2D();
-    const float top = H * 0.40f;
-    if (!inRace_ && carFade_ < 1) DrawRectangleRec({0, 0, W + 2, top + 2}, Fade(BLACK, 1 - carFade_ * carFade_ * (3 - 2 * carFade_)));
-    if (inRace_) DrawRectangleRec({0, 0, W + 2, top}, Fade(Color{70, 70, 74, 255}, 0.55f));
-    DrawRectangleGradientV(0, (int)(top - H * 0.10f), (int)W + 2, (int)(H * 0.10f) + 1, Fade(BLACK, 0), BLACK);
-    DrawRectangleRec({0, top, W + 2, H - top + 2}, BLACK);
+    // The car (or the track) is the picture; the choices are a column down the right side, bent like the edge of a wheel.
+    const float px = W * 0.60f;  // where the column's shade is full
+    if (!inRace_ && carFade_ < 1) DrawRectangleRec({0, 0, W + 2, H + 2}, Fade(BLACK, 1 - carFade_ * carFade_ * (3 - 2 * carFade_)));
+    if (inRace_) DrawRectangleRec({0, 0, W + 2, H + 2}, Fade(BLACK, 0.45f));
+    DrawRectangleGradientH((int)(px - W * 0.14f), 0, (int)(W * 0.14f) + 1, (int)H + 2, Fade(BLACK, 0), Fade(BLACK, 0.86f));
+    DrawRectangleRec({px, 0, W - px + 2, H + 2}, Fade(BLACK, 0.86f));
+    DrawRectangleGradientV(0, (int)(H * 0.56f), (int)W + 2, (int)(H * 0.20f), Fade(BLACK, 0), Fade(BLACK, 0.80f));
+    DrawRectangle(0, (int)(H * 0.56f) + (int)(H * 0.20f), (int)W + 2, (int)(H * 0.24f) + 4, Fade(BLACK, 0.80f));
 
     std::string title;
     std::vector<Item> v = items(&title);
     const int n = (int)v.size();
     const float fade = clampf(t_ / 0.25f, 0, 1);
-    const Color hair = Fade(WHITE, 0.55f);
-    const float gap = 340, row = H * 0.605f, k = 74;
+    const float gap = 168, row = H * 0.5f, k = 50, ix = px + W * 0.055f;
     int now = std::clamp(at_[screen_] = std::clamp(current(), 0, n - 1), 0, n - 1);
+    // (where an item does something rather than being a choice, one tap does it)
+    const bool direct = screen_ == MAIN || screen_ == PAUSED || screen_ == AIDS_CUSTOM || screen_ == CONTROLS_CUSTOM || screen_ == OPTIONS;
 
-    // the row under the finger
-    const Rectangle band = {0, H * 0.51f, W, H * 0.22f};
+    // A short column stands still and the mark moves along it; a longer one scrolls, without leaving a gap at its ends.
+    const float half = 2.6f;  // how many fit above the middle
+    const bool still = n <= 6;
+    auto middle = [&] { return still ? 0.5f * (n - 1) : clampf(pos_, half, n - 1 - half); };
+
+    // the column under the finger
+    const Rectangle band = {px - 40, 0, W - px + 40, H};
     int hit = -1;
+    bool tapped = false;
     for (const Pointer& p : ui.pointers()) {
         if (p.pressed && grab_ == -1000 && CheckCollisionPointRec(p.pos, band)) grab_ = p.id, grabPos_ = pos_, dragging_ = false;
         if (p.id != grab_) continue;
         if (p.down) {
             if (p.moved > 30) dragging_ = true;
-            if (dragging_) pos_ = clampf(grabPos_ - (p.pos.x - p.start.x) / gap, -0.35f, n - 0.65f);
+            if (dragging_) pos_ = still ? clampf(middle() + (p.pos.y - row) / gap, 0, n - 1.0f) : clampf(grabPos_ - (p.pos.y - p.start.y) / gap, -0.35f, n - 0.65f);
         } else {
             grab_ = -1000;
             if (dragging_) {
                 const float d = pos_ - grabPos_;
-                const int to = std::clamp((int)std::lround(grabPos_ + (std::fabs(d) < 0.6f ? (d > 0.18f ? 1 : d < -0.18f ? -1 : 0) : d)), 0, n - 1);
+                const int to = std::clamp((int)std::lround(still ? pos_ : grabPos_ + (std::fabs(d) < 0.6f ? (d > 0.18f ? 1 : d < -0.18f ? -1 : 0) : d)), 0, n - 1);
                 if (to != now) chosen(to), now = to;
-            } else if (t_ > 0.2f) hit = (int)std::lround(pos_ + (p.pos.x - mid) / gap);
+            } else if (t_ > 0.2f) hit = (int)std::lround(middle() + (p.pos.y - row) / gap), tapped = true;
         }
     }
-    if (IsKeyPressed(KEY_RIGHT)) hit = now + 1;
-    if (IsKeyPressed(KEY_LEFT)) hit = now - 1;
+    if (IsKeyPressed(KEY_DOWN)) hit = now + 1;
+    if (IsKeyPressed(KEY_UP)) hit = now - 1;
     if (IsKeyPressed(KEY_ENTER)) hit = now;
     if (!(grab_ != -1000 && dragging_)) pos_ += (now - pos_) * (1 - std::exp(-13.0f * dt));
 
-    ui.text(title, mid, H * 0.447f, 40, Fade(WHITE, 0.95f * fade), 1, 11);
-    ui.line({mid - W * 0.30f, H * 0.488f}, {mid + W * 0.30f, H * 0.488f}, 1.5f, hair);
-    for (int i = 0; i < n; ++i) {
-        const float d = i - pos_, x = mid + d * gap;
-        if (x < -gap || x > W + gap) continue;
-        const float near = clampf(1 - std::fabs(d), 0, 1);
-        const float edge = clampf((W * 0.5f - std::fabs(x - mid)) / 260, 0, 1);
-        // (greyed towards black and not see-through, so that shapes laid over each other stay clean)
-        const unsigned char a = (unsigned char)(255 * fade * edge * (0.25f + 0.75f * near));
-        v[i].icon({x, row}, k * (0.78f + 0.22f * near), Color{255, 255, 255, a});
+    // what this screen is about, top left
+    soft::rect({80, 66, 8, 62}, Fade(kRed, fade));
+    ui.text(title, 112, 98, 50, Fade(WHITE, 0.97f * fade), 0, 5);
+    static const Screen way[5] = {CAR, WEATHER, TIME, TYRES, EVENT};
+    for (int i = 0, at = -1; i < 5; ++i)
+        if (way[i] == screen_)
+            for (at = 0; at < 5; ++at) soft::rect({112 + at * 74.0f, 148, 62, 5}, at <= i ? Fade(WHITE, 0.9f * fade) : Fade(WHITE, 0.22f * fade));
+
+    for (int i = 0; i < n && screen_ != EVENT; ++i) {
+        const float d = i - pos_, y = row + (i - middle()) * gap, bend = (y - row) / gap;
+        if (y < -gap || y > H + gap) continue;
+        const float near = clampf(1 - std::fabs(d), 0, 1), edge = clampf((H * 0.5f + 40 - std::fabs(y - row)) / 130, 0, 1);
+        const float x = ix + 12 * std::min(bend * bend, 12.0f);
+        const unsigned char a = (unsigned char)(255 * fade * edge * (0.55f + 0.45f * near));
+        v[i].icon({x, y}, k * (0.74f + 0.26f * near), Color{255, 255, 255, a});
+        // (a long name gets smaller rather than leaving the screen)
+        const float tx = x + 92, size = 33 + 9 * near, wide = ui.textWidth(v[i].name, size, 2), room = W - tx - 50;
+        ui.text(v[i].name, tx, y, wide > room ? size * room / wide : size, Color{255, 255, 255, a}, 0, 2);
+        if (near > 0) soft::rect({px - 4, y - 46 * near, 8, 92 * near}, Fade(kRed, fade * near));
     }
+    soft::rect({px - 0.75f, 0, 1.5f, H}, Fade(WHITE, 0.20f));
+
+    // the chosen one in words, bottom left
     const Item& it = v[now];
     const float say = fade * clampf(1 - 2.5f * std::fabs(pos_ - now), 0, 1);
-    ui.text(it.name, mid, H * 0.713f, 36, Fade(WHITE, say), 1, 6);
-    ui.line({mid - 90, H * 0.746f}, {mid + 90, H * 0.746f}, 3, kRed);
-    ui.text(it.about, mid, H * 0.777f, 27, Fade(WHITE, 0.62f * say), 1, 1);
-    ui.line({mid - W * 0.30f, H * 0.812f}, {mid + W * 0.30f, H * 0.812f}, 1.5f, hair);
+    if (screen_ == EVENT) it.icon({px + (W - px) * 0.5f, H * 0.46f}, W * 0.072f, Fade(WHITE, 0.95f * fade));
+    ui.text(it.name, 80, H * 0.735f, 52, Fade(WHITE, say), 0, 3);
+    {   // (in two lines where it needs them)
+        std::string one = it.about, two;
+        const float room = px - 80 - W * 0.03f;
+        while (ui.textWidth(one, 29, 0.5f) > room) {
+            const size_t cut = one.rfind(' ');
+            if (cut == std::string::npos) break;
+            two = one.substr(cut + 1) + (two.empty() ? "" : " " + two), one.resize(cut);
+        }
+        ui.text(one, 80, H * 0.79f, 29, Fade(WHITE, 0.68f * say), 0, 0.5f);
+        if (!two.empty()) ui.text(two, 80, H * 0.79f + 36, 29, Fade(WHITE, 0.68f * say), 0, 0.5f);
+    }
 
-    // small buttons under it
-    const float by = H * 0.852f, bh = 58;
-    auto one = [&](const char* label) { return ui.outlined({mid - 170, by, 340, bh}, label); };
-    if (screen_ == MAIN && one("QUICK START")) go(EVENT);
-    else if (screen_ == AIDS && one("VIEW DETAILS")) go(AIDS_CUSTOM);
-    else if (screen_ == CONTROLS && one("CUSTOMISE")) go(CONTROLS_CUSTOM);
-    else if (screen_ == CAR && one("RANDOM")) chosen(GetRandomValue(0, n - 1));
-    else {
-        if (hit == now) out = enter(now);
-        else if (hit >= 0 && hit < n) chosen(hit);
-        const bool top0 = screen_ == MAIN;
-        if ((!top0 && ui.round({96, H - 92}, 46, S_BACK)) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK)) back(&out);
-        else if ((screen_ == CAR || screen_ == WEATHER || screen_ == TIME || screen_ == TYRES || screen_ == EVENT) && ui.round({W - 96, H - 92}, 46, S_TICK)) out = enter(now);
+    // buttons under it
+    const float by = H - 132, bh = 76;
+    float bx = 80;
+    bool pressed = false;
+    if (screen_ != MAIN) {
+        if (ui.round({bx + 38, by + 38}, 38, S_BACK)) pressed = true, back(&out);
+        bx += 110;
+    }
+    auto button = [&](const char* label, bool main) {
+        const Rectangle r = {bx, by, 290, bh};
+        if (main) soft::rect(r, ui.isDownIn(r) ? Color{160, 20, 28, 255} : kRed);
+        const bool hitIt = ui.outlined(r, label);
+        bx += 314;
+        pressed = pressed || hitIt;
+        return hitIt;
+    };
+    const bool step = screen_ == CAR || screen_ == WEATHER || screen_ == TIME || screen_ == TYRES;
+    if (!pressed && step && button("NEXT", true)) out = enter(now);
+    if (!pressed && screen_ == EVENT && button("DRIVE", true)) out = enter(now);
+    if (!pressed && screen_ == MAIN && button("QUICK START", true)) go(EVENT);
+    if (!pressed && screen_ == AIDS && button("VIEW DETAILS", false)) go(AIDS_CUSTOM);
+    if (!pressed && screen_ == CONTROLS && button("CUSTOMISE", false)) go(CONTROLS_CUSTOM);
+    if (!pressed && screen_ == CAR && button("RANDOM", false)) chosen(GetRandomValue(0, n - 1));
+    if (!pressed) {
+        if (screen_ == EVENT && tapped) hit = -1;
+        if (hit >= 0 && hit < n && hit != now) {
+            chosen(hit);
+            if (direct && tapped) out = enter(hit);
+        } else if (hit == now) out = enter(now);
+        else if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK)) back(&out);
     }
     ui.end2D();
     return out;

@@ -1,6 +1,6 @@
 #pragma once
-// The screens before the track and the pause menu, laid out as GRID Autosport's on phones: black, the car above, one
-// question a screen, one row of choices with the chosen one in the middle (mobile/docs/GRID_MOBILE_UI_REFERENCE.md).
+// The screens before the track and the pause menu, one question a screen: the car on the left, the
+// choices in a column that scrolls up and down on the right, the chosen one in words at the bottom left.
 #include <functional>
 #include <string>
 #include <vector>
@@ -13,7 +13,7 @@
 class Menu {
 public:
     enum Screen { MAIN, CAR, WEATHER, TIME, TYRES, EVENT, AIDS, AIDS_CUSTOM, CONTROLS, CONTROLS_CUSTOM, OPTIONS, PAUSED, SCREENS };
-    enum Out { STAY, GO, CONTINUE, RESTART, QUIT, BENCHMARK };
+    enum Out { STAY, GO, CONTINUE, RESTART, QUIT, BENCHMARK, EXIT };
     void init(View* view, Drive* drive, Settings* s) { view_ = view, drive_ = drive, s_ = s; }
     void open(Screen s);
     void focus(int item) { chosen(item), pos_ = (float)item; }

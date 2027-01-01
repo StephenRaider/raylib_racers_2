@@ -439,6 +439,7 @@ void Renderer::Impl::applyPreset(int i) {
     gr.exposure = q.exposure;
     gr.skyIntensity = q.skyIntensity;
     gr.fogDensity = q.fogDensity;
+    gr.sight = q.fogDensity >= 0.005f ? 4.5f / q.fogDensity : 0.0f;  // (there the fog lets a fiftieth through)
     gr.shadowDeepen = q.shadowDeepen;
     gr.shadeColour = q.tv > 0 && !q.lamps ? kTvShade : gfx::Renderer().shadeColour;
     gr.sunIntensity = q.ownSun ? 1.0f : q.sunIntensity;
@@ -897,8 +898,20 @@ void Renderer::updateCamera(const rr::Race& race, int focus, CamMode mode, float
             c.fovy = 70;
             break;
         case CAM_NOSE:  // on the nose, looking down the road
+#ifdef RR_ES3
+            // (higher than it was: half a metre ahead, where the picture begins, its lower edge is 0.36 m further down, and on a
+            // bump that was under the road)
+            c.position = local(0, 0.62f, 2.30f);
+            c.target = local(0, 0.40f, 30.0f);
+            for (float ahead : {0.0f, 0.6f, 1.2f}) {
+                const Vector3 q = Vector3Add(c.position, Vector3Scale(f, ahead));
+                const float low = p.scene.groundHeight(q.x, q.z) + 0.50f - c.position.y;
+                if (low > 0) c.position.y += low, c.target.y += low;
+            }
+#else
             c.position = local(0, 0.42f, 2.35f);
             c.target = local(0, 0.35f, 30.0f);
+#endif
             c.up = u;
             c.fovy = 72;
             break;

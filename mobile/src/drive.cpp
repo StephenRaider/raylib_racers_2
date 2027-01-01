@@ -437,9 +437,9 @@ Drive::Out Drive::frame(UI& ui, float dtReal) {
     const float fadeIn = phase_ == GRID ? clampf(1 - phaseT_ / 0.7f, 0, 1) : 0;
     drawHud(ui, phase_ == GRID ? clampf((phaseT_ - 0.5f) * 2, 0, 1) * clampf((kGrid - phaseT_) * 2, 0, 1) : 0);
     const float W = ui.W(), H = ui.H();
-    if (ui.round({W - 294, 74}, 40, S_PAUSE, 0.75f) || IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK)) out = PAUSE;
-    if (ui.round({W - 184, 74}, 40, S_RESET, 0.75f) && phase_ == RUN) resetToTrack();
-    if (ui.round({W - 74, 74}, 40, S_CAMERA, 0.75f)) settings_->camera = (settings_->camera + 1) % 4, camNote_ = 1.6f;
+    if (ui.round({W - 294, 74}, 40, S_PAUSE, 0.5f) || IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK)) out = PAUSE;
+    if (ui.round({W - 184, 74}, 40, S_RESET, 0.5f) && phase_ == RUN) resetToTrack();
+    if (ui.round({W - 74, 74}, 40, S_CAMERA, 0.5f)) settings_->camera = (settings_->camera + 1) % 4, camNote_ = 1.6f;
     if (fadeIn > 0) DrawRectangle(0, 0, (int)W + 2, (int)H + 2, Fade(BLACK, fadeIn));
     ui.end2D();
     camNote_ -= dt;
@@ -563,31 +563,19 @@ void Drive::drawMap(UI& ui, Rectangle r, bool car, float thick, Color c) {
 }
 
 namespace {
-void wheelPicture(UI& ui, Vector2 c, float R, float angle, float alpha) {
-    const Color w = Fade(WHITE, 0.62f * alpha), soft = Fade(WHITE, 0.20f * alpha);
-    const float deg = angle * RAD2DEG;
-    soft::circle(c, R * 1.06f, Fade(BLACK, 0.16f * alpha));
-    ui.ring(c, R * 0.93f, R * 0.17f, w);
-    ui.ring(c, R * 0.93f, R * 0.17f, Fade(Color{225, 40, 40, 255}, 0.95f * alpha), deg - 95, deg - 85);  // the mark at the top
-    for (float a : {0.0f, 90.0f, 180.0f}) {
-        const float t = (a + deg) * DEG2RAD;
-        ui.line({c.x + std::cos(t) * R * 0.2f, c.y + std::sin(t) * R * 0.2f}, {c.x + std::cos(t) * R * 0.86f, c.y + std::sin(t) * R * 0.86f}, R * 0.15f, w);
-    }
-    soft::circle(c, R * 0.27f, w);
-    soft::circle(c, R * 0.17f, Fade(BLACK, 0.35f * alpha));
-    ui.ring(c, R * 1.02f, 1.5f, soft);
-}
+// (see-through enough that the road shows behind them; what is pressed gets stronger)
 void pedalRing(UI& ui, Vector2 c, float R, float value, Color col, float alpha) {
-    soft::circle(c, R, Fade(BLACK, 0.18f * alpha));
-    soft::circle(c, (R - 8) * std::sqrt(clampf(value, 0, 1)), Fade(col, 0.45f * alpha));
-    ui.ring(c, R, 9, Fade(col, (0.65f + 0.3f * value) * alpha));
+    const float v = clampf(value, 0, 1);
+    soft::circle(c, R, Fade(BLACK, 0.10f * alpha));
+    soft::circle(c, (R - 7) * std::sqrt(v), Fade(col, 0.30f * alpha));
+    ui.ring(c, R, 6, Fade(col, (0.40f + 0.35f * v) * alpha));
 }
 void arrow(UI& ui, Vector2 c, float R, float dir, bool down, float alpha) {
-    soft::circle(c, R, Fade(down ? WHITE : BLACK, (down ? 0.28f : 0.18f) * alpha));
-    ui.ring(c, R, 5, Fade(WHITE, 0.7f * alpha));
+    soft::circle(c, R, Fade(down ? WHITE : BLACK, (down ? 0.20f : 0.10f) * alpha));
+    ui.ring(c, R, 4, Fade(WHITE, 0.42f * alpha));
     const float k = R * 0.42f;
-    ui.line({c.x + dir * k * 0.8f, c.y}, {c.x - dir * k * 0.45f, c.y - k}, 9, Fade(WHITE, 0.85f * alpha));
-    ui.line({c.x + dir * k * 0.8f, c.y}, {c.x - dir * k * 0.45f, c.y + k}, 9, Fade(WHITE, 0.85f * alpha));
+    const Color w = Fade(WHITE, (down ? 0.75f : 0.5f) * alpha);
+    soft::triangle({c.x + dir * k * 0.8f, c.y}, {c.x - dir * k * 0.5f, c.y - k * 0.85f}, {c.x - dir * k * 0.5f, c.y + k * 0.85f}, w);
 }
 }  // namespace
 
@@ -609,7 +597,7 @@ void Drive::drawHud(UI& ui, float hints) {
 
     // the controls
     const float show = 1.0f;
-    if (s.control == 0) wheelPicture(ui, wheelMoved_ ? wheelAt_ : t.wheel, t.wheelR, wheelAngle_, show);
+    if (s.control == 0) soft::wheel(wheelMoved_ ? wheelAt_ : t.wheel, t.wheelR, wheelAngle_ * RAD2DEG, 0.55f * show);
     else arrow(ui, t.left, t.arrowR, -1, arrowL_, show), arrow(ui, t.right, t.arrowR, 1, arrowR_, show);
     if (!s.assists.autoThrottle) pedalRing(ui, t.gas, t.gasR, throttleCmd_, {70, 215, 90, 255}, show);
     pedalRing(ui, t.brake, t.brakeR, brakeCmd_, {235, 50, 45, 255}, show);

@@ -341,6 +341,17 @@ int main(int argc, char** argv) {
             if (out == Menu::BENCHMARK) state = IN_BENCHMARK, benchmark.start(settings, view.get(), drive.get());
             if (out == Menu::RESTART) drive->start(&settings, false), state = IN_DRIVE;
             if (out == Menu::CONTINUE) drive->applySettings(), state = IN_DRIVE;
+            if (out == Menu::EXIT) {
+                TraceLog(LOG_INFO, "RRGO: exit from the menu");
+#if defined(RR_ANDROID)
+                // Android closes the activity and the process ends with it (APP_CMD_DESTROY in patch_raylib.cmake): nothing to tidy up.
+                if (IsAudioDeviceReady()) SetMasterVolume(0);
+                (void)view.release(), (void)ui.release(), (void)drive.release();
+                return 0;
+#else
+                break;
+#endif
+            }
             if (out == Menu::QUIT) menu.open(Menu::MAIN), state = IN_MENU;
         }
         ++frame, t += dt;

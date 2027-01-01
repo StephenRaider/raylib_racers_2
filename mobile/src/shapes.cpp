@@ -162,4 +162,76 @@ void rounded(Rectangle r, float roundness, int segments, Color c) {
         }
     poly(p.data(), (int)p.size(), c);
 }
+
+namespace {
+// How far (x, y) is from a wheel of radius 1, less than 0 inside. Everything runs into the rest: one piece.
+float wheelShape(float x, float y) {
+    auto blend = [](float a, float b, float k) { const float h = std::max(k - std::fabs(a - b), 0.0f) / k; return std::min(a, b) - h * h * k * 0.25f; };
+    auto box = [](float px, float py, float hx, float hy, float r) {
+        const float qx = std::fabs(px) - hx + r, qy = std::fabs(py) - hy + r;
+        return std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - r;
+    };
+    const float len = std::hypot(x, y), a = std::atan2(y, std::fabs(x));  // (y down; both sides alike)
+    // the rim, thicker where the hands hold it, cut flat at the bottom
+    const float grip = std::exp(-std::pow((a + 0.12f) / 0.42f, 4.0f));
+    const float thick = 0.088f + 0.022f * grip, rc = 1 - 0.112f;
+    float rim = std::fabs(len - rc) - thick;
+    const float flat = 0.80f;
+    rim = std::max(rim, y - flat - thick);
+    const float bar = box(x, y - flat + 0.01f, 0.40f, thick * 0.95f, 0.06f);
+    rim = blend(rim, bar, 0.10f);
+    // the middle and its spokes: two level ones that widen towards the rim, two close together going down
+    float body = box(x, y - 0.02f, 0.27f, 0.20f, 0.13f);
+    const float ax = std::fabs(x), spread = 0.075f + 0.07f * std::max(0.0f, (ax - 0.3f) / 0.55f);
+    body = blend(body, std::max(std::fabs(y + 0.02f - 0.05f * ax) - spread, std::max(ax - rc, 0.1f - ax)), 0.16f);
+    const float slant = ax - 0.13f - 0.10f * (y - 0.2f);
+    body = blend(body, std::max(std::fabs(slant) - 0.052f, std::max(y - flat, 0.1f - y)), 0.12f);
+    return blend(rim, body, 0.13f);
+}
+Texture2D wheelTexture() {
+    constexpr int N = 512;
+    constexpr float reach = 1.04f;
+    std::vector<unsigned char> px(N * N * 4);
+    const float e = 2 * reach / N;
+    auto mix = [](float a, float b, float t) { return a + (b - a) * std::clamp(t, 0.0f, 1.0f); };
+    for (int j = 0; j < N; ++j)
+        for (int i = 0; i < N; ++i) {
+            const float x = (i + 0.5f) * e - reach, y = (j + 0.5f) * e - reach, d = wheelShape(x, y);
+            // rounded like a tube near the edge, lit from above
+            const float gx = (wheelShape(x + e, y) - wheelShape(x - e, y)) / (2 * e), gy = (wheelShape(x, y + e) - wheelShape(x, y - e)) / (2 * e);
+            const float round = std::clamp(1 + d / 0.085f, 0.0f, 1.0f), lit = -gy * round * 0.9f - gx * round * 0.25f;
+            float c[3];
+            const float base = 0.26f + 0.17f * lit;
+            c[0] = base, c[1] = base * 1.02f, c[2] = base * 1.07f;
+            const float len = std::hypot(x, y), up = std::fabs(std::atan2(x, -y));
+            // the mark at the top
+            const float mark = std::clamp((0.075f - up) / 0.012f, 0.0f, 1.0f) * (len > 0.7f ? 1.0f : 0.0f);
+            const float red[3] = {0.86f + 0.2f * lit, 0.12f + 0.1f * lit, 0.14f + 0.1f * lit};
+            for (int k = 0; k < 3; ++k) c[k] = mix(c[k], red[k], mark);
+            // the round plate in the middle, a groove and its own soft light
+            const float plate = std::hypot(x, y - 0.01f) - 0.135f;
+            const float groove = std::exp(-std::pow(plate / 0.012f, 2.0f));
+            for (float& v : c) v = mix(v, 0.10f, 0.8f * groove);
+            if (plate < 0) for (float& v : c) v = mix(v, 0.34f - 0.5f * y, 0.8f);
+            // a light line along the edge, so that it is seen on a dark road too
+            const float line = std::exp(-std::pow((d + 0.016f) / 0.011f, 2.0f));
+            for (float& v : c) v = mix(v, 0.95f, 0.75f * line);
+            const float a = std::clamp(0.5f - d / (1.6f * e), 0.0f, 1.0f) * (0.80f + 0.20f * std::max(line, mark));
+            unsigned char* o = &px[(j * N + i) * 4];
+            for (int k = 0; k < 3; ++k) o[k] = (unsigned char)(255 * std::clamp(c[k], 0.0f, 1.0f));
+            o[3] = (unsigned char)(255 * a);
+        }
+    Image im{px.data(), N, N, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    Texture2D t = LoadTextureFromImage(im);
+    GenTextureMipmaps(&t);
+    SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+    return t;
+}
+}  // namespace
+
+void wheel(Vector2 c, float R, float deg, float alpha) {
+    static const Texture2D t = wheelTexture();
+    const float s = 2 * 1.04f * R;
+    DrawTexturePro(t, {0, 0, (float)t.width, (float)t.height}, {c.x, c.y, s, s}, {0.5f * s, 0.5f * s}, deg, Fade(WHITE, alpha));
+}
 }  // namespace soft

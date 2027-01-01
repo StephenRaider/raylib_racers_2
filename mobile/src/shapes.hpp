@@ -13,6 +13,8 @@ void triangle(Vector2 a, Vector2 b, Vector2 d, Color c);
 void rect(Rectangle r, Color c);
 void frame(Rectangle r, float thick, Color c);                 // DrawRectangleLinesEx
 void rounded(Rectangle r, float roundness, int segments, Color c);
+// The steering wheel, one picture made once: R to the outside of its rim, turned by deg.
+void wheel(Vector2 c, float R, float deg, float alpha);
 // A ribbon, row by row; each has four points across: a faded edge, two full ones, a faded edge.
 struct Strip {
     explicit Strip(Color c);

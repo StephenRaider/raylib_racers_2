@@ -180,6 +180,8 @@ void View::setConditions(int weather, int tod) {
         p.fogDensity = std::max(p.fogDensity, tod == T_NIGHT ? 0.4f * day.fogDensity : 0.8f * day.fogDensity);
         p.wetness = day.wetness, p.dryLine = day.dryLine, p.puddles = day.puddles, p.rain = day.rain, p.spray = day.spray;
     }
+    // In heavy rain the road goes into the grey some 300 m ahead, and what is behind that need not be drawn.
+    if (weather == W_HEAVY) p.fogDensity = tod == T_NIGHT ? 0.0075f : 0.0095f;
     p.name = "practice";
     r.setPreset(p);
 }
@@ -189,7 +191,7 @@ void View::studio(float dt) {
     r.updateCamera(race, 0, CAM_CHASE, dt);
     angle_ += dt * 0.16f;
     const rr::CarState& c = race.cars()[0].state;
-    const float yaw = angle_ - c.yaw, dist = 11.5f, fov = 27.0f;
+    const float yaw = angle_ - c.yaw, dist = 11.5f, fov = 24.0f;
     const Vector3 o = Vector3Add(r.carOrigin(0), {0, 0.42f, 0});
     Camera3D cam{};
     cam.fovy = fov;
@@ -197,7 +199,11 @@ void View::studio(float dt) {
     cam.up = {0, 1, 0};
     cam.position = Vector3Add(o, {std::cos(yaw) * dist, 1.45f, std::sin(yaw) * dist});
     cam.target = o;
-    cam.target.y -= std::tan(0.285f * fov * DEG2RAD) * dist;  // the car stands in the picture's upper part
+    // the car stands left of the middle and a little high: the choices are on the right, the words below
+    const float half = std::tan(0.5f * fov * DEG2RAD) * dist, aspect = (float)GetScreenWidth() / std::max(1, GetScreenHeight());
+    const Vector3 side = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(o, cam.position), cam.up));
+    cam.target = Vector3Add(cam.target, Vector3Scale(side, 0.40f * half * aspect));
+    cam.target.y -= 0.12f * half;
     r.camera = cam;
     r.drawStudio(race, 0);
 }

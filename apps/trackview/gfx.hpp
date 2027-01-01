@@ -305,8 +305,15 @@ public:
     void drawShadow(const StaticMesh& mesh, const Ranges& what, Matrix model, unsigned alphaTex = 0, float alphaCut = 0.5f, float uvScale = 1.0f);
     int cascade() const { return cascade_; }
     // Whether a world box is in the camera's view (after beginScene) or in the sun's (after beginShadows).
-    bool inView(const BoundingBox& b) const { return viewPlanes_.touches(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }
-    bool inView(Vector3 c, Vector3 h) const { return viewPlanes_.touches(c, h); }
+    bool inView(const BoundingBox& b) const { return inView(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }
+    bool inView(Vector3 c, Vector3 h) const {
+        if (sight > 0) {  // the fog hides what is further off
+            const float dx = fmaxf(fabsf(c.x - cam_.position.x) - h.x, 0), dz = fmaxf(fabsf(c.z - cam_.position.z) - h.z, 0);
+            if (dx * dx + dz * dz > sight * sight) return false;
+        }
+        return viewPlanes_.touches(c, h);
+    }
+    float sight = 0;  // m, 0: as far as there is anything
     bool inShadowView(const BoundingBox& b) const { return inShadowView(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }
     bool inShadowView(Vector3 c, Vector3 h) const {
         if (!lightPlanes_.touches(c, h)) return false;
