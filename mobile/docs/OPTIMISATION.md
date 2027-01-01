@@ -59,3 +59,10 @@ Pixel 8a, medium, picture 50% (1200 x 540, not the 65% above, so not to be compa
 
 Nothing Phone (1) (Adreno 642L), 0.5.2 or older, medium, 65%: 26 26 26 17 17 18 18 15 18 16. Galaxy A23 5G (Adreno 619), 0.3, low, 50%: 14 14 14 6 6 7 7 6 6 6.
 Report: https://claude.ai/artifact/Kjz3UzFP5RvMUNzWjSwf87
+
+## What each part costs (the lab, 2027-01-01, Pixel 8a, MEDIUM, 65% picture)
+Diagnosis only, nothing changed. Report: https://claude.ai/artifact/QomiAr5VbKkfvdon233Wpq. Raw: `docs/lab/main.csv` (1,161 turns, 5 weathers), `docs/lab/sections.csv` (690 turns, 18 places), `docs/lab/full_cool.csv` (cool phone, cut short). `python3 tools/lab_report.py FILE` sums up.
+Two rounds each; "as it is" itself varies by about 5 %, so less than 6 % is not proven. Share of the frame saved (day / overcast / rain day / night / rain night):
+edge smoothing 27 / 26 / 28 / 29 / 31 (elsewhere on the track 14-39), 2x costs the same as 4x; all lighting 22 / 26 / 44 / 41 / 48; all shadows 22 / 17 / 25 / 18 / 20 (reading 11-15, drawing 1-9); trees 33 / 28 (forest: none);
+sky light with reflections 14 / - / 26 / 23 / 30; wet road 10 by day, 17 at night; lamps 17 dry, 11 wet; plain road and land 15; mipmaps on 7 (the tarmac loses its grain); after-effects 8-14; 22 cars 12-16, their shadow maps 0-5, contact shadows 8-13.
+Picture 100 % costs +63 (day) to +77 % (rain night); at 5 % the frame is 6.5-8.3 ms (processor). Hot (41 C) the same view is about 45 % slower than at 37 C.
