@@ -122,12 +122,17 @@ void shareText(const std::string& text) {
 }
 void vibrate(int ms, int strength) {
     ANativeActivity* act = GetAndroidApp()->activity;
-    static JNIEnv* env = nullptr;  // (the game's own thread, which stays attached: this is called often)
-    static jmethodID m = nullptr;
-    static bool tried = false;
+    struct Leaves { JavaVM* vm = nullptr; ~Leaves() { if (vm) vm->DetachCurrentThread(); } };
+    thread_local Leaves leaves;  // (Android stops a program whose thread ends while still attached)
+    thread_local JNIEnv* env = nullptr;  // (the game's own thread, which stays attached: this is called often)
+    thread_local jmethodID m = nullptr;
+    thread_local bool tried = false;
     if (!tried) {
         tried = true;
-        if (act->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK && act->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) env = nullptr;
+        if (act->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK) {
+            if (act->vm->AttachCurrentThread(&env, nullptr) == JNI_OK) leaves.vm = act->vm;
+            else env = nullptr;
+        }
         if (env) {
             jclass c = env->GetObjectClass(act->clazz);
             m = env->GetMethodID(c, "vibrate", "(II)V");
