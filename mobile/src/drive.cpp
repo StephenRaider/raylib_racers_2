@@ -7,11 +7,9 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include "shapes.hpp"
-#include "spec.hpp"
 
 namespace {
 float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
-bool paved(int t) { return t == RR_SURF_TARMAC || t == RR_SURF_KERB || t == RR_SURF_PIT || t == RR_SURF_RUNOFF; }
 constexpr float kShots = 7.0f, kFade = 0.5f, kGrid = 4.4f;  // s
 constexpr float kStep = 1.0f / 240.0f;
 }  // namespace
@@ -24,33 +22,12 @@ std::string fmtTime(float t) {
     return b;
 }
 
-bool Drive::init(const std::string& specPath, std::string* err) {
-    if (!rr::loadCarSpec(specPath, params_, err)) return false;
-    // The feel of a phone racer rather than of the desktop's simulation: the tyres let go late and gently, a slide keeps
-    // most of its grip and downforce and can be caught, and the front answers at once.
-    params_.tireC = 1.16f;
-    params_.tireB = 24.0f;
-    params_.aeroYawLoss = 0.3f;
-    params_.steerRate = 3.6f;
-    params_.muLoadDrop *= 0.6f;
-    return true;
-}
+bool Drive::init(const std::string& specPath, std::string* err) { return sim_.load(specPath, err); }
 
 void Drive::applySettings() {
-    static const float power[3] = {0.6f, 0.8f, 1.0f};
-    params_.torqueScale = power[settings_->power];
-    rates_.fuel = 0.0f;
-    rates_.tire = settings_->tyreWear ? 1.0f : 0.0f;
-    grip_ = tyreGrip(settings_->tyre, settings_->weather);
-    wet_ = settings_->weather >= W_RAIN ? 1.0f : settings_->weather == W_DAMP ? 0.6f : 0.0f;
-    rates_.ambient = settings_->tod == T_NIGHT ? 15.0f : wet_ > 0 ? 17.0f : 26.0f;
+    sim_.conditions(track(), *settings_);
     view_->setQuality(settings_->quality);
     view_->audio.setMaster(0.15f * settings_->volume * settings_->volume / 3.0f + 0.05f * settings_->volume);
-    const int key = settings_->tyre * 10 + settings_->weather;
-    if (key != lineKey_) {
-        lineKey_ = key;
-        line_.build(track(), params_, grip_ * 0.95f);
-    }
 }
 
 void Drive::setMap(const rr::Track& tr) {
@@ -74,9 +51,7 @@ void Drive::start(Settings* settings, bool intro, const std::function<void(float
     at(0.45f, "Finding the racing line");
     applySettings();
     at(0.7f, "Going to the grid");
-    laps_ = 0, offTime_ = 0, wallHits_ = 0, odo_ = 0;
-    lapTimer_ = lastLap_ = bestLap_ = 0;
-    timing_ = false;
+    sim_.newSession();
     time_ = 0;
     placeAt(track().length() - 14.0f);
     phase_ = intro ? SHOTS : GRID;
@@ -87,25 +62,8 @@ void Drive::start(Settings* settings, bool intro, const std::function<void(float
 void Drive::skipIntro() { phase_ = RUN, phaseT_ = 10; }
 
 void Drive::placeAt(float s, float speed) {
-    const rr::Track& tr = track();
-    const rr::Vec2 d = tr.dirAt(s);
-    cs_ = rr::CarState();
-    cs_.compound = std::min(settings_->tyre, 3);
-    cs_.fuel = 25.0f;
-    const rr::Compound& comp = rr::compoundInfo(cs_.compound);
-    const float t0 = 0.5f * (comp.tempLo + comp.tempHi);
-    for (float& t : cs_.wheelTemp) t = t0;
-    cs_.tireTemp[0] = cs_.tireTemp[1] = t0;
-    cs_.pos = tr.pointAt(s, 0);
-    cs_.yaw = std::atan2(d.y, d.x);
-    cs_.vx = speed;
-    cs_.gear = 1;
-    hint_ = tr.indexAt(s);
-    loc_ = tr.locate(cs_.pos, hint_, 20);
-    prevS_ = loc_.s, maxS_ = 0;
+    sim_.place(s, speed);
     simAcc_ = 0;
-    reverse_ = false;
-    assist_.reset();
     wheelAngle_ = steerCmd_ = throttleCmd_ = brakeCmd_ = 0;
     wheelPtr_ = -1000;
     publish(0);
@@ -114,10 +72,10 @@ void Drive::placeAt(float s, float speed) {
 
 void Drive::resetToTrack() {
     const float s = loc_.s, lat = clampf(loc_.lateral, -loc_.halfWidth + 3.0f, loc_.halfWidth - 3.0f);
-    const float m = maxS_;
+    const float m = sim_.maxS;
     placeAt(s);
     cs_.pos = track().pointAt(s, lat);
-    maxS_ = m;
+    sim_.maxS = m;
     publish(0);
 }
 
@@ -226,135 +184,6 @@ void Drive::readControls(UI& ui, float dt, DriverInput* in) {
     in->steer = steerCmd_, in->throttle = throttleCmd_, in->brake = brakeCmd_;
 }
 
-void Drive::autopilotInput(DriverInput* in) {
-    const rr::Track& tr = track();
-    const float v = std::max(cs_.vx, 0.0f);
-    const float la = 8.0f + 0.45f * v;
-    const float s2 = std::fmod(loc_.s + la, tr.length());
-    const float lat = line_.latAt(s2);
-    const rr::Vec2 target = tr.pointAt(s2, lat);
-    const rr::Vec2 d = rr::rotate(target - cs_.pos, -cs_.yaw);
-    const float alpha = std::atan2(d.y, std::max(d.x, 0.1f));
-    const float delta = std::atan2(2.0f * params_.wheelbase() * std::sin(alpha), la);
-    in->steer = clampf(delta / params_.maxSteer / Assist::reach(cs_, params_, settings_->assists.steering, grip_), -1.0f, 1.0f);
-    const float vt = line_.speedAt(std::fmod(loc_.s + v * 0.35f, tr.length())) * 0.96f;
-    if (v < vt) { in->throttle = clampf((vt - v) * 0.5f + 0.15f, 0.0f, 1.0f); in->brake = 0; }
-    else { in->throttle = 0; in->brake = clampf((v - vt) * 0.25f, 0.0f, 1.0f); }
-}
-
-// ---------------------------------------------------------------- physics
-void Drive::physicsStep(const DriverInput& in, float dt) {
-    const rr::Track& tr = track();
-    loc_ = tr.locate(cs_.pos, hint_, 40);
-    hint_ = loc_.idx;
-
-    // what each tyre runs on
-    rr::Surface surf;
-    surf.perWheel = true;
-    const float a = params_.cgToFront, b = params_.cgToRear;
-    const float tf = params_.trackFront * 0.5f, trr = params_.trackRear * 0.5f;
-    const rr::Vec2 local[4] = {{a, tf}, {a, -tf}, {-b, trr}, {-b, -trr}};
-    wheelsOff_ = 0;
-    for (int w = 0; w < 4; ++w) {
-        const rr::Vec2 p = cs_.pos + rr::rotate(local[w], cs_.yaw);
-        const rr::TrackLoc wl = tr.locate(p, loc_.idx, 25);
-        const int type = tr.surfaceAt(wl.s, wl.lateral, wl.halfWidth);
-        const rr::SurfaceProps& props = rr::surfaceProps(type);
-        float mu = props.mu;
-        mu *= paved(type) ? grip_ : 0.9f * (1.0f - 0.18f * wet_);  // (0.9: grass and gravel, whatever the tyre)
-        surf.wheelMu[w] = mu;
-        surf.wheelDrag[w] = props.drag * 0.25f;
-        if (!paved(type)) ++wheelsOff_;
-        wheelType_[w] = type;
-        wheelLat_[w] = wl.lateral;
-        if (w == 0) surf.type = type;
-    }
-    surf.muScale = 1.0f;
-    if (tr.is3D()) {
-        float grade, bank, vcurv;
-        tr.shapeAt(loc_.s, &grade, &bank, &vcurv);
-        const rr::Vec2 td = tr.dirAt(loc_.s), tn = rr::perpLeft(td);
-        const rr::Vec2 grad = td * grade + tn * std::tan(bank);
-        const rr::Vec2 fwd = rr::fromAngle(cs_.yaw), left = rr::perpLeft(fwd);
-        surf.slopeX = rr::dot(grad, fwd);
-        surf.slopeY = rr::dot(grad, left);
-        surf.bankY = bank * rr::dot(tn, left);
-        surf.vcurv = vcurv * rr::dot(td, fwd) * rr::dot(td, fwd);
-    }
-
-    // controls through the aids
-    DriverInput di = in;
-    RRControl ctl = assist_.apply(di, cs_, params_, grip_, line_, loc_.s, loc_.lateral, settings_->assists, dt, &report_);
-    // reverse: hold the brake when stopped
-    if (std::fabs(cs_.vx) < 1.0f && di.brake > 0.6f && di.throttle < 0.1f) reverseTimer_ += dt; else if (di.throttle > 0.1f) { reverseTimer_ = 0; reverse_ = false; } else if (cs_.vx > 3.0f) { reverseTimer_ = 0; reverse_ = false; }
-    if (reverseTimer_ > 0.6f) reverse_ = true;
-    if (reverse_) {
-        ctl.gear = -1;
-        ctl.accel = di.brake;
-        ctl.brake = 0;
-    }
-    // The engine's map: never much more than the rear tyres can take, with or without traction control, so that a phone's
-    // all-or-nothing accelerator makes the tail step out rather than snap round.
-    if (!reverse_) {
-        const int g = std::clamp(cs_.gear, 1, params_.numGears) - 1;
-        const float push = params_.engineTorque(std::max(cs_.rpm, params_.idleRpm)) * params_.torqueScale * params_.gearRatios[g] * params_.finalDrive * params_.drivetrainEff / params_.wheelRadius;
-        const float take = params_.tireMu * grip_ * (cs_.wheelLoad[2] + cs_.wheelLoad[3]);
-        const float cornering = clampf(std::fabs(cs_.slipAngle[1]) / 0.12f, 0, 1);
-        if (push > 1.0f && take > 1.0f) ctl.accel = std::min(ctl.accel, (1.04f - 0.22f * cornering) * take / push);
-    }
-    rr::stepCar(cs_, params_, ctl, true, surf, rates_, dt);
-    // the handling aid: the car turns as fast as the steering asks, within what the tyres can hold, and a slide dies out
-    if (settings_->assists.steering > 0 && cs_.vx > 6.0f) {
-        static const float gain[4] = {0, 0.5f, 1.15f, 3.0f};
-        const float v = cs_.vx, hold = (params_.tireMu * grip_ * (9.81f + params_.downforceCoeff * v * v / params_.mass)) / v;
-        const float want = clampf(v * std::tan(cs_.steerAngle) / params_.wheelbase(), -hold, hold);
-        const float k = std::min(1.0f, (gain[settings_->assists.steering] * (float)(4 - wheelsOff_) / 4) * dt);
-        cs_.yawRate += (want - cs_.yawRate) * k;
-        const float beta = std::atan2(cs_.vy, v);
-        if (std::fabs(beta) > 0.10f) cs_.vy *= 1 - k;
-    }
-
-    // walls
-    loc_ = tr.locate(cs_.pos, hint_, 40);
-    const int side = loc_.lateral > 0 ? 1 : -1;
-    const float wall = tr.barrierOffset(loc_.s, side, loc_.halfWidth) - 1.1f;
-    if (std::fabs(loc_.lateral) > wall) {
-        const float excess = std::fabs(loc_.lateral) - wall;
-        const rr::Vec2 n = tr.pointAt(loc_.s, 1.0f) - tr.pointAt(loc_.s, 0.0f);
-        const rr::Vec2 nn = rr::normalize(n) * (float)side;  // outward
-        cs_.pos -= nn * excess;
-        rr::Vec2 v = cs_.velWorld();
-        const float vn = rr::dot(v, nn);
-        if (vn > 0) {
-            if (vn > 4.0f) ++wallHits_;
-            v -= nn * (vn * 1.25f);
-            v = v * 0.93f;
-            cs_.setVelWorld(v);
-            cs_.yawRate *= 0.6f;
-        }
-    }
-    // laps: the clock starts at the line
-    const float L = tr.length();
-    float ds = loc_.s - prevS_;
-    if (ds < -0.5f * L) ds += L;
-    else if (ds > 0.5f * L) ds -= L;
-    if (std::fabs(ds) < 50.0f) odo_ += std::fabs(ds);
-    maxS_ = std::max(maxS_, loc_.s);
-    if (timing_) lapTimer_ += dt;
-    if (prevS_ > L * 0.75f && loc_.s < L * 0.25f) {
-        if (timing_ && maxS_ > 0.9f * L && lapTimer_ > 30.0f) {
-            lastLap_ = lapTimer_;
-            if (bestLap_ <= 0 || lapTimer_ < bestLap_) bestLap_ = lapTimer_;
-        }
-        ++laps_;
-        timing_ = true;
-        lapTimer_ = 0;
-        maxS_ = 0;
-    }
-    prevS_ = loc_.s;
-    if (wheelsOff_ >= 4) offTime_ += dt;
-}
-
 // ahead: s since the last physics step, so that the picture runs evenly at any frame rate
 void Drive::publish(float ahead) {
     rr::Car& c = view_->race.carsForReplay()[0];
@@ -405,8 +234,8 @@ Drive::Out Drive::frame(UI& ui, float dtReal) {
     if (phase_ == RUN) {
         simAcc_ += dt;
         while (simAcc_ >= kStep) {
-            if (autopilot_) autopilotInput(&in), lastInput_ = in;
-            physicsStep(in, kStep);
+            if (autopilot_) sim_.pilot(&in), lastInput_ = in;
+            sim_.step(in, kStep);
             simAcc_ -= kStep;
             time_ += kStep;
         }

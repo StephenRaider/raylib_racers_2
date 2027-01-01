@@ -6,6 +6,7 @@
 
 #include "assist.hpp"
 #include "settings.hpp"
+#include "sim.hpp"
 #include "ui.hpp"
 #include "view.hpp"
 
@@ -50,8 +51,6 @@ private:
     const rr::Track& track() const { return view_->race.track(); }
     void readControls(UI& ui, float dt, DriverInput* in);
     Touch layout(const UI& ui) const;
-    void autopilotInput(DriverInput* in);
-    void physicsStep(const DriverInput& in, float dt);
     void publish(float ahead);  // the car's state for the renderer and the sound
     void drawLine();
     void introShot(float t);
@@ -61,32 +60,27 @@ private:
 
     View* view_ = nullptr;
     Settings* settings_ = nullptr;
-    rr::CarParams params_;
-    rr::CarState cs_;
-    rr::WearRates rates_;
-    Assist assist_;
-    AssistReport report_;
-    RacingLine line_;
-    int lineKey_ = -1;
+    CarSim sim_;  // the car on the road; the names below are its parts
+    rr::CarParams& params_ = sim_.params;
+    rr::CarState& cs_ = sim_.car;
+    const AssistReport& report_ = sim_.report;
+    const RacingLine& line_ = sim_.line;
+    const rr::TrackLoc& loc_ = sim_.loc;
+    const float &grip_ = sim_.grip, &lapTimer_ = sim_.lapTimer, &lastLap_ = sim_.lastLap, &bestLap_ = sim_.bestLap, &offTime_ = sim_.offTime;
+    const int &laps_ = sim_.laps, &wallHits_ = sim_.wallHits, &wheelsOff_ = sim_.wheelsOff;
+    const int (&wheelType_)[4] = sim_.wheelType;
+    const float (&wheelLat_)[4] = sim_.wheelLat;
+    const bool &timing_ = sim_.timing, &reverse_ = sim_.reverse;
     float lineV_ = 0;            // the speed that colours the line, smoothed
-    float grip_ = 1, wet_ = 0;
 
     // session
     Phase phase_ = RUN;
     float phaseT_ = 0;
     double time_ = 0;
     float simAcc_ = 0;
-    int hint_ = 0;
-    rr::TrackLoc loc_;
-    float lapTimer_ = 0, lastLap_ = 0, bestLap_ = 0, prevS_ = 0, maxS_ = 0;
-    int laps_ = 0;
-    bool timing_ = false, lapSpoilt_ = false;
-    float offTime_ = 0, odo_ = 0;
-    int wallHits_ = 0, wheelsOff_ = 0, resets_ = 0;
-    int wheelType_[4] = {0, 0, 0, 0};
-    float wheelLat_[4] = {0, 0, 0, 0};
-    bool reverse_ = false, autopilot_ = false, headless_ = false;
-    float reverseTimer_ = 0, stuck_ = 0;
+    int resets_ = 0;
+    bool autopilot_ = false, headless_ = false;
+    float stuck_ = 0;
 
     // controls; steering: + = left, as in the simulation. The wheel's angle: clockwise, rad.
     float wheelAngle_ = 0, steerCmd_ = 0, throttleCmd_ = 0, brakeCmd_ = 0;
