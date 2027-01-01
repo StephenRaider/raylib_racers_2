@@ -489,7 +489,7 @@ mediump vec2 envBRDF(mediump float rough, mediump float NoV) {
 mediump float D_GGX(mediump vec3 n, mediump vec3 h, mediump float NoH, mediump float a) {
     mediump vec3 c = cross(n, h);
     // (NoH is cut off at 0: the crown of a tree may have its normal turned right away from the light, where c is short as well)
-    mediump float b = NoH * a, k = a / max((NoH > 0.0 ? dot(c, c) : 1.0) + b * b, 1e-6);
+    highp float b = NoH * a, k = a / max((NoH > 0.0 ? dot(c, c) : 1.0) + b * b, 1e-6);
     return min(k * k * (1.0 / PI), 65504.0);
 }
 #else
@@ -2374,7 +2374,12 @@ TextureSet flatTextureSet(Texture2D albedo, float roughness, float metalness) {
 
 void unloadTextureSet(TextureSet& t) {
     for (Texture2D* x : {&t.albedo, &t.normal, &t.orm})
-        if (x->id) UnloadTexture(*x), x->id = 0;
+        if (x->id) {
+#ifdef RR_ES3
+            packedMeans.erase(x->id);
+#endif
+            UnloadTexture(*x), x->id = 0;
+        }
 }
 
 // ---------------------------------------------------------------- renderer

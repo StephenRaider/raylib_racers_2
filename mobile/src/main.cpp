@@ -32,6 +32,7 @@ namespace {
 
 // For tests on a computer; see mobile/README.md.
 struct Args {
+    bool shots = false;
     float benchmark = 0;
     float compare = 0;
     float endurance = 0;
@@ -70,6 +71,7 @@ Args parse(int argc, char** argv) {
         else if (is("--prof")) a.prof = true;
         else if (is("--bench")) a.bench = true;
         else if (is("--compare")) a.compare = (float)std::atof(next());  // (seconds a turn)
+        else if (is("--shots")) a.shots = true;  // with --benchmark: a picture of each scene
         else if (is("--benchmark")) a.benchmark = (float)std::atof(next());  // the menu's benchmark, with so many seconds a scene
         else if (is("--endurance")) a.endurance = (float)std::atof(next());  // minutes
         else if (is("--set")) {  // name=value of the graphics level (tuneTier)
@@ -218,7 +220,7 @@ int main(int argc, char** argv) {
     Compare compare;
     Endurance endurance;
     enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK, IN_COMPARE, IN_ENDURANCE } state = IN_MENU;
-    if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.start(settings, view.get(), drive.get());
+    if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.shots = args.shots, benchmark.start(settings, view.get(), drive.get());
     view->setPicture(settings.size, settings.motionBlur), view->setPace(settings.pace);
     if (args.level >= 0) view->setLevel(args.level);
     if (args.endurance > 0) state = IN_ENDURANCE, endurance.start(view.get(), drive.get(), settings, args.endurance);

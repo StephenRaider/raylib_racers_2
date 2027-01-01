@@ -88,6 +88,15 @@ bool Benchmark::frame(UI& ui, float dt) {
         Row r{kScenes[scene_].name, fps, worst > 0 ? 1000 * slow / worst : 0, batteryTemp(), thermalStatus()};
         TraceLog(LOG_INFO, "RRGO benchmark: %-20s %5.1f fps, slowest 1%% %5.1f, battery %.1f C, heat %d", r.name.c_str(), r.fps, r.low, r.temp, r.heat);
         rows_.push_back(r);
+        if (shots) {
+            Image im = LoadImageFromScreen();
+            int size = 0;
+            if (unsigned char* png = ExportImageToMemory(im, ".png", &size)) {
+                if (FILE* f = std::fopen(TextFormat("%s/shot_%d.png", rrDataDir(), scene_ + 1), "wb")) std::fwrite(png, 1, (size_t)size, f), std::fclose(f);
+                MemFree(png);
+            }
+            UnloadImage(im);
+        }
         t_ = 0, card_ = true;
         if (++scene_ >= kCount) finish();
     } else if (out == Drive::PAUSE) stopped_ = true, finish();

@@ -46,7 +46,7 @@ without the 60 FPS cap and write `RRGO bench:` lines to the log every 5 s. `--se
 near, blur, ao, haze, reach, far, mips. `adb shell setprop debug.rrgo ""` goes back to normal.
 
 OPTIONS, BENCHMARK in the game takes the test driver through ten kinds of weather and light, 12 s each, with the picture at its full size, and lists frame
-rate, battery temperature and Android's thermal status (also in the log as `RRGO benchmark:` and in the app's `benchmark.txt`). `--benchmark 12` starts it at once.
+rate, battery temperature and Android's thermal status (also in the log as `RRGO benchmark:` and in the app's `benchmark.txt`). `--benchmark 12` starts it at once, `--shots` keeps a picture of every scene (`shot_1.png` to `shot_10.png` in the app's own folder).
 
 The benchmark, `--bench` and `--compare` run uncapped, without waiting for the screen.
 

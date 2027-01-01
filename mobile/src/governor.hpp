@@ -38,7 +38,7 @@ public:
         pace_ = pace, heavy_ = heavy, can40_ = can40, fixed_ = fixedSize;
         rate_ = pace == THIRTY || hot_ ? 30 : pace == FAST || !heavy ? 60 : can40 ? 40 : 30;
         if (fixed_) level_ = 0;
-        rateWait_ = kRateWait, upWait_ = kUpWait, trial_ = 0;
+        rateWait_ = kRateWait, upWait_ = kUpWait, trial_ = 0, from_ = -1, holdFor_ = 0;
         settle();
     }
     void full() { level_ = heat_ = 0, hot_ = false, heatWait_ = 0; start(pace_, heavy_, can40_, fixed_); }
@@ -71,18 +71,30 @@ public:
             }
             return false;
         }
-        const int last = fixed_ ? 0 : mean_ > kHardMs ? kLast : kSoft, least = fixed_ ? 0 : heatLevel();
+        holdFor_ -= dt;
+        if (pace_ == FAST && slow_ > 0.8f && from_ >= 0 && level_ >= from_ + 2) {
+            // Two steps down and no faster: the picture is not what holds the phone up (the processor, the screen's rhythm). It
+            // gets its looks back, and keeps them for a while.
+            if (mean_ > 0.97f * fromMs_ && mean_ <= kHardMs) {
+                level_ = std::max(from_, fixed_ ? 0 : heatLevel()), from_ = -1, holdFor_ = kHold;
+                settle();
+                return true;
+            }
+            from_ = level_, fromMs_ = mean_;
+        }
+        const int last = fixed_ ? 0 : mean_ > kHardMs ? kLast : holdFor_ > 0 ? level_ : kSoft, least = fixed_ ? 0 : heatLevel();
         if (level_ < least) {
             if (since_ > 2) ++level_, settle();
         } else if (slow_ > 0.8f && level_ < last) {
             if (sinceUp_ < 6) upWait_ = std::min(2 * upWait_, 60.0f);  // the last step up was one too many
             const float over = mean_ / goal;
+            if (from_ < 0) from_ = level_, fromMs_ = mean_;
             level_ = std::min(last, level_ + (over > 1.3f ? 3 : over > 1.12f ? 2 : 1));
             settle();
         } else if (slow_ > 3.0f && pace_ == EVEN && rate_ > 30) {
             setRate(lower(rate_));
         } else if (good_ > upWait_ && level_ > least) {
-            --level_, sinceUp_ = 0;
+            --level_, sinceUp_ = 0, from_ = -1;
             settle();
             return true;
         } else if (pace_ == EVEN && !hot_ && good_ > rateWait_ && level_ <= least && rate_ < 60) {
@@ -122,12 +134,12 @@ public:
     static constexpr int kSoft = 11, kLast = 14;
 
 private:
-    static constexpr float kUpWait = 4, kRateWait = 20, kHardMs = 31.5f;
+    static constexpr float kHold = 45, kUpWait = 4, kRateWait = 20, kHardMs = 31.5f;
     float step() const { return 1000.0f / rate_; }
-    // The slowest mean that is still good enough: 52 FPS in the clear, 40 in the wet and the dark (so that the slow frames of a
+    // The slowest mean that is still good enough: 51 FPS in the clear, 40 in the wet and the dark (so that the slow frames of a
     // lap stay above 30 too); at an even rate, that rate.
-    float goalMs() const { return pace_ == FAST && !hot_ ? (heavy_ ? 25.0f : 19.2f) : step() * 1.05f; }
-    int heatLevel() const { return heat_ == 0 ? 0 : heat_ == 1 ? 2 : heat_ == 2 ? 5 : 8; }
+    float goalMs() const { return pace_ == FAST && !hot_ ? (heavy_ ? 25.0f : 19.4f) : step() * 1.05f; }
+    int heatLevel() const { return heat_ == 0 ? 0 : heat_ == 1 ? 1 : heat_ == 2 ? 3 : 8; }
     int lower(int r) const { return r == 60 && can40_ ? 40 : 30; }
     void setRate(int r) { rate_ = r, trial_ = 0; settle(); }
     void settle() { mean_ = std::min(goalMs(), 1000.0f / rate_), slow_ = good_ = since_ = 0; }
@@ -137,4 +149,6 @@ private:
     int level_ = 0, rate_ = 60, heat_ = 0, heatWait_ = 0;
     float mean_ = 1000 / 60.0f, slow_ = 0, good_ = 0, since_ = 0, sinceUp_ = 99;
     float upWait_ = kUpWait, rateWait_ = kRateWait, trial_ = 0;
+    int from_ = -1;                     // the level before it began to shrink, and the mean then
+    float fromMs_ = 0, holdFor_ = 0;    // holdFor_: s in which the picture is not made smaller for speed
 };

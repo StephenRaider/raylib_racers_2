@@ -58,6 +58,14 @@ int main() {
         check(r.highest <= 2 && r.fps > 51, "52 FPS in the clear is left as it is: looks go before speed");
     }
     {
+        Governor g; Phone p{22, 0};  // 45 FPS whatever the size: the processor
+        g.start(Governor::FAST, false, false, false);
+        int full = 0, n = 0;
+        for (int k = 0; k < 300 * 45; ++k) g.frame(0.022f), ++n, full += g.level() == 0;
+        std::printf("       22 ms whatever the size: the full picture %d%% of the time\n", 100 * full / n);
+        check(full > 0.8f * n, "what a smaller picture does not speed up keeps its size");
+    }
+    {
         Governor g; Phone p{10, 14};  // 24 ms: 42 FPS
         g.start(Governor::FAST, false, false, false);
         run(g, p, 30, false);
@@ -122,9 +130,9 @@ int main() {
         Governor g; Phone p{5, 7};
         g.start(Governor::FAST, false, false, false);
         run(g, p, 60, false, [&](float) { g.heat(0.90f, 0); });
-        check(g.level() == 2, "getting warm: 6% smaller");
+        check(g.level() == 1, "getting warm: 3% smaller");
         run(g, p, 60, false, [&](float) { g.heat(0.97f, 2); });
-        check(g.level() == 5 && g.rate() == 60, "hot: 15% smaller");
+        check(g.level() == 3 && g.rate() == 60, "hot: 9% smaller");
         run(g, p, 60, false, [&](float) { g.heat(1.05f, 3); });
         check(g.level() == 8 && g.rate() == 30, "about to be throttled: an even 30");
         run(g, p, 300, false, [&](float) { g.heat(0.6f, 0); });

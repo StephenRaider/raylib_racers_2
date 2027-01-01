@@ -30,6 +30,7 @@ public:
     void start(const Settings& s, View* view, Drive* drive);
     // Draws one picture. False when it is over (the results have been closed).
     bool frame(UI& ui, float dt);
+    bool shots = false;  // keeps a picture of every scene as shot_N.png in the app's own folder
     float seconds = 12;  // for each scene, the first two of them not counted
 
 private:

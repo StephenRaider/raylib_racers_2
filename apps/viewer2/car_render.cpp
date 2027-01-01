@@ -974,6 +974,7 @@ gfx::TextureSet* CarRender::tyreSet(int kind, int role, int look, const gfx::Tex
         treadMaps(look, &n, &o);
         set->normal = LoadTextureFromImage(n);
         set->orm = LoadTextureFromImage(o);
+        set->flat = false;
         UnloadImage(n);
         UnloadImage(o);
         for (Texture2D* t : {&set->normal, &set->orm}) {

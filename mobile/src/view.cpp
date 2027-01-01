@@ -127,7 +127,7 @@ void View::adapt(float dt) {
     const bool heavy = weather_ >= W_DAMP || tod_ != T_DAY;
     if (governed_ != (int)heavy) {
         governed_ = heavy;
-        governor_.start((Governor::Pace)pace_, heavy, pace::bestHz() >= 118, size_ != 0);
+        governor_.start((Governor::Pace)pace_, heavy, pace::bestHz() >= 118 && pace::screenHz() > 0, size_ != 0);
         setQuality(quality_);
     }
     if ((heatIn_ -= dt) <= 0) {  // (Android asks not to be asked more often than every 10 s)
