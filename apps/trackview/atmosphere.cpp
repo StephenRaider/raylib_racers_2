@@ -51,7 +51,7 @@ void box(gfx::MeshBuilder& mb, Vector3 o, Vector3 ax, Vector3 ay, Vector3 az, fl
 void TrackScene::drawCutouts(gfx::Renderer& r) const {
     const Vector3 cam = r.cameraPosition();
     for (const Part& p : parts_)
-        if (p.cutout)
+        if (p.cutout && !leftOut(p))
             for (size_t i = 0; i < p.meshes.size(); ++i) {
                 const BoundingBox& b = p.boxes[i];
                 const float dx = std::max({b.min.x - cam.x, 0.0f, cam.x - b.max.x}), dz = std::max({b.min.z - cam.z, 0.0f, cam.z - b.max.z});
@@ -121,10 +121,12 @@ void TrackScene::buildLamps(const std::function<bool(Vector3, float)>& inTheWay)
     }
     auto part = [&](gfx::MeshBuilder& mb, const gfx::Material& mat) {
         Part p;
+        p.kind = kind_;
         p.meshes = mb.build();
         p.mat = mat;
         p.shadows = false;  // (a mast's own shadow by its own light: none)
         p.night = true;
+        p.kind = gfx::Lab::LAMPS;
         finishPart(p);
         if (!p.meshes.empty()) parts_.push_back(std::move(p));
     };

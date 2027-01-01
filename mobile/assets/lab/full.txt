@@ -1,0 +1,171 @@
+# What each part of the picture costs: README.md, "The lab". A test: its name | what changes.
+rounds 3
+seconds 0.8
+shots 1
+
+group light
+no lighting at all        | shader=UNLIT
+simple light              | shader=SIMPLE
+simple light and shadow   | shader=SIMPLE_SHADOW
+no sunlight               | shader=NO_SUN+NO_SHADOW
+no sun highlight          | shader=NO_SUNSPEC
+no sky light              | shader=NO_AMBIENT
+one even sky light        | shader=FLAT_AMBIENT
+no reflections            | shader=NO_REFLECTION
+no highlights at all      | shader=NO_REFLECTION+NO_SUNSPEC+NO_GLINTS
+no normal maps            | shader=NO_NORMALMAP
+no finish maps            | shader=NO_FINISHMAP
+no haze                   | shader=NO_FOG
+
+group shadow
+no shadows at all         | shader=NO_SHADOW+NO_CONTACT leave=136
+no shadow maps drawn      | leave=136
+no shadow look-up         | shader=NO_SHADOW
+no car shadow map         | leave=128 shader=NO_CARMAP
+no scenery shadow maps    | leave=8
+no contact shadow         | shader=NO_CONTACT
+no soft shadow edges      | shader=ONE_TAP
+near map every frame      | nearevery=1
+car shadow: full mesh     | carshadow=full
+car shadow: a box         | carshadow=box
+car map 512               | carmap=512
+car map 2048              | carmap=2048
+near map 1024             | nearmap=1024
+near map 4096             | nearmap=4096
+near shadows to 60 m      | nearradius=60
+near shadows to 200 m     | nearradius=200
+
+group things
+no cars                   | leave=4
+car without wheels        | carparts=1
+car without driver        | carparts=2
+no road                   | hide=road+paint
+no ground                 | hide=ground+farland
+no near ground            | hide=ground
+no far land               | hide=farland
+no trees                  | hide=trees
+no barriers and fences    | hide=barriers
+no stands and structures  | hide=structures
+no buildings              | hide=buildings+glass
+no spectators             | hide=crowd
+no signs                  | hide=signs
+no kerbs                  | hide=kerbs
+no small things           | hide=props+lamps
+no painted marks          | hide=marks
+no skid marks             | marks=0
+no sky                    | sky=0
+no scenery                | leave=2 hide=trees
+nothing in 3D             | leave=22 hide=trees marks=0 display=0
+all hidden things drawn   | leave=64
+
+group pictures
+flat colours              | shader=FLATCOL
+colour pictures only      | shader=NO_NORMALMAP+NO_FINISHMAP
+plain road and land       | shader=PLAINROAD+PLAINLAND
+one-texel pictures        | texture=1x1
+half-size pictures        | level=1
+quarter-size pictures     | level=2
+smaller levels on         | mips=1
+smaller levels off        | mips=0
+anisotropy 1              | mips=1 aniso=1
+anisotropy 2              | mips=1 aniso=2
+anisotropy 8              | mips=1 aniso=8
+
+group after
+no edge smoothing         | msaa=1
+edge smoothing 2x         | msaa=2
+no motion blur            | blur=0
+no bloom                  | bloom=0
+no colour grade           | flattone=1
+no vignette               | vignette=0
+plain enlarging           | sharpen=0
+no display                | display=0
+with occlusion            | ao=1
+with haze blur            | hazeblur=1
+64-bit light              | compact=0
+none of the after-effects | blur=0 bloom=0 flattone=1 sharpen=0
+
+group size
+picture 100%              | scale=100
+picture 90%               | scale=90
+picture 80%               | scale=80
+picture 70%               | scale=70
+picture 60%               | scale=60
+picture 50%               | scale=50
+picture 25%               | scale=25
+picture 5%                | scale=5
+picture 50% no smoothing  | scale=50 msaa=1
+
+group wet
+no wet road               | shader=NO_WET
+no wet reflections        | shader=NO_WETMIRROR
+no spray                  | spray=0
+no falling rain           | rain=0
+no halos                  | halos=0
+no spray, rain, halos     | spray=0 rain=0 halos=0
+no wet road and no spray  | shader=NO_WET spray=0 rain=0 halos=0
+none of the weather       | leave=256
+
+group night
+no lamp highlights        | shader=NO_GLINTS
+no lamp shadows           | shader=NO_FAN
+no lamp fill light        | shader=NO_FLOOD
+no lamps in the shader    | shader=NO_GLINTS+NO_FAN+NO_FLOOD
+no halos                  | halos=0
+1 light                   | lights=1
+2 lights                  | lights=2
+4 lights                  | lights=4
+8 lights                  | lights=8
+12 lights                 | lights=12
+16 lights                 | lights=16
+24 lights                 | lights=24
+1 light, no lamp shadows  | lights=1 shader=NO_FAN
+12 lights, no lamp shadows | lights=12 shader=NO_FAN
+24 lights, no lamp shadows | lights=24 shader=NO_FAN
+12 lights, no highlights  | lights=12 shader=NO_GLINTS
+none of the weather       | leave=256
+
+group density
+near detail 50%           | reach=0.4
+near detail 75%           | reach=0.64
+near detail 130%          | reach=1.1
+near detail 200%          | reach=1.7
+far trees 50%             | far=0.5
+far trees 25%             | far=0.25
+
+# From next to nothing upwards, one part after another.
+group adding
+1 road and land only      | shader=UNLIT+FLATCOL leave=156 hide=trees+barriers+structures+buildings+glass+crowd+signs+props+kerbs+lamps+marks marks=0 blur=0 bloom=0 flattone=1 sharpen=0 msaa=1 display=0 sky=0
+2 + all things            | shader=UNLIT+FLATCOL leave=136 blur=0 bloom=0 flattone=1 sharpen=0 msaa=1 display=0
+3 + pictures              | shader=UNLIT leave=136 blur=0 bloom=0 flattone=1 sharpen=0 msaa=1 display=0
+4 + simple light          | shader=SIMPLE leave=136 blur=0 bloom=0 flattone=1 sharpen=0 msaa=1 display=0
+5 + full light            | shader=NO_SHADOW+NO_CONTACT leave=136 blur=0 bloom=0 flattone=1 sharpen=0 msaa=1 display=0
+6 + shadows               | blur=0 bloom=0 flattone=1 sharpen=0 msaa=1 display=0
+7 + edge smoothing        | blur=0 bloom=0 flattone=1 sharpen=0 display=0
+8 + after-effects         | display=0
+
+group few
+no lighting at all        | shader=UNLIT
+no shadows at all         | shader=NO_SHADOW+NO_CONTACT leave=136
+no trees                  | hide=trees
+no cars                   | leave=4
+no scenery                | leave=2 hide=trees
+no edge smoothing         | msaa=1
+none of the after-effects | blur=0 bloom=0 flattone=1 sharpen=0
+none of the weather       | leave=256
+picture 50%               | scale=50
+picture 5%                | scale=5
+
+# Which effects make each other worse.
+group together
+no wet road, no lamps     | shader=NO_WET+NO_GLINTS+NO_FAN+NO_FLOOD
+no lamps, no smoothing    | shader=NO_GLINTS+NO_FAN+NO_FLOOD msaa=1
+no wet road, no smoothing | shader=NO_WET msaa=1
+no weather, no smoothing  | leave=256 msaa=1
+no weather, no shadows    | leave=392 shader=NO_SHADOW+NO_CONTACT
+
+place day          weather=0 time=0 s=600 : light shadow things pictures after size density adding
+place night        weather=0 time=2 s=600 : light night shadow after size adding together
+place rain_night   weather=4 time=2 s=600 : light night wet shadow after size together
+place rain_day     weather=4 time=0 s=600 : light wet shadow after size together
+place overcast     weather=2 time=0 s=600 : few

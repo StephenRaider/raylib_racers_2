@@ -849,6 +849,7 @@ void TrackScene::buildRoad(unsigned seed) {
 
     auto part = [&](gfx::MeshBuilder& mb, gfx::Material mat, bool shadows) {
         Part p;
+        p.kind = kind_;
         p.meshes = mb.build();
         p.mat = mat;
         p.shadows = shadows;
@@ -857,7 +858,9 @@ void TrackScene::buildRoad(unsigned seed) {
     gfx::Material mRoad = groundMaterial(2, tarmac_, 1.9f, {0.106f, 0.101f, 0.095f});
     mRoad.depthBias = 1.0f;
     mRoad.normalStrength = 0.35f;
+    kind_ = gfx::Lab::ROAD;
     part(road, mRoad, true);
+    kind_ = gfx::Lab::PAINT;
 
     gfx::Material mPaint = groundMaterial(4, tarmac_, 2.5f, {0.56f, 0.56f, 0.545f});
     mPaint.depthBias = 3.0f;
@@ -874,6 +877,7 @@ void TrackScene::buildRoad(unsigned seed) {
     mKerb.depthBias = 2.0f;
     mKerb.roughness = 0.6f;
     mKerb.grime = 1.0f;  // worn: dust, rubber and grit
+    kind_ = gfx::Lab::KERBS;
     for (size_t k = 0; k < kerbs.size(); ++k) {
         mKerb.tint = kerbCols[k];
         part(kerbs[k], mKerb, true);
@@ -883,6 +887,7 @@ void TrackScene::buildRoad(unsigned seed) {
     mWall.layer[0] = &concrete_;
     mWall.scale[0] = 3.0f;
     mWall.tint = {0.9f, 0.9f, 0.88f};
+    kind_ = gfx::Lab::BARRIERS;
     part(walls, mWall, true);
 
     gfx::Material mArmco;
@@ -896,6 +901,7 @@ void TrackScene::buildRoad(unsigned seed) {
     gfx::Material mApron = groundMaterial(3, tarmac_, 2.9f, {0.142f, 0.133f, 0.120f});  // paler, older
     mApron.depthBias = 1.0f;
     mApron.normalStrength = 0.6f;
+    kind_ = gfx::Lab::ROAD;
     part(apron, mApron, true);
 
     part(skirt, landMat_, false);
@@ -1364,11 +1370,13 @@ void TrackScene::buildTerrain(unsigned seed) {
 #endif
     nearP.mat = nearMat;
     nearP.shadows = true;
+    nearP.kind = gfx::Lab::GROUND;
     parts_.push_back(std::move(nearP));
     Part farP;
     farP.meshes = emitGrid(F, 128, nullptr, nullptr, nullptr, 1, false, &farErr, nullptr, &farUnder);
     farP.mat = farMat;
     farP.shadows = false;
+    farP.kind = gfx::Lab::FARLAND;
     parts_.push_back(std::move(farP));
 }
 
@@ -1907,8 +1915,10 @@ void TrackScene::buildProps(const std::string&) {
     mSlab.depthBias = 1.0f;
     mSlab.detile = true;
     Part p;
+    p.kind = kind_;
     p.meshes = slab.build();
     p.mat = mSlab;
+    p.kind = gfx::Lab::ROAD;
     p.shadows = false;
     if (!p.meshes.empty()) parts_.push_back(std::move(p));
 }
@@ -1993,7 +2003,7 @@ void TrackScene::drawShadows(gfx::Renderer& r, int slice, int slices) const {
     const Vector3 cam = r.cameraPosition();
     const bool far = r.cascade() == 1;
     for (const Part& p : parts_) {
-        if (!p.shadows || p.cutout || (p.night && !lampsOn_) || (p.maxDist > 0 && far)) continue;
+        if (!p.shadows || p.cutout || (p.night && !lampsOn_) || (p.maxDist > 0 && far) || leftOut(p)) continue;
         // the ground casts from a little below itself: its gentle slopes would otherwise shade themselves in stripes
         const Matrix at = p.mat.ground ? MatrixTranslate(0, far ? -1.5f : -0.35f, 0) : MatrixIdentity();
         gather(p, 0, cam, far, false, slice, slices, [&](Vector3 c, Vector3 h) { return r.inShadowView(c, h); });
@@ -2025,7 +2035,7 @@ void TrackScene::draw(gfx::Renderer& r) const {
     for (int late = 0; late < 2; ++late) {
         for (int i : order_) {
             const Part& p = parts_[i];
-            if (p.late != (late == 1) || p.cutout || (p.night && !lampsOn_)) continue;
+            if (p.late != (late == 1) || p.cutout || (p.night && !lampsOn_) || leftOut(p)) continue;
             gather(p, p.maxDist, cam, false, !p.mat.decal && p.mat.alphaCut <= 0, 0, 1, [&](Vector3 c, Vector3 h) { return r.inView(c, h) && !hides(c, h, p.mat.ground > 0); });
             r.draw(p.geo, ranges_[0], p.mat);
             r.draw(p.geoLod, ranges_[1], p.mat);

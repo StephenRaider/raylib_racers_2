@@ -327,10 +327,13 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
     const std::vector<Part>* const from[kSolids] = {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &head_parts_};
     for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_, &head_parts_}) makeCoarse(*list);
     for (int k = 0; k < kSolids; ++k) solidCoarse_[k] = solidOf(*from[k], true);
-#if !defined(RR_ES3)  // (phones never draw it, see drawShadow)
-    for (int k = 0; k < kSolids; ++k) solid_[k] = solidOf(*from[k], false);
-    for (Mesh& m : solidOf(driver_parts_, false)) solid_[kBody].push_back(m);
+#if defined(RR_ES3)
+    if (gfx::gLab)  // (else phones never draw it, see drawShadow)
 #endif
+    {
+        for (int k = 0; k < kSolids; ++k) solid_[k] = solidOf(*from[k], false);
+        for (Mesh& m : solidOf(driver_parts_, false)) solid_[kBody].push_back(m);
+    }
     for (Mesh& m : solidOf(driver_parts_, true)) solidCoarse_[kBody].push_back(m);
     ++sidewallUsers;
     return true;
@@ -1216,24 +1219,34 @@ void CarRender::draw(gfx::Renderer& r) const {
         if (!far) r.draw(p.mesh, p.mat, at);
         else if (p.coarse.vaoId) r.draw(p.coarse, p.mat, at);
     };
-    for (const Part& p : body_parts_) part(p, body_);
-    for (const Part& p : steer_parts_) part(p, MatrixMultiply(steerM_, body_));
-    for (const Part& p : driver_parts_) part(p, body_);
-    for (const Part& p : head_parts_) part(p, MatrixMultiply(headM_, body_));
-    if (!far) {
+    const int out = gfx::lab.carParts;
+    if (!(out & 4))
+        for (const Part& p : body_parts_) part(p, body_);
+    if (!(out & 2)) {
+        for (const Part& p : steer_parts_) part(p, MatrixMultiply(steerM_, body_));
+        for (const Part& p : driver_parts_) part(p, body_);
+        for (const Part& p : head_parts_) part(p, MatrixMultiply(headM_, body_));
+    }
+    if (!far && !(out & 2)) {
         for (const Part& p : hand_parts_) part(p, MatrixMultiply(steerM_, body_));
         for (int k = 0; k < 2; ++k)
             for (const Part& p : arm_parts_[k]) part(p, MatrixMultiply(armM_[k], body_));
     }
-    for (const Part& p : drs_parts_) part(p, MatrixMultiply(drsM_, body_));
-    for (int i = 0; i < 4; ++i)
+    if (!(out & 4))
+        for (const Part& p : drs_parts_) part(p, MatrixMultiply(drsM_, body_));
+    for (int i = 0; i < 4 && !(out & 1); ++i)
         for (const Part& p : wheel_parts_[wheels_[i].front ? 0 : 1]) part(p, wheel_[i]);
 }
 
 void CarRender::drawShadow(gfx::Renderer& r) const {
+    if (gfx::lab.carShadow == 2) {  // (to measure: a box in place of the car)
+        static const Mesh box = GenMeshCube(1.5f, 0.5f, 4.6f);
+        r.drawShadow(box, MatrixMultiply(MatrixTranslate(0, 0.35f, 0), body_));
+        return;
+    }
     auto all = [&](int k, const Matrix& at) {
 #if defined(RR_ES3)
-        const bool fine = false;  // (a phone's map of the car has 2.3 cm texels, and the coarse copy 2 cm cells)
+        const bool fine = gfx::lab.carShadow == 1;  // (a phone's map of the car has 2.3 cm texels, and the coarse copy 2 cm cells)
 #else
         const bool fine = r.cascade() == gfx::Renderer::kCarCascade;  // (cascade 0 has 5 cm texels)
 #endif

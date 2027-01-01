@@ -62,7 +62,7 @@ if(ANDROID)
 endif()
 
 set(RR_MOBILE_SRC
-  src/main.cpp src/view.cpp src/platform.cpp src/assist.cpp src/benchmark.cpp src/check_hidden.cpp src/conditions.cpp src/drive.cpp src/endurance.cpp src/feel.cpp src/hud.cpp src/loading.cpp src/menu.cpp src/pacer.cpp src/settings.cpp src/shapes.cpp src/sim.cpp src/tyre_sound.cpp src/tyres.cpp src/ui.cpp)
+  src/main.cpp src/view.cpp src/platform.cpp src/assist.cpp src/benchmark.cpp src/check_hidden.cpp src/conditions.cpp src/drive.cpp src/endurance.cpp src/feel.cpp src/hud.cpp src/lab.cpp src/loading.cpp src/menu.cpp src/pacer.cpp src/settings.cpp src/shapes.cpp src/sim.cpp src/tyre_sound.cpp src/tyres.cpp src/ui.cpp)
 # RR2's renderer and sound, as the desktop has them (RR_ES3: their few differences on phones)
 set(A ${RR_ROOT}/apps)
 list(APPEND RR_MOBILE_SRC
@@ -72,6 +72,10 @@ list(APPEND RR_MOBILE_SRC
   ${A}/viewer/effects.cpp ${A}/viewer/liveries.cpp
   ${A}/viewer/engine_sound.cpp ${A}/viewer/surface_sound.cpp ${A}/viewer/race_audio.cpp)
 
+option(RR_PROFILE "A build for measuring: a LAB button on the track" OFF)
+if(RR_PROFILE)
+  add_compile_definitions(RR_PROFILE=1)
+endif()
 if(ANDROID)
   add_library(rr_mobile SHARED ${RR_MOBILE_SRC})
   set_target_properties(rr_mobile PROPERTIES OUTPUT_NAME main)

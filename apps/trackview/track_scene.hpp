@@ -102,8 +102,11 @@ private:
         bool late = false;               // drawn after the trees (blended: painted ground)
         bool cutout = false;             // drawn by drawCutouts() (fence mesh)
         bool night = false;              // drawn only while the lamps are on
+        int kind = gfx::Lab::PROPS;      // (to leave out some of it: gfx::lab.hide)
     };
     std::vector<Part> parts_;
+    int kind_ = gfx::Lab::PROPS;         // what the parts being built are
+    static bool leftOut(const Part& p) { return gfx::lab.hide >> p.kind & 1; }
     gfx::TextureSet tarmac_, asphaltWorn_, concrete_, turf_, gravel_, earth_, metal_;
     bool lampsOn_ = false, lampsBuilt_ = false;
     void poolLight();

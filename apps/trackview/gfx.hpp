@@ -4,6 +4,7 @@
 // a shadow-casting sun, metallic-roughness materials and ACES tone mapping.
 // Nothing here knows about tracks or cars.
 #include <cmath>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,8 @@ extern bool gSmokeHalf;        // smoke without rain: at half size and less of i
 extern bool gCloudTex;         // before Renderer::init: the clouds' noise from a texture (false: worked out, to compare)
 extern bool gSafe;             // before Renderer::init: only the plainest ways of OpenGL, for a chip that shows nonsense
 extern std::string gTrouble;   // what its compiler said against our shaders (nothing, if all is well)
+extern int gTroubles;           // how often
+extern bool gLab;               // measuring (set before the cars are loaded): they keep their full shadow meshes too
 extern bool gHalf, gKinds;  // for measuring, before Renderer::init: false: shaders in full precision; one scene shader for all materials
 // (every extra sample of a slanting texture is paid for on a phone; few are seen on its small screen)
 inline TextureFilter aniso(TextureFilter f) { return gDetail <= 1 && f > TEXTURE_FILTER_ANISOTROPIC_4X ? TEXTURE_FILTER_ANISOTROPIC_4X : f; }
@@ -43,7 +46,35 @@ void report();                // prints the averages and each section's worst fr
 void draw(long long triangles);  // called for every draw, material change and buffer upload
 void bind();
 void upload(long long bytes);
+// Phones: the graphics chip's own time for each render pass (EXT_disjoint_timer_query). pass() ends the running one, null: none.
+bool passTimers(bool on);     // false: the chip has none
+void pass(const char* name);
+struct Pass { const char* name; double ms; long frames; };
+const std::vector<Pass>& passes();  // added up since passTimers(true)
 }  // namespace prof
+
+// For finding out what costs what (mobile/src/lab.cpp): everything here stands at "as the game is".
+struct Lab {
+    enum Kind { ROAD, PAINT, KERBS, BARRIERS, GROUND, FARLAND, STRUCTURES, PROPS, SIGNS, CROWD, GLASS, BUILDINGS, MARKS, LAMPS, KINDS };
+    unsigned hide = 0;        // kinds of scenery, 1 << Kind
+    std::string shader;       // changes to the scene's shader (labShader in gfx.cpp), space between them
+    int texture = 0;          // 1: a single texel in place of every surface's pictures
+    int level = 0;            // leave out so many of the largest levels of the surfaces' pictures
+    int mips = -1, aniso = -1;  // the surfaces' pictures: 0/1 with their smaller levels; samples
+    int carShadow = 0;        // what the car casts its shadow with: 0 its coarse copy, 1 the full mesh, 2 a box
+    int carParts = 0;         // left out: 1 wheels, 2 driver and steering wheel, 4 body
+    int onlyCar = -1, notCar = -1;  // whose car alone is drawn, whose is not
+    float nearRadius = 110;   // how far the near shadow map reaches, m
+    int shadowMap[3] = {0, 0, 0};   // the maps' sides (0: as set up)
+    float motion = 0;         // m the camera moved since the last picture, when it stands still
+    bool noSky = false, noMarks = false, noSpray = false, noHalos = false, noRain = false;
+    float bloom = -1, grade = -1, vignette = -1;  // < 0: as the weather asks
+    bool flatTone = false;    // no colour at all after the tone curve
+};
+extern Lab lab;
+// What a frame drew, by part: 0 shadow maps, 1 the picture, 2 whatever else. For the same.
+struct Counts { long long draws[3] = {}, tris[3] = {}, materials = 0, lights = 0, footprints = 0; };
+extern Counts counts;
 
 #if defined(RR_ES3)
 struct Drawn { long long tris = 0, calls = 0, instanced = 0; };  // of static scenery, and instanced triangles, since last cleared (for tests)
@@ -441,6 +472,12 @@ private:
     bool sweep_ = false;           // lookFrom() was called for this frame
     float sweepRadius_ = 0, lowest_ = 0;
     Vector3 sweepSun_{};
+    int plainRes_[kMaps] = {};
+#if defined(RR_ES3)
+public:
+    void sizeShadowMaps();  // by gfx::lab.shadowMap, before the frame's shadow passes
+private:
+#endif
     void openShadowMap(int map, Vector3 focus, float radius, bool clear);
     bool carCascadeLive_ = false;  // cascade 2 was drawn for this frame
     int msaa_ = 4;
@@ -499,6 +536,10 @@ private:
     void loadScenePrograms(bool weather);
 #if defined(RR_ES3)
     bool warm_[2] = {};
+    struct Programs { Shader pbr[2][kProgs]{}; Locs plain[kProgs]{}, wet[kProgs]{}; bool warm[2] = {}; };
+    std::map<std::string, Programs> labPrograms_;  // (gfx::lab.shader)
+    std::string labNow_;
+    void useLab();
     void warmPrograms();
 #endif
     bool weatherOn_ = false;       // this frame's programs

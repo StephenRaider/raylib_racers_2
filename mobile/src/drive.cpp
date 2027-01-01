@@ -247,6 +247,7 @@ void Drive::publish(float ahead) {
     c.collisions = wallHits_;
     c.lapsDone = laps_;
     view_->race.setPracticeTime(time_ + ahead);
+    if (others) others();
 }
 
 // ---------------------------------------------------------------- frame
@@ -326,6 +327,15 @@ Drive::Out Drive::frame(UI& ui, float dtReal) {
     ui.end2D();
     camNote_ -= dt;
     return out;
+}
+
+void Drive::frozen(UI& ui, bool display) {
+    view_->frame();
+    if (!display) return;
+    gfx::prof::pass("enlarging, display");
+    ui.begin2D();
+    drawHud(ui, 0);
+    ui.end2D();
 }
 
 void Drive::still(UI& ui) {

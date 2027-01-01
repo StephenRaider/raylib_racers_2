@@ -50,6 +50,8 @@ bool gSmokeTest = false;
 int gDetail = 2;
 bool gHalf = true, gKinds = true, gSafe = false, gCloudTex = true, gSmokeHalf = true;
 std::string gTrouble;
+int gTroubles = 0;
+bool gLab = false;
 #endif
 std::function<void(const char*)> loadTick;
 
@@ -98,6 +100,7 @@ typedef void (*InvalidateFn)(unsigned, int, const unsigned*);
 typedef void (*TexMsFn)(unsigned, unsigned, unsigned, unsigned, int, int);
 TexMsFn framebufferTexture2DMultisample;  // (EXT_multisampled_render_to_texture; null without it)
 InvalidateFn invalidateFramebuffer;  // (a tile renderer need not write out what nobody reads)
+bool timers = false;                  // (EXT_disjoint_timer_query)
 bool clearInstead = false;            // (what will be drawn over is cleared, not invalidated)
 #endif
 typedef void (*BufferDataFn)(unsigned, ptrdiff_t, const void*, unsigned);
@@ -142,6 +145,7 @@ bool load() {
         const char* e = (const char*)getStringi(0x1F03 /* EXTENSIONS */, (unsigned)i);
         if (e && !std::strcmp(e, "GL_EXT_multisampled_render_to_texture")) one = true;
         if (e && !std::strcmp(e, "GL_EXT_multisampled_render_to_texture2")) two = true;  // (depth textures too)
+        if (e && !std::strcmp(e, "GL_EXT_disjoint_timer_query")) timers = true;
         if (e && !std::strcmp(e, "GL_KHR_texture_compression_astc_ldr")) astc = compressedTexImage2D != nullptr;
         if (e && !std::strcmp(e, "GL_EXT_texture_compression_astc_decode_mode")) astcDecodeMode = true;
     }
@@ -1899,6 +1903,7 @@ Shader loadProgram(const char* vs, const char* fs) {
     const bool ok = s.id && s.id != rlGetShaderIdDefault();
     if (!ok) s = LoadShaderFromMemory(nullptr, nullptr);
     TraceLog(LOG_WARNING, "RRGO: shader trouble %d, %s: %s", ++n, ok ? "full precision works" : "FAILED", why.c_str());
+    gTroubles = n;
     if (n <= 6) gTrouble += std::string(ok ? "(full precision works) " : "(failed) ") + why.substr(0, 300) + "\n";
     return s;
 }
@@ -1941,6 +1946,48 @@ void swapIn(std::string& s, const std::string& from, const std::string& to) {
     if (at == std::string::npos) TraceLog(LOG_ERROR, "RRGO: the scene shader has no \"%s\"", from.c_str());
     else s.replace(at, from.size(), to);
 }
+// gfx::lab.shader: words, each of which takes something out of the scene's shader (or puts something simpler in), so that what it
+// costs is gone altogether, tests and texture reads too.
+struct LabEdit { const char* word; const char* from; const char* to; };
+const LabEdit kLabEdits[] = {
+    {"UNLIT", "    mediump float grimeDust = 0.0;", "    finalColor = vec4(albedo, decal != 0 ? fragColor.a * texture(albedo0, fragUV / layerScale.x).a : outAlpha); if (albedo.r > -1.0) return;\n    mediump float grimeDust = 0.0;"},
+    {"SIMPLE", "    mediump float grimeDust = 0.0;", "    finalColor = vec4(albedo * (sh[0] * 0.282095 * 3.14 + sunColor * max(dot(normalize(fragNormal), sunDir), 0.0)) / 3.14159, decal != 0 ? fragColor.a * texture(albedo0, fragUV / layerScale.x).a : outAlpha); if (albedo.r > -1.0) return;\n    mediump float grimeDust = 0.0;"},
+    {"SIMPLE_SHADOW", "    mediump float grimeDust = 0.0;", "    finalColor = vec4(albedo * (sh[0] * 0.282095 * 3.14 + sunColor * max(dot(normalize(fragNormal), sunDir), 0.0) * shadow(normalize(fragNormal))) / 3.14159, decal != 0 ? fragColor.a * texture(albedo0, fragUV / layerScale.x).a : outAlpha); if (albedo.r > -1.0) return;\n    mediump float grimeDust = 0.0;"},
+    {"FLATCOL", "    bool detail = camDist < 90.0;\n#ifdef ROAD", "    bool detail = false;\n    s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.8, 0.0), s.albedo = ground != 0 ? layerMean[0] : vec3(0.22);\n#if 1\n#elif defined(ROAD)"},
+    {"PLAINROAD", "    if (ground == 4) groundPaint(camDist, s);\n    else groundTarmac(camDist, s);", "    s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.9, 0.0), s.albedo = layerMean[0] * grain(albedo0, fragUV / layerScale.x, layerTint[0], 0.45);"},
+    {"PLAINLAND", "    if (ground == 1) groundLand(camDist, s);", "    if (ground == 1) s.n = vec3(0.0, 0.0, 1.0), s.orm = vec3(1.0, 0.95, 0.0), s.albedo = layerMean[0] * grain(albedo0, fragPos.xz / layerScale.x, layerTint[0], 1.0);"},
+    {"NO_NORMALMAP", "s.n += (detail ? texture(nm, uv).rgb * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0)) * w;", "s.n.z += w;"},
+    {"NO_NORMALMAP", "        bool near = dist < 40.0;", "        bool near = false;"},
+    {"NO_NORMALMAP", "        if (dist < 30.0) s.n.xy =", "        if (false) s.n.xy ="},
+    {"NO_FINISHMAP", "    s.orm += texture(o, uv).rgb * w;", "    s.orm += vec3(1.0, 0.8, 0.0) * w;"},
+    {"NO_FINISHMAP", "    if (ormMap != 0) finish = texture(o, uv).rgb;", "    finish = vec3(1.0, 0.8, 0.0);"},
+    {"NO_SHADOW", "? shadow(Ng) : 0.0;", "? 1.0 : 0.0;"},
+    {"NO_CARMAP", "    if (carShadow != 0) {", "    if (false) {"},
+    {"ONE_TAP", "    if (rim >= 1.0) return 1.0;", "    if (rim >= 0.0) return rim >= 1.0 ? 1.0 : texture(map, vec3(p.xy, p.z - bias));"},
+    {"NO_CONTACT", "blobCount > 0 ? carOcclusion(N) : vec2(1.0);", "vec2(1.0);"},
+    {"NO_SUNSPEC", "    vec3 spec = D_GGX(n, H, NoH, a) * V_Smith(NoV, NoL, a) * F;", "    vec3 spec = vec3(0.0);"},
+    {"NO_SUNSPEC", "    float cc = clearcoat * D_GGX(n, H, NoH, ac) * V_Smith(NoV, NoL, ac) * Fc;", "    float cc = 0.0;"},
+    {"NO_SUN", "    col += (kd + spec) * (1.0 - clearcoat * Fc) * sunC * NoL * sh + cc * sunC * NoL * sh;", ""},
+    {"NO_REFLECTION", "(rough > 0.8 ? blurred / PI * specScale : clearcoat > 0.0 ? carMirror(R, rough, road) : prefiltered(R, rough))", "(E / PI)"},
+    {"NO_REFLECTION", "        mediump vec3 c = carMirror(reflect(-V, Ng), ccRough, road);", "        mediump vec3 c = E / PI;"},
+    {"FLAT_AMBIENT", "    n = skyRotate(n);\n    mediump float x = n.x, y = n.y, z = n.z;", "    return sh[0] * 0.282095;\n    mediump float x = n.x, y = n.y, z = n.z;"},
+    {"NO_AMBIENT", "    col += amb;", ""},
+    {"NO_FOG", "    col = mix(col, fogCol, fog);", ""},
+    {"NO_WET", "    if (wet.x <= 0.0 || clearcoat", "    if (wet.x > -1.0 || clearcoat"},
+    {"NO_GLINTS", "    if (lightCount > 0 && film <= 0.05", "    if (false && film <= 0.05"},
+    {"NO_GLINTS", "    if (lightCount > 0 && (film > 0.05", "    if (false && (film > 0.05"},
+    {"NO_FAN", "camDist < 160.0 ? lampShade() : 1.0;", "camDist < 160.0 ? 1.0 : 1.0;"},
+    {"NO_WETMIRROR", "    if (film > 0.0) envSpec = wetMirror", "    if (false) envSpec = wetMirror"},
+    {"NO_FLOOD", "    mediump vec3 fillE = floodFill.rgb", "    mediump vec3 fillE = vec3(0.0); // floodFill.rgb"},
+};
+std::string labShader(std::string s) {
+    std::stringstream words(lab.shader);
+    for (std::string w; words >> w;)
+        for (const LabEdit& e : kLabEdits)
+            if (w == e.word)
+                if (const size_t at = s.find(e.from); at != std::string::npos) s.replace(at, std::strlen(e.from), e.to);  // (some are not in every program)
+    return s;
+}
 std::string kindVS(int kind) {
     std::string s = std::string(kCardVS) + (kind == 1 ? kPbrInstVS : kPbrVS);
     // (as the pixel shader reads them: less to write and to fetch for each vertex)
@@ -1959,7 +2006,7 @@ std::string kindFS(int kind, bool weather) {
         swapIn(s, "uniform " + type + n + ";", "const " + type + n + " = " + (whole ? "0;" : "0.0;"));
     }
     if (kind == 3) swapIn(s, "uniform int ground;", "const int ground = 1;");
-    return s;
+    return labShader(s);
 }
 #endif
 
@@ -2132,6 +2179,7 @@ struct Section {
     long long trisNow = 0, trisMax = 0;
 };
 bool on = false;
+int part = 2;  // (Counts)
 std::vector<Section> secs;
 int cur = -1;
 Clock::time_point t0;
@@ -2176,11 +2224,74 @@ void collect(GpuFrame& g) {
 }  // namespace
 
 void draw(long long triangles) {
+    ++counts.draws[part], counts.tris[part] += triangles;
     if (cur < 0) return;
     ++secs[cur].draws, secs[cur].tris += triangles, secs[cur].trisNow += triangles;
 }
-void bind() { if (cur >= 0) ++secs[cur].binds; }
+void bind() { ++counts.materials; if (cur >= 0) ++secs[cur].binds; }
 void upload(long long bytes) { if (cur >= 0) secs[cur].bytes += bytes; }
+
+// Each pass from its first draw to its last. The answers are read some frames later, so that nothing waits for them.
+namespace {
+typedef void (*QueryUiFn)(unsigned, unsigned, unsigned*);
+typedef void (*IntFn)(unsigned, int*);
+struct Asked { unsigned q = 0; int pass = -1; };
+constexpr int kAsked = 160;
+Asked asked[kAsked];
+int askNext = 0, askOld = 0, askOpen = -1;
+std::vector<Pass> passList;
+bool timing = false;
+constexpr unsigned kElapsed = 0x88BF;
+void answers(bool all) {
+    static const auto get = (QueryUiFn)glfwGetProcAddress("glGetQueryObjectuiv");
+    static const auto integer = (IntFn)glfwGetProcAddress("glGetIntegerv");
+    int broken = 0;
+    if (askOld != askNext) integer(0x8FBB /* GPU_DISJOINT_EXT */, &broken);  // (the clock changed on the way: these are worth nothing)
+    while (askOld != askNext) {
+        unsigned ready = 0, ns = 0;
+        get(asked[askOld].q, 0x8867 /* QUERY_RESULT_AVAILABLE */, &ready);
+        if (!ready && !all) return;
+        get(asked[askOld].q, 0x8866, &ns);
+        if (!broken) passList[asked[askOld].pass].ms += ns * 1e-6, ++passList[asked[askOld].pass].frames;
+        askOld = (askOld + 1) % kAsked;
+    }
+}
+}  // namespace
+bool passTimers(bool yes) {
+#if defined(RR_ES3)
+    static int has = -1;
+    if (has < 0) {
+        has = gl::timers ? 1 : 0;
+        gl::genQueries = (gl::GenFn)glfwGetProcAddress("glGenQueries"), gl::beginQuery = (gl::BindFn)glfwGetProcAddress("glBeginQuery"), gl::endQuery = (gl::CapFn)glfwGetProcAddress("glEndQuery");
+        if (!gl::genQueries || !gl::beginQuery || !gl::endQuery) has = 0;
+        if (has)
+            for (Asked& a : asked) gl::genQueries(1, &a.q);
+    }
+    if (!has) return false;
+    if (!yes) pass(nullptr);
+    if (yes) answers(true), passList.clear();
+    timing = yes;
+    if (!yes) answers(true);
+    return true;
+#else
+    (void)yes;
+    return false;
+#endif
+}
+void pass(const char* name) {
+    if (!timing) return;
+    rlDrawRenderBatchActive();
+    if (askOpen >= 0) gl::endQuery(kElapsed), askOpen = -1;
+    answers(false);
+    if (!name || (askNext + 1) % kAsked == askOld) return;
+    int k = 0;
+    while (k < (int)passList.size() && std::strcmp(passList[k].name, name)) ++k;
+    if (k == (int)passList.size()) passList.push_back({name, 0, 0});
+    asked[askNext].pass = k;
+    gl::beginQuery(kElapsed, asked[askNext].q);
+    askOpen = askNext, askNext = (askNext + 1) % kAsked;
+}
+const std::vector<Pass>& passes() { return passList; }
 
 void enable() {
     on = true;
@@ -2288,6 +2399,9 @@ void report() {
     for (const Slow& w : slowest) say("bench: slow frame %5ld %7.1f ms:%s\n", w.frame, w.ms, w.what.c_str());
 }
 }  // namespace prof
+
+Lab lab;
+Counts counts;
 
 // ---------------------------------------------------------------- textures
 
@@ -2683,6 +2797,7 @@ bool Renderer::init(int width, int height, std::string* err, int msaa) {
         d->uvScale = GetShaderLocation(*sh, "uvScale");
     }
 
+    for (int c = 0; c < kMaps; ++c) plainRes_[c] = shadowRes_[c];
     // Sun shadow map: a depth texture.
     for (int c = 0; c < kMaps; ++c) {
         shadowFbo_[c] = rlLoadFramebuffer();
@@ -3228,6 +3343,26 @@ bool Renderer::beginWholeShadows(const std::function<std::vector<BoundingBox>()>
     return true;
 }
 
+#if defined(RR_ES3)
+void Renderer::sizeShadowMaps() {
+    for (int c = 0; c < kCascades; ++c) {
+        const int want = lab.shadowMap[c] ? lab.shadowMap[c] : plainRes_[c];
+        if (!shadowTex_[c] || want == shadowRes_[c]) continue;
+        const unsigned t = depthTexture24(want, want);
+        rlTextureParameters(t, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
+        rlTextureParameters(t, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
+        rlEnableTexture(t);
+        gl::texParameteri(0x0DE1, 0x884C, 0x884E), gl::texParameteri(0x0DE1, 0x884D, 0x0203);
+        rlDisableTexture();
+        rlFramebufferAttach(shadowFbo_[c], t, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+        rlUnloadTexture(shadowTex_[c]);
+        shadowTex_[c] = t, shadowRes_[c] = want;
+        if (c == 0) near_.valid = false;
+        if (c == 1) far_.valid = false;
+    }
+}
+#endif
+
 // radius 0: go on with the map that is being drawn (passVP_ is set)
 void Renderer::openShadowMap(int map, Vector3 focus, float radius, bool clear) {
     rlDrawRenderBatchActive();
@@ -3239,6 +3374,7 @@ void Renderer::openShadowMap(int map, Vector3 focus, float radius, bool clear) {
         sweepSun_ = dir;
     }
     lightPlanes_.from(passVP_);
+    prof::part = 0;
     rlEnableFramebuffer(shadowFbo_[map]);
     rlViewport(0, 0, shadowRes_[map], shadowRes_[map]);
     if (clear) rlClearScreenBuffers();
@@ -3320,6 +3456,7 @@ void Planes::from(const Matrix& m) {
 }
 
 void Renderer::endShadows() {
+    prof::part = 2;
     covers(false);
     rlDisableScissorTest();
     rlDisableShader();
@@ -3344,6 +3481,8 @@ void Renderer::beginScene(const Camera3D& cam) {
     viewProj_ = vp;
     viewPlanes_.from(vp);
     sweep_ = false;
+    useLab();
+    if (lab.motion > 0) prevViewProj_ = MatrixMultiply(MatrixMultiply(view_, MatrixTranslate(0, 0, -lab.motion)), proj_);
     if (weather.on && !pbr_[1][kSolid].id) {
         loadScenePrograms(true);
         bool good = true;
@@ -3354,6 +3493,7 @@ void Renderer::beginScene(const Camera3D& cam) {
         }
     }
     weatherOn_ = weather.on && Lw_[kSolid].trackMap >= 0;
+    prof::part = 1, counts.lights = weatherOn_ ? (long long)weather.lights.size() : 0, counts.footprints = (long long)blobs.size();
     for (ProgState& st : st_) st.frame = st.haveMat = false, st.blobs = -1;
     std::fill(std::begin(bound_), std::end(bound_), 0u);
     rlEnableFramebuffer(msFbo_ ? msFbo_ : fbo_);
@@ -3454,6 +3594,58 @@ void Renderer::frameUniforms(const Locs& L) {
     rlActiveTextureSlot(0);
 }
 
+namespace {
+// The surfaces' pictures as gfx::lab wants them: each is changed when it is next used, and put back the same way.
+struct Worn { int level = 0, mips = -1, aniso = -1, min = 0, mag = 0; float most = 1; };
+std::map<unsigned, Worn> worn;
+bool labPictures() { return lab.texture || lab.level || lab.mips >= 0 || lab.aniso >= 0 || !worn.empty(); }
+unsigned labPicture(unsigned id, int slot) {
+    static unsigned one[3] = {};
+    if (!one[0]) {
+        const unsigned char c[3][4] = {{128, 128, 128, 255}, {128, 128, 255, 255}, {255, 205, 0, 255}};
+        for (int i = 0; i < 3; ++i) one[i] = rlLoadTexture(c[i], 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+    }
+    if (lab.texture && slot < 8) return one[slot % 3];
+    if (slot >= 8) return id;
+    Worn& w = worn[id];
+    if (w.level == lab.level && w.mips == lab.mips && w.aniso == lab.aniso) return id;
+    typedef void (*GetFn)(unsigned, unsigned, int*);
+    typedef void (*GetFloatFn)(unsigned, unsigned, float*);
+    typedef void (*FloatFn)(unsigned, unsigned, float);
+    static const auto get = (GetFn)glfwGetProcAddress("glGetTexParameteriv");
+    static const auto getFloat = (GetFloatFn)glfwGetProcAddress("glGetTexParameterfv");
+    static const auto setFloat = (FloatFn)glfwGetProcAddress("glTexParameterf");
+    rlActiveTextureSlot(slot);
+    gl::bindTexture(gl::TEXTURE_2D, id);
+    if (!w.min) get(gl::TEXTURE_2D, 0x2801, &w.min), get(gl::TEXTURE_2D, 0x2800, &w.mag), getFloat(gl::TEXTURE_2D, 0x84FE, &w.most);
+    int top = 1000;
+    get(gl::TEXTURE_2D, 0x813D /* MAX_LEVEL */, &top);
+    gl::texParameteri(gl::TEXTURE_2D, 0x813C /* BASE_LEVEL */, std::min(lab.level, top > 20 ? 4 : top));
+    gl::texParameteri(gl::TEXTURE_2D, 0x2801, lab.mips < 0 ? w.min : lab.mips ? 0x2703 : 0x2601);
+    gl::texParameteri(gl::TEXTURE_2D, 0x2800, lab.mips < 0 ? w.mag : 0x2601);
+    setFloat(gl::TEXTURE_2D, 0x84FE, lab.aniso < 0 ? std::max(w.most, 1.0f) : (float)lab.aniso);
+    w.level = lab.level, w.mips = lab.mips, w.aniso = lab.aniso;
+    return id;
+}
+}  // namespace
+
+// The programs for lab.shader: made once, then kept, so that going back and forth costs nothing.
+void Renderer::useLab() {
+#if defined(RR_ES3)
+    if (lab.shader != labNow_) {
+        Programs& old = labPrograms_[labNow_];
+        std::memcpy(old.pbr, pbr_, sizeof pbr_), std::memcpy(old.plain, L_, sizeof L_), std::memcpy(old.wet, Lw_, sizeof Lw_), std::memcpy(old.warm, warm_, sizeof warm_);
+        labNow_ = lab.shader;
+        Programs& p = labPrograms_[labNow_];
+        std::memcpy(pbr_, p.pbr, sizeof pbr_), std::memcpy(L_, p.plain, sizeof L_), std::memcpy(Lw_, p.wet, sizeof Lw_), std::memcpy(warm_, p.warm, sizeof warm_);
+    }
+    if (!weather.on && !pbr_[0][kSolid].id) {
+        loadScenePrograms(false);
+        for (int k = 0; k < kProgs; ++k) lookUp(pbr_[0][k], L_[k]);
+    }
+#endif
+}
+
 void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix mvp) {
     if (prog == kSolid && mat.alphaCut > 0) prog = kCut;
 #if defined(RR_ES3)
@@ -3540,6 +3732,7 @@ void Renderer::bindMaterial(const Material& mat, Prog prog, Matrix model, Matrix
     if (mat.alphaCut > 0 && msFbo_) gl::enable(gl::SAMPLE_ALPHA_TO_COVERAGE);
 
     auto bind = [&](int slot, unsigned id) {
+        if (labPictures()) id = labPicture(id, slot);
         if (slot && bound_[slot] == id) return;
         bound_[slot] = id;
         rlActiveTextureSlot(slot);
@@ -3700,6 +3893,7 @@ void Renderer::drawSky() {
 }
 
 void Renderer::endScene() {
+    prof::part = 2;
     carCascadeLive_ = false;  // drawn again for the next frame, or not used
     if (msFbo_ && !tileMs_) {
         gl::bindFramebuffer(gl::READ_FRAMEBUFFER, msFbo_);
@@ -3763,6 +3957,7 @@ void Renderer::runPass(Target& dst, Shader& shader, unsigned srcTex, const std::
     rt.id = dst.fbo;
     rt.texture = Texture2D{dst.tex, dst.w, dst.h, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
     const Texture2D src{srcTex, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16};
+    prof::pass(&shader == &mblur_ ? "motion blur" : &shader == &bloomDownS_ || &shader == &bloomUpS_ ? "bloom" : &shader == &ssao_ || &shader == &aoApply_ ? "occlusion" : &shader == &dof_ ? "haze blur" : "spray onto picture");
     BeginTextureMode(rt);
     forget();
     BeginShaderMode(shader);
@@ -3944,6 +4139,7 @@ void Renderer::present(int x, int y, int width, int height) {
         const float zero = 0;
         SetShaderValue(tm, uloc(tm, "glare"), &zero, SHADER_UNIFORM_FLOAT);
     }
+    prof::pass("tone and colour");
     // (television looks at the finished picture: that goes to a target of its own first)
     Target* tv = P.camera > 0 ? &nextTarget() : nullptr;
     // (and so does the upscaling; the tone mapping is then paid for by the small picture's pixels)
@@ -3975,6 +4171,7 @@ void Renderer::present(int x, int y, int width, int height) {
     covers(false);
     EndTextureMode();
     if (up) {
+        prof::pass("enlarging, display");
         set2(upscale_, "texel", 1.0f / w_, 1.0f / h_);
         set1(upscale_, "sharp", P.upscale);
         setPart(upscale_, "texture0", ldr_.tex);

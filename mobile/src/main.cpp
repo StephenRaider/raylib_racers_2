@@ -14,6 +14,7 @@
 #include "drive.hpp"
 #include "endurance.hpp"
 #include "gfx.hpp"
+#include "lab.hpp"
 #include "loading.hpp"
 #include "menu.hpp"
 #include "pacer.hpp"
@@ -41,7 +42,8 @@ struct Args {
     float compare = 0;
     float endurance = 0;
     int pace = -1, hint = -1, size = -1, level = -1;
-    std::string shot, touch, bake;
+    std::string shot, touch, bake, lab;
+    bool profiler = false;
     std::vector<std::pair<std::string, float>> set;
     int screen = -1;          // a Menu::Screen, or 100: straight to the track
     int frames = 3, w = 1200, h = 540;
@@ -75,6 +77,8 @@ Args parse(int argc, char** argv) {
         else if (is("--prof")) a.prof = true;
         else if (is("--bench")) a.bench = true;
         else if (is("--compare")) a.compare = (float)std::atof(next());  // (seconds a turn)
+        else if (is("--lab")) a.lab = next(), gfx::gLab = true;         // a list of tests (lab.hpp)
+        else if (is("--profiler")) a.profiler = true;  // the LAB button on the track
         else if (is("--shots")) a.shots = true;  // with --benchmark: a picture of each scene
         else if (is("--benchmark")) a.benchmark = (float)std::atof(next());  // the menu's benchmark, with so many seconds a scene
         else if (is("--endurance")) a.endurance = (float)std::atof(next());  // minutes
@@ -157,7 +161,7 @@ int main(int argc, char** argv) {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
     InitWindow(args.w, args.h, "Raylib Racers GO");
 #endif
-    const bool test = !args.shot.empty() || args.headless || args.trace || args.seconds > 0 || args.bench || args.compare > 0;
+    const bool test = !args.shot.empty() || args.headless || args.trace || args.seconds > 0 || args.bench || args.compare > 0 || !args.lab.empty();
     const bool oldLimiter = args.pace == 3;  // (raylib's, to compare with)
     pace::setRate(test ? 0 : oldLimiter ? -1 : 60);
     SetExitKey(KEY_NULL);
@@ -224,12 +228,18 @@ int main(int argc, char** argv) {
     Benchmark benchmark;
     Compare compare;
     Endurance endurance;
-    enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK, IN_COMPARE, IN_ENDURANCE } state = IN_MENU;
+    Lab lab;
+    Profiler profiler;
+#if defined(RR_PROFILE)
+    args.profiler = true;
+#endif
+    enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK, IN_COMPARE, IN_ENDURANCE, IN_LAB } state = IN_MENU;
     if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.shots = args.shots, benchmark.start(settings, view.get(), drive.get());
     view->setPicture(settings.size, settings.motionBlur), view->setPace(settings.pace);
     if (args.level >= 0) view->setLevel(args.level);
     if (args.endurance > 0) state = IN_ENDURANCE, endurance.start(view.get(), drive.get(), settings, args.endurance);
     if (args.compare > 0) state = IN_COMPARE, compare.seconds = args.compare, compare.start(view.get(), drive.get(), settings);
+    if (!args.lab.empty() && lab.start(view.get(), drive.get(), settings, args.lab)) state = IN_LAB;
     if (args.screen == 100) {
         state = IN_DRIVE;
         drive->start(&settings, args.intro);
@@ -288,7 +298,7 @@ int main(int argc, char** argv) {
     while (!WindowShouldClose()) {
         // The benchmark and the measuring flags run free; the menus at 60; the track at what the governor aims at.
         const bool driving = state == IN_DRIVE || state == IN_ENDURANCE;
-        pace::setRate(test || state == IN_BENCHMARK || state == IN_COMPARE ? 0 : oldLimiter ? -1 : driving ? view->rate() : 60);
+        pace::setRate(test || profiler.on || state == IN_BENCHMARK || state == IN_COMPARE ? 0 : oldLimiter ? -1 : driving ? view->rate() : 60);
         const float steps = pace::frameTime();
         if (rrKeepSound) rrKeepSound(GetFrameTime());
         const float dt = args.bench ? std::min(GetFrameTime(), 0.05f) : test ? 1.0f / 60.0f : steps;
@@ -303,7 +313,9 @@ int main(int argc, char** argv) {
             static const auto clearDepth = std::getenv("RR_DIRTY_WINDOW") ? (void (*)(float))glfwGetProcAddress("glClearDepthf") : nullptr;
             if (clearDepth) clearDepth(0), ClearBackground(MAGENTA), clearDepth(1);
 #endif
+            if (args.profiler) profiler.before(view.get());
             const Drive::Out out = drive->frame(*ui, dt);
+            if (args.profiler) profiler.draw(*ui, view.get());
             if (args.trace && frame % 15 == 0)
                 std::printf("t %.2f s %.0f v %.0f km/h lat %.1f steer %+.2f thr %.2f brk %.2f slip %.3f %.3f yaw %+.2f lap %d\n", t, drive->sOnTrack(), drive->speedKmh(), drive->lateral(),
                             drive->input().steer, drive->input().throttle, drive->input().brake, drive->car().slipAngle[0], drive->car().slipAngle[1], drive->car().yawRate, drive->laps());
@@ -324,6 +336,8 @@ int main(int argc, char** argv) {
             }
             if (args.laps > 0 && drive->laps() > args.laps) break;
             if (args.headless && args.seconds > 0 && t >= args.seconds) break;
+        } else if (state == IN_LAB) {
+            if (!lab.frame(*ui)) state = IN_MENU, menu.open(Menu::MAIN);
         } else if (state == IN_COMPARE) {
             if (!compare.frame(*ui, std::max(GetFrameTime(), 1e-4f))) {
                 BeginDrawing();

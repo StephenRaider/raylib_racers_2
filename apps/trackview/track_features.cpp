@@ -287,6 +287,7 @@ void TrackScene::buildFeatures(const std::string&) {
 
     auto part = [&](gfx::MeshBuilder& mb, gfx::Material mat, bool shadows, unsigned alphaTex = 0) {
         Part p;
+        p.kind = kind_;
         p.meshes = mb.build();
         p.mat = mat;
         p.shadows = shadows;
@@ -302,6 +303,7 @@ void TrackScene::buildFeatures(const std::string&) {
         m.normalStrength = 0.5f;
         return m;
     };
+    kind_ = gfx::Lab::BUILDINGS;
     part(wallA, concrete({0.95f, 0.88f, 0.76f}), true);
     part(wallB, concrete({0.66f, 0.34f, 0.26f}), true);
     {
@@ -330,6 +332,7 @@ void TrackScene::buildFeatures(const std::string&) {
         m.roughness = 1.0f;
         m.normalStrength = 0.0f;
         m.tint = {1.0f, 1.0f, 1.0f};
+        kind_ = gfx::Lab::FARLAND;
         part(skylineMb, m, false);
     }
 }

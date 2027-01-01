@@ -353,6 +353,7 @@ void TrackScene::buildVenueB() {
     int meshes = 0;
     auto part = [&](gfx::MeshBuilder CellB::*which, const gfx::Material& mat) {
         Part p;
+        p.kind = kind_;
         p.mat = mat;
         for (auto& [key, c] : cells)
             for (Mesh& m : (c.*which).build()) {
@@ -362,7 +363,9 @@ void TrackScene::buildVenueB() {
             }
         if (!p.meshes.empty()) parts_.push_back(std::move(p));
     };
+    kind_ = gfx::Lab::STRUCTURES;
     part(&CellB::solid, solid);
+    kind_ = gfx::Lab::GLASS;
     part(&CellB::glass, glass);
     if (meshes) std::printf("venue extras: %d meshes, %ld k triangles\n", meshes, tris / 1000);
 }

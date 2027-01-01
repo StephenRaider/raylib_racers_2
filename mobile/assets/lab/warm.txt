@@ -1,0 +1,15 @@
+# The same few tests over and over while the phone warms up: about 20 minutes. README.md, "The lab".
+rounds 14
+seconds 2.0
+shots 0
+norest 1
+
+group few
+no shadows at all         | shader=NO_SHADOW+NO_CONTACT leave=136
+no lamps in the shader    | shader=NO_GLINTS+NO_FAN+NO_FLOOD
+no trees                  | hide=trees
+no edge smoothing         | msaa=1
+none of the weather       | leave=256
+picture 50%               | scale=50
+
+place warm_rain_night  weather=4 time=2 s=600 cars=6 : few

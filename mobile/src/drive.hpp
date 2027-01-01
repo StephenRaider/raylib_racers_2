@@ -22,6 +22,8 @@ public:
     void applySettings();                               // after a change in the pause menu
     enum Out { STAY, PAUSE };
     Out frame(UI& ui, float dt);     // moves, draws the track and the driving screen
+    void frozen(UI& ui, bool display);  // nothing moves; for measuring (lab.hpp)
+    std::function<void()> others;       // called once the car's state is out: puts more cars on the road (the same)
     void still(UI& ui);              // the picture as it is, for the pause menu
     void resetToTrack();
     void setAutopilot(bool on) { autopilot_ = on; }

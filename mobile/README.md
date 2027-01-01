@@ -66,6 +66,15 @@ size, thermal headroom (1 = hard throttling) and status, battery temperature; a 
 `--hint 0/1` (Android's performance hints) and `--picture 0-3` (RESOLUTION) go with it and with normal play.
 `--level 0-14` with `--bench` or `--shot` holds one of the governor's levels.
 
+## The lab: what costs what
+`--lab full` (or `places`, or `warm` for 20 minutes without rests; lists in `assets/lab`) drives the car to a spot, stops everything there and draws the same picture again and again, with one thing
+changed at a time. Round 0 makes the shaders and a picture of every test; then every test gets a turn in each of the rounds, in another order each time, with "as it is" after every sixth;
+the last round times each render pass with the graphics chip's own clock (EXT_disjoint_timer_query), where it has one. It rests when the phone gets hot. On a phone: `adb shell setprop debug.rrgo "--lab full --quality 1"`;
+results in `/sdcard/Android/data/com.raylibracers.go/files/lab` (`NAME.csv`, one row a turn, and `shots/`); a list of one's own goes into the same folder as `NAME.txt`. `python3 mobile/tools/lab_report.py NAME.csv` sums up.
+The words are in `labSet()` (`src/lab.cpp`); those after `shader=` are edits of the scene shader (`kLabEdits` in `gfx.cpp`), compiled as programs of their own, so that what is left out costs nothing at all.
+Nothing moves, so it does not say what moving costs: physics, gathering trees, the spray's own sums. `--compare`, `--bench` and `--endurance` do.
+`--profiler`, or a build with `-PrrProfile`, has a LAB button on the track: figures of the last second, and the switches by hand (`lab/by_hand.csv` keeps a line a second).
+
 ## Frame rate and picture size
 `src/governor.hpp` decides (only sums; `cmake --build build-mobile --target governor_test` tries it on made-up phones), `src/pacer.cpp` gives each frame its
 time on the screen. By default the game draws up to 60 and lets the rate be uneven between 60 and what the phone can do: the picture only gets smaller below

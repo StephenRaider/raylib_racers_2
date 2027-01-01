@@ -1336,6 +1336,7 @@ void Renderer::Impl::prepareWeather(const rr::Race& race, const Camera3D& cam) {
         for (size_t i = 0; i < l.size() && i < room; ++i) c.push_back(l[i]);
     }
     for (const Cand& x : c) w.lights.push_back({x.p, x.c});
+
 }
 
 // How much light gets into the spray: the drops are poured into 2.5 m cells, and from each one the way up to the sky and
@@ -1398,6 +1399,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         list.reserve(spray.size() + smoke.size());
         lightSpray();
         for (const Drop& s : spray) {
+            if (gfx::lab.noSpray) break;
             const float t = s.age / s.life;
             const float grow = std::sqrt(t), fade = std::min(1.0f, s.age / (s.streak > 0 ? 0.02f : 0.06f)) * (1.0f - t) * (1.0f - 0.35f * t);
             const float young = s.streak > 0 ? 1.4f : std::max(0.0f, 1.0f - s.age / 0.7f);
@@ -1420,7 +1422,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         gr.drawSoft(list, Vector3Lerp({grey * 0.98f, grey, grey * 1.03f}, light, 0.2f), sprayScreens, false, Vector3Scale(sun, 0.20f), {1.6f * blown, 0.5f * blown, 0.7f * blown});
         list.clear();
     }
-    if (q.wetness > 0) {
+    if (q.wetness > 0 && !gfx::lab.noHalos) {
         const float on = rainLight(race.time()), mist = 0.25f + 0.75f * q.spray;
         for (int i = 0; i < (int)cars.size(); ++i) {
             if (!cars[i] || race.cars()[i].dnf || (onboard && i == lastFocus)) continue;
@@ -1434,7 +1436,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         gr.drawSoft(list, {3.0f, 3.0f, 3.0f}, 1.0f, true);
         list.clear();
     }
-    if (q.lamps && q.lampPower > 0) {
+    if (q.lamps && q.lampPower > 0 && !gfx::lab.noHalos) {
         for (const Vector3& h : scene.lampHeads()) {
             const Vector3 d = Vector3Subtract(cam.position, h);
             const float z = Vector3Length(d);
@@ -1455,7 +1457,7 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         rainEyeV = !camCut && past > 1e-4 && past < 0.2 ? Vector3Scale(Vector3Subtract(cam.position, rainEye), (float)(1.0 / past)) : Vector3{};
         rainEye = cam.position, rainTime = now;
     }
-    if (q.rain > 0 && lastMode != CAM_TOP) {
+    if (q.rain > 0 && lastMode != CAM_TOP && !gfx::lab.noRain) {
         const Vector3 light = Vector3Add(Vector3Scale(gr.ambientColor(), 1.15f), Vector3Scale(q.floodFill, 0.30f));
         gr.drawRain(q.rain, light, {1.3f, -8.5f, 0.7f}, (float)std::fmod(now, 600.0), rainEyeV);
     }
@@ -1636,6 +1638,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
 
     (void)focus;
     fitTargets();
+    p.maxLights = std::clamp(budget.lights, 1, (int)gfx::Renderer::kLights);
     const Camera3D& cam = camera;
     const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
     // a retired car has been taken off the track: no body, no shadow
@@ -1664,6 +1667,11 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
         p.gr.lookFrom(cam, p.scene.lowestGround(at, 110.0f / low + 20.0f));
     }
     gfx::prof::mark("shadows cars");
+    gfx::prof::pass("car shadow map");
+#if defined(RR_ES3)
+    p.gr.sizeShadowMaps();
+#endif
+    auto drawn = [&](int i) { return (gfx::lab.onlyCar < 0 || gfx::lab.onlyCar == i) && gfx::lab.notCar != i; };
     auto boxOf = [&](int i) {
         const Vector3 o = p.cars[i]->origin();
         return BoundingBox{Vector3Subtract(o, {3.6f, 1.5f, 3.6f}), Vector3Add(o, {3.6f, 2.5f, 3.6f})};
@@ -1675,10 +1683,11 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
             fine[i] = shown(i) && Vector3Distance(p.cars[i]->origin(), c) < kCarRadius - 3.5f;
         p.gr.beginShadows(c, kCarRadius, gfx::Renderer::kCarCascade);
         for (int i = 0; i < (int)p.cars.size(); ++i)
-            if (fine[i] && !(budget.leaveOut & 128) && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
+            if (fine[i] && drawn(i) && !(budget.leaveOut & 128) && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
         p.gr.endShadows();
     }
     gfx::prof::mark("shadows near");
+    gfx::prof::pass("near shadow map");
     // under floodlights only the cars throw shadows: the light comes from masts all round, over the fences and trees
     const bool night = (p.pre() && p.pre()->floodKey > 0.5f) || (budget.leaveOut & 8);
     p.scene.leaveOutTrees(budget.leaveOut & 1);
@@ -1690,17 +1699,18 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
 #if defined(RR_ES3)
     bool moving = false;  // something else than scenery is in it: drawn every frame
     for (int i = 0; i < (int)p.cars.size(); ++i) moving = moving || (shown(i) && !fine[i]);
-    if (!moving) drawNear = p.gr.beginNearShadows(middle, 110.0f, (night ? 1 : 0) | (p.pre() && p.pre()->lamps ? 2 : 0) | (int)(budget.leaveOut & 1) << 2, night, budget.nearEvery);
+    if (!moving) drawNear = p.gr.beginNearShadows(middle, gfx::lab.nearRadius, (night ? 1 : 0) | (p.pre() && p.pre()->lamps ? 2 : 0) | (int)(budget.leaveOut & 1) << 2, night, budget.nearEvery);
     else
 #endif
-    p.gr.beginShadows(middle, 110.0f, 0);
+    p.gr.beginShadows(middle, gfx::lab.nearRadius, 0);
     if (drawNear) {
         if (!night) p.scene.drawShadows(p.gr);
         for (int i = 0; i < (int)p.cars.size(); ++i)
-            if (shown(i) && !fine[i] && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
+            if (shown(i) && !fine[i] && drawn(i) && !(budget.leaveOut & 128) && p.gr.inShadowView(boxOf(i))) p.cars[i]->drawShadow(p.gr);
         p.gr.endShadows();
     }
     gfx::prof::mark("shadows far");
+    gfx::prof::pass("far shadow map");
     int slice = 0, slices = 1;
 #if defined(RR_ES3)
     if (budget.farWhole) {
@@ -1740,18 +1750,20 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     const bool weather = p.gr.weather.on;
     if (weather) p.prepareWeather(race, cam);
     gfx::prof::mark("scene");
+    gfx::prof::pass("scene");
     p.gr.beginScene(cam);
     if (!(budget.leaveOut & 2)) p.scene.draw(p.gr);
     gfx::prof::mark("cars");
     for (int i = 0; i < (int)p.cars.size(); ++i)
-        if (shown(i) && p.gr.inView(boxOf(i)) && !(budget.leaveOut & 4)) p.cars[i]->draw(p.gr);
+        if (shown(i) && p.gr.inView(boxOf(i)) && drawn(i) && !(budget.leaveOut & 4)) p.cars[i]->draw(p.gr);
     p.gr.blobs.clear();
     p.drawRainLights(race, [&](int i) { return shown(i) && p.gr.inView(boxOf(i)); });
     gfx::prof::mark("decals");
     p.fx.setLevel(opt.quality);
-    p.decals.draw(p.gr, p.fx, race, cam.position);
+    if (!gfx::lab.noMarks) p.decals.draw(p.gr, p.fx, race, cam.position);
     gfx::prof::mark("sky, smoke");
-    if (!(budget.leaveOut & 16)) p.gr.drawSky(), p.scene.drawCutouts(p.gr);  // fences go over the sky and the cars behind them
+    if (!(budget.leaveOut & 16) && !gfx::lab.noSky) p.gr.drawSky();
+    if (!(budget.leaveOut & 16)) p.scene.drawCutouts(p.gr);  // fences go over the sky and the cars behind them
     if (overlay3d) p.gr.immediate(overlay3d);
     p.updateSmoke(race, std::min(GetFrameTime(), 0.1f));
     if (!p.pre()) {  // no presets, no light for the clouds: plain puffs (otherwise drawWeather draws the smoke)
@@ -1768,6 +1780,7 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     p.gr.endScene();
     if (p.pre() && (weather || !p.smoke.empty() || !p.softWarm)) {
         gfx::prof::mark("spray, halos");
+        gfx::prof::pass("spray, rain, halos");
         if (weather) p.updateSpray(race);
 #if defined(RR_ES3)
         p.gr.softHalf(!weather && gfx::gSmokeHalf);
@@ -1781,6 +1794,13 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     if (!budget.ao) p.gr.post.ao = 0;
     if (!budget.motionBlur) p.gr.post.shutter = 0;
     if (!budget.hazeBlur) p.gr.post.hazeCoc = 0;
+    if (const gfx::Lab& l = gfx::lab; true) {
+        if (l.bloom >= 0) p.gr.post.bloom = l.bloom;
+        if (l.grade >= 0) p.gr.post.grade = l.grade;
+        if (l.vignette >= 0) p.gr.post.vignette = l.vignette;
+        if (l.flatTone) p.gr.post.grade = p.gr.post.vignette = p.gr.post.tv = p.gr.post.glare = p.gr.post.contrast = 0, p.gr.post.neutral = p.gr.post.saturation = 1;
+        if (l.motion > 0) p.gr.post.cut = false;
+    }
 
     rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
     p.gr.present(0, 0, GetScreenWidth(), GetScreenHeight());

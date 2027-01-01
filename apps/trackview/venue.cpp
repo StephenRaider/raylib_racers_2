@@ -2082,6 +2082,7 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     auto part = [&](gfx::MeshBuilder Cell::*which, const gfx::Material& mat, bool shadows, bool late, float maxDist = 0) {
         long mine = 0;
         Part p;
+        p.kind = kind_;
         p.mat = mat;
         p.shadows = shadows;
         p.late = late;
@@ -2105,12 +2106,15 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     solid.normalStrength = 0.4f;
     solid.roughness = 0.85f;
     solid.doubleSided = true;
+    kind_ = gfx::Lab::STRUCTURES;
     part(&Cell::solid, solid, true, false);
+    kind_ = gfx::Lab::PROPS;
     part(&Cell::thin, solid, true, false, 420.0f);
     gfx::Material turf = solid;  // no sheen at grazing angles, which turns sand white against the sun
     turf.roughness = 1.6f;
     turf.normalStrength = 0.0f;
     turf.doubleSided = false;
+    kind_ = gfx::Lab::GROUND;
     part(&Cell::turf, turf, true, false);
     gfx::Material sign;
     sign.layer[0] = &venueAtlas_;
@@ -2129,8 +2133,10 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
             sign.glowRect[k] = {r.x, r.y, r.x + r.w, r.y + r.h};
             (&sign.glowGain.x)[k] = gain[k];
         }
+    kind_ = gfx::Lab::SIGNS;
     part(&Cell::sign, sign, false, false);
     sign.glow = 0.0f;
+    kind_ = gfx::Lab::CROWD;
     part(&Cell::crowd, sign, false, false, 260.0f);
     gfx::Material glass;
     glass.layer[0] = &metal_;
@@ -2140,7 +2146,9 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     glass.normalStrength = 0.0f;
     glass.metalness = 0.6f;
     glass.doubleSided = true;
+    kind_ = gfx::Lab::GLASS;
     part(&Cell::glass, glass, true, false);
+    kind_ = gfx::Lab::BUILDINGS;
     if (kit.weathered) {
         // the tints take out the textures' mean colours (printed by tools/import_buildings.py)
         const auto wallMaterial = [&](const gfx::TextureSet& set, float metres, Vector3 tint, float bumps, float rough, float weathering) {
@@ -2184,6 +2192,7 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     paint.depthBias = 6.0f;
     paint.doubleSided = true;
     paint.normalStrength = 0.4f;
+    kind_ = gfx::Lab::MARKS;
     part(&Cell::paint, paint, false, true);
     gfx::Material mesh;
     mesh.layer[0] = &venueFence_;
@@ -2193,6 +2202,7 @@ void TrackScene::buildVenue(const std::string& assetsDir) {
     mesh.doubleSided = true;
     mesh.normalStrength = 0.0f;
     const size_t fences = parts_.size();
+    kind_ = gfx::Lab::BARRIERS;
     part(&Cell::fence, mesh, false, true, 600.0f);
     if (parts_.size() > fences) parts_.back().cutout = true;
     buildVenueB();

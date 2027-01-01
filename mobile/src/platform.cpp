@@ -144,6 +144,10 @@ void vibrate(int ms, int strength) {
     env->CallVoidMethod(act->clazz, m, (jint)ms, (jint)strength);
     if (env->ExceptionCheck()) env->ExceptionClear();
 }
+std::string sharedDir() {
+    const char* p = GetAndroidApp()->activity->externalDataPath;
+    return p && *p ? p : rrDataDir();
+}
 float batteryTemp() { return askJava("batteryTenths", 0) / 10.0f; }
 bool restartApp() { return askJava("restart", 0) == 1; }
 int thermalStatus() { return askJava("thermalStatus", -1); }
@@ -162,6 +166,7 @@ float thermalHeadroom(int secondsAhead) {
 }
 #else
 #include <unistd.h>
+std::string sharedDir() { return rrDataDir(); }
 float batteryTemp() { return 0; }
 void vibrate(int, int) {}
 int thermalStatus() { return -1; }
