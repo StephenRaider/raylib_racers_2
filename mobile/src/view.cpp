@@ -103,6 +103,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "detail") t.detail = (int)v;
     else if (what == "near") t.nearMap = (int)v;
     else if (what == "blur") t.blur = v > 0;
+    else if (what == "carshadow") gfx::lab.carShadow = (int)v;  // (3: one simple mesh for every car)
     else if (what == "ao") t.ao = v > 0;
     else if (what == "haze") t.haze = v > 0;
     else if (what == "reach") t.nearReach = v;

@@ -305,6 +305,8 @@ void CarRender::makeWhole() {
 #endif
 }
 
+static void loadSimpleShadow(const std::string& file);
+
 bool CarRender::load(const std::string& dir, const Finish& paint, std::string* err) {
     char* text = LoadFileText((dir + "/car.json").c_str());
     if (!text) {
@@ -398,6 +400,9 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
     for (Mesh& m : solidOf(driver_parts_, &Part::coarse)) solidCoarse_[kBody].push_back(m);
     for (Mesh& m : solidOf(driver_parts_, &Part::rough)) solidRough_[kBody].push_back(m);
     makeWhole();
+#if defined(RR_ES3)
+    loadSimpleShadow(dir.substr(0, dir.find_last_of('/')) + "/shadow/simple.glb");
+#endif
     ++sidewallUsers;
     return true;
 }
@@ -1323,7 +1328,26 @@ void CarRender::draw(gfx::Renderer& r) const {
         for (const Part& p : wheel_parts_[wheels_[i].front ? 0 : 1]) part(p, wheel_[i]);
 }
 
+// One shadow mesh of some 1,000 triangles for every car (tools/shadowlab, made from one team's car): at speed nobody
+// tells the teams' shadows apart. Kept for the whole run; empty where the file is missing.
+static Mesh simpleShadow;
+static void loadSimpleShadow(const std::string& file) {
+    static bool tried = false;
+    if (tried) return;
+    tried = true;
+    if (!FileExists(file.c_str())) return;
+    Model m = LoadModel(file.c_str());
+    if (m.meshCount == 1) simpleShadow = m.meshes[0], m.meshCount = 0;
+    UnloadModel(m);
+}
+
 void CarRender::drawShadow(gfx::Renderer& r) const {
+    if (simpleShadow.vaoId && (gfx::lab.carShadow == 3 || (gfx::lab.carShadow == 4 && r.cascade() != gfx::Renderer::kCarCascade))) {
+        rlDisableBackfaceCulling();  // (its panels are single sheets)
+        r.drawShadow(simpleShadow, body_);
+        rlEnableBackfaceCulling();
+        return;
+    }
     if (gfx::lab.carShadow == 2) {  // (to measure: a box in place of the car)
         static const Mesh box = GenMeshCube(1.5f, 0.5f, 4.6f);
         r.drawShadow(box, MatrixMultiply(MatrixTranslate(0, 0.35f, 0), body_));

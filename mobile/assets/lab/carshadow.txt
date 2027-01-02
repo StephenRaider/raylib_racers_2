@@ -1,0 +1,13 @@
+# One simple shadow mesh (999 triangles) for every car against each car's own. A full grid, standing. For --quality 1 and 0.
+rounds 4
+norest 1
+seconds 1.6
+shots 0
+
+group SHADOWS
+simple, all cars          | carshadow=simple
+simple, driven car as now | carshadow=simplefar
+no car shadow maps        | leave=128
+
+place day         weather=0 time=0 s=600 cars=20 : SHADOWS
+place rain_night  weather=4 time=2 s=600 cars=20 : SHADOWS

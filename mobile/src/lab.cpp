@@ -101,7 +101,7 @@ bool labSet(Renderer::Budget& b, const std::string& key, const std::string& valu
     else if (is("level")) l.level = n;
     else if (is("mips")) l.mips = n;
     else if (is("aniso")) l.aniso = n;
-    else if (is("carshadow")) l.carShadow = value == "full" ? 1 : value == "box" ? 2 : 0;
+    else if (is("carshadow")) l.carShadow = value == "full" ? 1 : value == "box" ? 2 : value == "simple" ? 3 : value == "simplefar" ? 4 : 0;
     else if (is("carlod")) l.carLodOld = !n;  // (0: as up to 0.7)
     else if (is("carparts")) l.carParts = n;
     else if (is("onlycar")) l.onlyCar = n;

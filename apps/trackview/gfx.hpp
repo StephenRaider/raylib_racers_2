@@ -62,7 +62,7 @@ struct Lab {
     int texture = 0;          // 1: a single texel in place of every surface's pictures
     int level = 0;            // leave out so many of the largest levels of the surfaces' pictures
     int mips = -1, aniso = -1;  // the surfaces' pictures: 0/1 with their smaller levels; samples
-    int carShadow = 0;        // what the car casts its shadow with: 0 its coarse copy, 1 the full mesh, 2 a box
+    int carShadow = 0;        // what the car casts its shadow with: 0 its coarse copy, 1 the full mesh, 2 a box, 3 one simple mesh for all cars, 4 the same but not in the near car's own map
     bool carLodOld = false;   // cars get simpler as late as up to 0.7: no rough copy, and the coarse one only past 5 cm a pixel
     int carParts = 0;         // left out: 1 wheels, 2 driver and steering wheel, 4 body
     int onlyCar = -1, notCar = -1;  // whose car alone is drawn, whose is not
