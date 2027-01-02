@@ -29,6 +29,23 @@ Reports were first published as private claude.ai pages; copies are now in `docs
 - Friends' phones (anonymous): Adreno 619 LOW 8 FPS (not targeted); Adreno 642L MEDIUM 26 FPS dry, 15-18 wet/dusk/night (0.5.2 or older); Adreno 740 (S23 Ultra) had a blank 3D picture in 0.3 (fixed 0.3.1); Adreno 829 HIGH 46 FPS, rain/spray invisible (suspected depth-texture issue; SAFE GRAPHICS turns off the tile multisample shortcut). 3DMark Wild Life Extreme: Nothing Phone (1) 692, Pixel 8a 2466, S23 Ultra 3645, S25 Ultra 5900.
 - Adreno phones: nothing of the optimisation modules has been measured on them.
 
+## Mobile Racing Visual Optimization Guide (2027-01-02)
+
+Suggestions only, reviewed against 0.7.3 (`2ad8d6b`). No changes or new trials. Lab keys below are settings for a lab list. Older Pixel 8a data in `mobile/docs/lab/main.csv` covers several removal tests and a 512 car map. A removal test shows the cost of the existing effect. Any replacement needs its own comparison.
+
+| Guide idea | Current path and quickest useful check |
+|---|---|
+| Rain-light streak on wet road | `prepareWeather` adds flashing rear lights. The road streak quad needs a small prototype. Preserve flash timing and check slopes, occlusion and overlap. |
+| Packed wetness and simpler reflections | `groundMap` packs drying, water retention and height alongside floodlight data. `gfx.cpp` uses filtered sky plus wet reflections. Try `shader=NO_WETMIRROR` to isolate the extra layer. Matcap or single-lookup wet shading needs shader work. |
+| Speed FOV and edge streaks | Dynamic follow already widens with speed in `apps/viewer/dynamic_cam.hpp`. LOW already disables motion blur. MEDIUM can compare `blur=0` in motion, though older tests showed little benefit. Speed streaks would be new. |
+| Halo sprites instead of bloom | Lamp and rear-light halos already run separately. First try `bloom=0 halos=1` at dusk and wet night. Check sun glow separately. Compact R11G11B10F and RGBA8 both use 32 bits per pixel. No automatic halving of bandwidth. |
+| Baked scenery and tight car shadows | Terrain ambient shade exists. Directional scenery bake, restricted caster list and projected chassis/wing cards remain open. Compare `carmap=512` and `carmap=256` against MEDIUM 1024. Coverage stays 24 m and 512 or below also selects rougher casters. This tests the combined tradeoff. |
+| Opaque trees and distant fence ribbons | Existing instanced tree LODs and cutout fences differ from these proposals. `hide=trees` and `hide=barriers` give coarse cost checks. The latter includes barriers. Both replacements need new geometry or materials. Check ribbon blending cost. |
+| Three or four spray sprites per rear wheel | 0.7.3 prioritises nearby spray with area and distance budgets. A per-wheel cap needs code. `spray=0` isolates drawing in the lab. Compare hard braking in a wet corner in motion for spikes and visibility. |
+| Scene scale, native HUD, mip control and batching | Already separate, with sharpening, mip modes and grouped scenery. Compare lab `scale=50` and `sharpen=0` independently. Inspect grain and HUD in motion. Count actual GL calls for barrier ranges using audit tools. |
+
+The proposed LOW 50%, MEDIUM 60–65%, HIGH 65–85% tiers are optional comparisons. Existing defaults are 60/65/90% of 1080 lines before overrides. For future tests compare fixed views and moving frame times including P99 on the same build and device. The guide's visual percentage and low-end gains are unverified.
+
 ## External references
 - FXAA idea (our own implementation); SMAA omitted: Adreno 540 study, 43 vs 60 FPS (Técnico Lisboa abstract linked in OPTIMISATION_PROGRESS.md).
 - D_GGX from Filament (Apache 2.0, in `CREDITS.md`); raylib 5.5; Arm astc-encoder (Apache 2.0). Driver model "Race Car Driver - Low Poly" by tomkart (CC BY 4.0, credit needed).
