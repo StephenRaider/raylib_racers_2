@@ -1,0 +1,18 @@
+# The least a picture can cost, and what comes on top, step by step. 20 cars. Not how any level should look.
+rounds 2
+norest 1
+seconds 1.6
+shots 2
+
+group STEPS
+0 plain colours           | shader=UNLIT leave=137 bloom=0 blur=0 flattone=1 edges=0 sharpen=0
+0 and one car             | shader=UNLIT leave=137 bloom=0 blur=0 flattone=1 edges=0 sharpen=0 onlycar=0
+0 and no cars             | shader=UNLIT leave=141 bloom=0 blur=0 flattone=1 edges=0 sharpen=0
+0 and no scenery          | shader=UNLIT leave=139 bloom=0 blur=0 flattone=1 edges=0 sharpen=0
+0 at picture 5%           | shader=UNLIT leave=137 bloom=0 blur=0 flattone=1 edges=0 sharpen=0 scale=5
+1 simplest sun and sky    | shader=SIMPLE leave=137 bloom=0 blur=0 flattone=1 edges=0 sharpen=0
+2 and shadows             | shader=SIMPLE_SHADOW leave=1 bloom=0 blur=0 flattone=1 edges=0 sharpen=0
+3 and trees               | shader=SIMPLE_SHADOW bloom=0 blur=0 flattone=1 edges=0 sharpen=0
+4 and the full light      | bloom=0 blur=0 flattone=1 edges=0 sharpen=0
+
+place day         weather=0 time=0 s=600 cars=20 : STEPS

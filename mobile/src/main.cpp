@@ -51,7 +51,7 @@ struct Args {
     int cam = -1, weather = -1, tod = -1, car = -1, quality = -1, control = -1, preset = -1, tyre = -1, item = -1, phaseMs = 0, loading = -1;
     bool autopilot = false, headless = false, intro = false, trace = false, pause = false, clean = false, prof = false, bench = false, noTrees = false;
     float seconds = 0, startS = -1, speed = 0;
-    int laps = 0, checkHidden = 0;
+    int laps = 0, checkHidden = 0, cars = 1;
 };
 
 Args parse(int argc, char** argv) {
@@ -61,7 +61,7 @@ Args parse(int argc, char** argv) {
         auto next = [&]() { return i + 1 < argc ? argv[++i] : ""; };
         struct { const char* k; int* v; } ints[] = {{"--screen", &a.screen}, {"--frames", &a.frames}, {"--cam", &a.cam}, {"--weather", &a.weather},
             {"--time", &a.tod}, {"--car", &a.car}, {"--quality", &a.quality}, {"--control", &a.control}, {"--preset", &a.preset}, {"--tyre", &a.tyre}, {"--laps", &a.laps}, {"--item", &a.item}, {"--phase-ms", &a.phaseMs}, {"--loading", &a.loading},
-            {"--pace", &a.pace}, {"--hint", &a.hint}, {"--picture", &a.size}, {"--level", &a.level}};
+            {"--pace", &a.pace}, {"--hint", &a.hint}, {"--picture", &a.size}, {"--level", &a.level}, {"--cars", &a.cars}};
         bool done = false;
         for (auto& k : ints)
             if (is(k.k)) *k.v = std::atoi(next()), done = true;
@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
     args.profiler = true;
 #endif
     enum { IN_MENU, IN_DRIVE, IN_PAUSE, IN_BENCHMARK, IN_COMPARE, IN_ENDURANCE, IN_LAB } state = IN_MENU;
-    if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.shots = args.shots, benchmark.start(settings, view.get(), drive.get());
+    if (args.benchmark > 0) state = IN_BENCHMARK, benchmark.seconds = args.benchmark, benchmark.cars = std::clamp(args.cars, 1, 22), benchmark.shots = args.shots, benchmark.start(settings, view.get(), drive.get());
     view->setPicture(settings.size, settings.motionBlur), view->setPace(settings.pace), view->setEdges(settings.edges);
     if (args.level >= 0) view->setLevel(args.level);
     if (args.endurance > 0) state = IN_ENDURANCE, endurance.start(view.get(), drive.get(), settings, args.endurance);

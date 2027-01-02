@@ -191,13 +191,13 @@ bool Lab::start(View* view, Drive* drive, const Settings& s, const std::string& 
 }
 
 // More cars, in two files in front of the one that is driven, at its speed.
-void Lab::putCars() {
-    auto& all = view_->race.carsForReplay();
-    const rr::Track& tr = view_->race.track();
+void putCarsAhead(View& view, float gap) {
+    auto& all = view.race.carsForReplay();
+    const rr::Track& tr = view.race.track();
     for (int i = 1; i < (int)all.size(); ++i) {
         rr::Car& c = all[i];
         c = all[0];
-        const float s = std::fmod(all[0].trackS + gap_ * (float)((i + 1) / 2), tr.length()), lat = i & 1 ? 2.6f : -2.6f;
+        const float s = std::fmod(all[0].trackS + gap * (float)((i + 1) / 2), tr.length()), lat = i & 1 ? 2.6f : -2.6f;
         const rr::Vec2 d = tr.dirAt(s);
         c.state.pos = tr.pointAt(s, lat), c.state.yaw = std::atan2(d.y, d.x), c.state.yawRate = 0;
         c.trackS = s, c.lateral = lat;
@@ -222,7 +222,7 @@ void Lab::go() {
     std::vector<int> wear;
     for (int i = 0; i < cars_; ++i) wear.push_back((s_.car + i) % kStockCars);
     setCarLiveries(wear);
-    if (cars_ > 1) all.resize((size_t)cars_, all[0]), drive_->others = [this] { putCars(); };
+    if (cars_ > 1) all.resize((size_t)cars_, all[0]), drive_->others = [this] { putCarsAhead(*view_, gap_); };
     drive_->placeAt(num("s", 600), num("speed", 55));
     view_->fullPicture();
     settle_ = (int)num("frames", 75), round_ = 0, turn_ = -1;

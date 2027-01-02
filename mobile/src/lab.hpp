@@ -23,6 +23,8 @@ struct Timed {
     float mean() const, at(float share) const;  // at(0.5): the median
 };
 
+void putCarsAhead(View& view, float gap);  // the race's other cars in two files in front of the driven one (no drivers, no physics)
+
 class Lab {
 public:
     // name: a file of the lab folder without .txt. False: there is none, or it cannot be read.
@@ -35,7 +37,6 @@ private:
     void begin();        // the next turn
     void note();         // writes the turn down
     void picture(const std::string& name);
-    void putCars();
     View* view_ = nullptr;
     Drive* drive_ = nullptr;
     Settings s_;

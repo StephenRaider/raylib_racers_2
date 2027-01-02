@@ -1,4 +1,6 @@
 #include "benchmark.hpp"
+#include "lab.hpp"
+#include "liveries.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -21,6 +23,7 @@ const Scene kScenes[] = {
     {"CLEAR, DUSK", W_CLEAR, T_DUSK, TY_MEDIUM},   {"RAIN, DUSK", W_RAIN, T_DUSK, TY_WET},             {"CLEAR, NIGHT", W_CLEAR, T_NIGHT, TY_MEDIUM},
     {"HEAVY RAIN, NIGHT", W_HEAVY, T_NIGHT, TY_WET}};
 constexpr int kCount = (int)(sizeof kScenes / sizeof kScenes[0]);
+constexpr int kFew[] = {0, 4, 8, 9};  // with more cars: clear day, rain by day, clear night, heavy rain at night
 constexpr float kWarm = 2.0f;
 
 // Android's own words for how hot the phone is (PowerManager's thermal status).
@@ -53,12 +56,27 @@ void Benchmark::start(const Settings& s, View* view, Drive* drive) {
     tempAtStart_ = batteryTemp(), phone_ = deviceInfo();
 }
 
+int Benchmark::next(int scene) const {
+    if (cars <= 1) return scene + 1;
+    for (int k : kFew)
+        if (k > scene) return k;
+    return kCount;
+}
+
 void Benchmark::begin() {
     const Scene& c = kScenes[scene_];
     s_.weather = c.weather, s_.tod = c.tod, s_.tyre = c.tyre;
+    auto& all = view_->race.carsForReplay();
+    all.resize(1), drive_->others = nullptr;
     drive_->start(&s_, false);
     drive_->skipIntro();
     drive_->setAutopilot(true);
+    if (cars > 1) {
+        std::vector<int> wear;
+        for (int i = 0; i < cars; ++i) wear.push_back((s_.car + i) % kStockCars);
+        setCarLiveries(wear);
+        all.resize((size_t)cars, all[0]), drive_->others = [this] { putCarsAhead(*view_, 9); };
+    }
     drive_->placeAt(600, 55);
     view_->fullPicture();
     ms_.clear(), t_ = 0, card_ = false;
@@ -125,7 +143,7 @@ bool Benchmark::frame(UI& ui, float dt) {
         }
         t_ = 0, card_ = true;
         static const char* const few = std::getenv("RR_BENCH_SCENES");  // (to look at the results without waiting for all)
-        if (++scene_ >= (few ? std::atoi(few) : kCount)) finish();
+        if ((scene_ = next(scene_)) >= (few ? std::atoi(few) : kCount)) finish();
     } else if (out == Drive::PAUSE) stopped_ = true, finish();
     return true;
 }
@@ -133,6 +151,7 @@ bool Benchmark::frame(UI& ui, float dt) {
 void Benchmark::finish() {
     done_ = true, tempAtEnd_ = batteryTemp(), when_ = now();
     drive_->setAutopilot(false);
+    if (cars > 1) drive_->others = nullptr, view_->race.carsForReplay().resize(1), setCarLiveries({s_.car});
     view_->quiet();
     if (FILE* f = std::fopen((std::string(rrDataDir()) + "/benchmark.txt").c_str(), "w")) {
         std::fputs(report().c_str(), f);

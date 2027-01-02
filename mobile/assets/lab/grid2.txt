@@ -1,0 +1,24 @@
+# A full grid (20 cars in front of the driven one) and what each part costs in the worst weather and by day. For --quality 1 and 0.
+rounds 2
+norest 1
+seconds 1.6
+shots 0
+
+group PARTS
+no edge smoothing         | edges=0
+quick edge smoothing      | edges=1
+4x MSAA, no smoothing     | msaa=4 edges=0
+no sharpening             | sharpen=0
+old mip levels            | mips=0
+cars as up to 0.7         | carlod=0
+only the driven car       | onlycar=0
+no car shadow maps        | leave=128
+no shadows at all         | shader=NO_SHADOW+NO_CONTACT leave=136
+no patches under cars     | shader=NO_CONTACT
+no lamp shadows           | shader=NO_FAN
+no rain, no lamps         | leave=256
+no trees                  | hide=trees
+picture 5%                | scale=5
+
+place rain_night  weather=4 time=2 s=600 cars=20 : PARTS
+place day         weather=0 time=0 s=600 cars=20 : PARTS

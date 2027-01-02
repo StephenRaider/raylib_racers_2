@@ -32,10 +32,12 @@ public:
     bool frame(UI& ui, float dt);
     bool shots = false;  // keeps a picture of every scene as shot_N.png in the app's own folder
     float seconds = 12;  // for each scene, the first two of them not counted
+    int cars = 1;        // --cars: more of them drive in front, in the four scenes of kFew (a full grid's picture, not its physics)
 
 private:
     struct Row { std::string name; float fps = 0, low = 0, temp = 0; int heat = -1; };
     void begin();        // the next scene
+    int next(int scene) const;
     void finish();       // writes the results down
     void results(UI& ui);
     std::string resolution() const;
