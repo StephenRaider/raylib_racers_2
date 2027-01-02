@@ -1,0 +1,39 @@
+01-02 12:07:11.860 30380 30400 I raylib  : RRGO pace: frame rate yes, screen clock yes, times yes, hints yes
+01-02 12:07:11.897 30380 30400 I raylib  : RRGO pace: asked for 60, taken
+01-02 12:07:11.898 30380 30400 I raylib  : RRGO pace: the screen shows 120.0 pictures a second
+01-02 12:07:11.900 30380 30400 I raylib  : RRGO: data ready at 0.0 s
+01-02 12:07:11.946 30380 30400 I raylib  : RRGO graphics chip: Mali-G715
+01-02 12:07:11.946 30380 30400 I raylib  : RRGO has GL_EXT_multi_draw_arrays: no
+01-02 12:07:11.946 30380 30400 I raylib  : RRGO has GL_EXT_disjoint_timer_query: yes
+01-02 12:07:11.946 30380 30400 I raylib  : RRGO has GL_KHR_texture_compression_astc_ldr: yes
+01-02 12:07:11.946 30380 30400 I raylib  : RRGO has GL_EXT_multisampled_render_to_texture2: yes
+01-02 12:07:11.946 30380 30400 I raylib  : RRGO has GL_EXT_shader_framebuffer_fetch: yes
+01-02 12:07:11.946 30380 30400 I raylib  : RRGO has GL_ARM_shader_framebuffer_fetch_depth_stencil: yes
+01-02 12:07:11.946 30380 30400 I raylib  : RRGO: loading: graphics at 0.05 s
+01-02 12:07:11.949 30380 30400 I raylib  : RRGO pace: asked for 60, taken
+01-02 12:07:11.951 30380 30400 I raylib  : RRGO pace: performance hints on
+01-02 12:07:11.951 30380 30400 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:07:12.159 30380 30400 I raylib  : RRGO: loading: sky at 0.26 s
+01-02 12:07:12.285 30380 30400 I raylib  : RRGO: loading: surfaces at 0.39 s
+01-02 12:07:12.543 30380 30400 I raylib  : RRGO: loading: landscape at 0.65 s
+01-02 12:07:12.577 30380 30400 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:07:14.266 30380 30400 I raylib  : RRGO: loading: road at 2.37 s
+01-02 12:07:14.352 30380 30400 I raylib  : RRGO: loading: trees at 2.46 s
+01-02 12:07:14.800 30380 30400 I raylib  : RRGO: loading: barriers at 2.90 s
+01-02 12:07:14.802 30380 30400 I raylib  : RRGO: loading: buildings at 2.91 s
+01-02 12:07:14.823 30380 30400 I raylib  : RRGO: loading: stands at 2.93 s
+01-02 12:07:15.457 30380 30400 I raylib  : RRGO: loading: shade at 3.56 s
+01-02 12:07:15.893 30380 30400 I raylib  : RRGO: hidden: 345 stretches, 1100 kB, land within 0.2859 m, 30 points off
+01-02 12:07:15.893 30380 30400 I raylib  : RRGO: loading: upload at 4.00 s
+01-02 12:07:16.702 30380 30400 I raylib  : RRGO: track ready at 4.8 s
+01-02 12:07:16.711 30380 30400 I raylib  : RRGO pace: asked for 0, taken
+01-02 12:07:19.339 30380 30400 I raylib  : RRGO: scene programs drawn once, 1 ms
+01-02 12:07:25.741 30380 30400 I raylib  : RRGO benchmark: CLEAR, DAY            42.5 fps, slowest 1%   1.0, battery 39.5 C, heat 3, median 15.91 ms, p95 20.03, p99 22.94, worst 2838.6, 375 frames
+01-02 12:07:25.742 30380 30400 I raylib  : RRGO benchmark so far: 375 frames, median 15.91 ms, p95 20.03, p99 22.94, slowest 0.1% 0.4 fps
+01-02 12:07:26.693 30380 30400 I raylib  : RRGO: scene programs for weather drawn once, 0 ms
+01-02 12:07:34.764 30380 30400 I raylib  : RRGO benchmark: RAIN, DAY             46.2 fps, slowest 1%  30.4, battery 39.5 C, heat 3, median 21.40 ms, p95 26.73, p99 31.06, worst 35.2, 324 frames
+01-02 12:07:34.764 30380 30400 I raylib  : RRGO benchmark so far: 699 frames, median 18.01 ms, p95 25.56, p99 29.23, slowest 0.1% 0.4 fps
+01-02 12:07:43.803 30380 30400 I raylib  : RRGO benchmark: CLEAR, NIGHT          58.6 fps, slowest 1%  35.2, battery 39.5 C, heat 3, median 16.85 ms, p95 21.20, p99 24.50, worst 36.8, 411 frames
+01-02 12:07:43.803 30380 30400 I raylib  : RRGO benchmark so far: 1110 frames, median 17.48 ms, p95 24.87, p99 27.81, slowest 0.1% 0.4 fps
+01-02 12:07:52.840 30380 30400 I raylib  : RRGO benchmark: HEAVY RAIN, NIGHT     41.4 fps, slowest 1%  26.2, battery 39.5 C, heat 3, median 23.93 ms, p95 29.30, p99 33.08, worst 39.5, 291 frames
+01-02 12:07:52.840 30380 30400 I raylib  : RRGO benchmark so far: 1401 frames, median 18.58 ms, p95 26.44, p99 30.16, slowest 0.1% 0.4 fps

@@ -1,0 +1,10 @@
+11:47:02 begin
+Performing Streamed Install
+Success
+11:47:09 START grid_q1 temp0=30.2
+11:50:05 DONE grid_q1 temp0=30.2 temp1=32.3
+11:50:06 START grid_q0 temp0=32.3
+11:53:01 DONE grid_q0 temp0=32.3 temp1=35.3
+11:53:02 START shots05_q1 temp0=35.3
+11:53:54 DONE shots05_q1 temp0=35.3 temp1=35.8
+11:53:55 START b05_q1 temp0=35.8

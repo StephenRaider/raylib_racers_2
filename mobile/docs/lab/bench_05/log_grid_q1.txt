@@ -1,0 +1,6 @@
+01-02 11:47:16.549 21476 21494 I raylib  : RRGO: scene programs drawn once, 1 ms
+01-02 11:48:26.525 21476 21494 I raylib  : RRGO lab: place 2 of 2, grid20_rain_night, 5 tests
+01-02 11:48:27.849 21476 21494 I raylib  : RRGO: scene programs for weather drawn once, 0 ms
+01-02 11:48:27.934 21476 21494 I raylib  : RRGO pace: the screen shows 120.0 pictures a second
+01-02 11:48:27.958 21476 21494 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 11:49:39.108 21476 21494 I raylib  : RRGO lab: done, 48 rows, battery 31.7 C, heat 1

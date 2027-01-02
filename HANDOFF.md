@@ -39,7 +39,7 @@ Desktop: see `docs/knowledge/STATUS.md`.
 ## 7. APK and benchmark locations
 - APKs (owner's laptop only, not in Git): `D:\rrgo_share\optimisation\00_baseline.apk` (8b6d71b) ... `05_grid.apk` (0.7.1); friends' build `D:\rrgo_share\RaylibRacersGO.apk`. Source build dir `D:\rrgo`, tools `D:\rrgo_tools`.
 - Benchmarks in Git: `mobile/docs/lab/` (raw), `mobile/docs/OPTIMISATION.md`, `mobile/docs/OPTIMISATION_PROGRESS.md`, audit in `mobile/docs/audit/`. On the phone: `/sdcard/Android/data/com.raylibracers.go/files/` (`lab/`, `benchmark.txt`, `endurance.txt`).
-- Unpushed raw lab files: local commits in `D:\rrgo` up to `2aa0768`. **To do:** the optimisation thread copies them into `mobile/docs/lab/` on hm3vje after its phone tests (they are the raw benchmark data Codex will need).
+- Raw lab data files (CSV/logs, 2027-01-02 snapshot, including the first 0.7.2 phone runs `bench_06`) are now in `mobile/docs/lab/` (see its README). Raw pictures (~100 MB) stay on the laptop in `D:\rrgo`. Newer runs after this snapshot are still only on the laptop until the optimisation thread pushes them. `bench_06` results still need analysing.
 
 ## 8. Known regressions and unresolved problems
 See `docs/knowledge/BUGS_AND_LIMITS.md`. Headlines: edge smoothing figures in older APKs are "no smoothing"; 20-car 30 FPS target unmet/unmeasured; thermal throttle to 30 FPS after ~12 min; Adreno phones untested for all modules; Adreno 829 rain/spray missing on HIGH (SAFE GRAPHICS workaround).

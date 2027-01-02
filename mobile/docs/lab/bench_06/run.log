@@ -1,0 +1,22 @@
+11:59:00 begin
+Performing Streamed Install
+Success
+11:59:09 START grid2_q1 temp0=37.6
+12:03:07 DONE grid2_q1 temp0=37.6 temp1=38.4
+12:03:08 START floor_q1 temp0=38.4
+12:04:30 DONE floor_q1 temp0=38.4 temp1=38.9
+12:04:32 START floor_q0 temp0=38.9
+12:05:54 DONE floor_q0 temp0=38.9 temp1=40
+12:05:55 START d_A1 temp0=40
+12:07:10 begin2
+12:07:11 START d_B1 temp0=39.8
+12:07:53 DONE d_B1 temp0=39.8 temp1=39.2
+12:07:54 START d_C1 temp0=39.2
+12:08:36 DONE d_C1 temp0=39.2 temp1=39.2
+12:08:37 START d_C2 temp0=39.2
+12:09:19 DONE d_C2 temp0=39.2 temp1=38.8
+12:09:21 START d_B2 temp0=38.8
+12:10:03 DONE d_B2 temp0=38.8 temp1=38.4
+12:10:04 START d_A2 temp0=38.4
+12:10:46 DONE d_A2 temp0=38.4 temp1=38.5
+12:10:48 START e_low1 temp0=38.5

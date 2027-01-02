@@ -1,0 +1,13 @@
+01-02 11:59:13.977 27401 27422 I raylib  : RRGO: track ready at 4.2 s
+01-02 11:59:13.982 27401 27422 I raylib  : RRGO lab: grid2, 2 places, results in /storage/emulated/0/Android/data/com.raylibracers.go/files/lab
+01-02 11:59:14.272 27401 27422 I raylib  : RRGO lab: place 1 of 2, rain_night, 15 tests
+01-02 11:59:16.711 27401 27422 I raylib  : RRGO: scene programs for weather drawn once, 0 ms
+01-02 11:59:20.369 27401 27422 I raylib  : RRGO: scene programs for weather drawn once, 0 ms
+01-02 11:59:20.724 27401 27422 I raylib  : RRGO: scene programs for weather drawn once, 0 ms
+01-02 11:59:21.713 27401 27422 I raylib  : RRGO: scene programs for weather drawn once, 0 ms
+01-02 11:59:21.897 27401 27422 I raylib  : RRGO: scene programs drawn once, 1 ms
+01-02 12:01:05.190 27401 27422 I raylib  : RRGO lab: place 2 of 2, day, 15 tests
+01-02 12:01:08.011 27401 27422 I raylib  : RRGO: scene programs drawn once, 0 ms
+01-02 12:01:08.290 27401 27422 I raylib  : RRGO: scene programs drawn once, 0 ms
+01-02 12:01:08.559 27401 27422 I raylib  : RRGO: scene programs drawn once, 0 ms
+01-02 12:02:51.594 27401 27422 I raylib  : RRGO lab: done, 108 rows, battery 37.4 C, heat 2

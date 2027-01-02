@@ -1,0 +1,38 @@
+01-02 12:03:09.018 28361 28385 I raylib  : RRGO pace: frame rate yes, screen clock yes, times yes, hints yes
+01-02 12:03:09.060 28361 28385 I raylib  : RRGO pace: asked for 0, taken
+01-02 12:03:09.061 28361 28385 I raylib  : RRGO pace: the screen shows 120.0 pictures a second
+01-02 12:03:09.063 28361 28385 I raylib  : RRGO: data ready at 0.0 s
+01-02 12:03:09.116 28361 28385 I raylib  : RRGO graphics chip: Mali-G715
+01-02 12:03:09.116 28361 28385 I raylib  : RRGO has GL_EXT_multi_draw_arrays: no
+01-02 12:03:09.116 28361 28385 I raylib  : RRGO has GL_EXT_disjoint_timer_query: yes
+01-02 12:03:09.116 28361 28385 I raylib  : RRGO has GL_KHR_texture_compression_astc_ldr: yes
+01-02 12:03:09.116 28361 28385 I raylib  : RRGO has GL_EXT_multisampled_render_to_texture2: yes
+01-02 12:03:09.116 28361 28385 I raylib  : RRGO has GL_EXT_shader_framebuffer_fetch: yes
+01-02 12:03:09.116 28361 28385 I raylib  : RRGO has GL_ARM_shader_framebuffer_fetch_depth_stencil: yes
+01-02 12:03:09.116 28361 28385 I raylib  : RRGO: loading: graphics at 0.06 s
+01-02 12:03:09.119 28361 28385 I raylib  : RRGO pace: asked for 0, taken
+01-02 12:03:09.119 28361 28385 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:03:09.263 28361 28385 I raylib  : RRGO: loading: sky at 0.20 s
+01-02 12:03:09.365 28361 28385 I raylib  : RRGO: loading: surfaces at 0.31 s
+01-02 12:03:09.593 28361 28385 I raylib  : RRGO: loading: landscape at 0.53 s
+01-02 12:03:09.732 28361 28385 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:03:11.215 28361 28385 I raylib  : RRGO: loading: road at 2.16 s
+01-02 12:03:11.279 28361 28385 I raylib  : RRGO: loading: trees at 2.22 s
+01-02 12:03:11.736 28361 28385 I raylib  : RRGO: loading: barriers at 2.68 s
+01-02 12:03:11.738 28361 28385 I raylib  : RRGO: loading: buildings at 2.68 s
+01-02 12:03:11.747 28361 28385 I raylib  : RRGO: loading: stands at 2.69 s
+01-02 12:03:12.270 28361 28385 I raylib  : RRGO: loading: shade at 3.21 s
+01-02 12:03:12.620 28361 28385 I raylib  : RRGO: hidden: 345 stretches, 1100 kB, land within 0.2859 m, 30 points off
+01-02 12:03:12.620 28361 28385 I raylib  : RRGO: loading: upload at 3.56 s
+01-02 12:03:13.281 28361 28385 I raylib  : RRGO: track ready at 4.3 s
+01-02 12:03:13.291 28361 28385 I raylib  : RRGO lab: floor, 1 places, results in /storage/emulated/0/Android/data/com.raylibracers.go/files/lab
+01-02 12:03:13.475 28361 28385 I raylib  : RRGO lab: place 1 of 1, day, 10 tests
+01-02 12:03:15.356 28361 28385 I raylib  : RRGO: scene programs drawn once, 0 ms
+01-02 12:03:17.860 28361 28385 I raylib  : RRGO: scene programs drawn once, 0 ms
+01-02 12:03:19.975 28361 28385 I raylib  : RRGO: scene programs drawn once, 0 ms
+01-02 12:03:20.918 28361 28385 I raylib  : RRGO: scene programs drawn once, 0 ms
+01-02 12:03:55.289 28361 28385 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:03:58.058 28361 28385 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:04:00.050 28361 28385 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:04:01.377 28361 28385 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:04:30.026 28361 28385 I raylib  : RRGO lab: done, 36 rows, battery 38.9 C, heat 3

@@ -1,0 +1,41 @@
+01-02 12:07:55.094 30834 30854 I raylib  : RRGO pace: frame rate yes, screen clock yes, times yes, hints yes
+01-02 12:07:55.137 30834 30854 I raylib  : RRGO pace: asked for 60, taken
+01-02 12:07:55.138 30834 30854 I raylib  : RRGO pace: the screen shows 120.0 pictures a second
+01-02 12:07:55.140 30834 30854 I raylib  : RRGO: data ready at 0.0 s
+01-02 12:07:55.174 30834 30854 I raylib  : RRGO graphics chip: Mali-G715
+01-02 12:07:55.174 30834 30854 I raylib  : RRGO has GL_EXT_multi_draw_arrays: no
+01-02 12:07:55.174 30834 30854 I raylib  : RRGO has GL_EXT_disjoint_timer_query: yes
+01-02 12:07:55.174 30834 30854 I raylib  : RRGO has GL_KHR_texture_compression_astc_ldr: yes
+01-02 12:07:55.174 30834 30854 I raylib  : RRGO has GL_EXT_multisampled_render_to_texture2: yes
+01-02 12:07:55.174 30834 30854 I raylib  : RRGO has GL_EXT_shader_framebuffer_fetch: yes
+01-02 12:07:55.174 30834 30854 I raylib  : RRGO has GL_ARM_shader_framebuffer_fetch_depth_stencil: yes
+01-02 12:07:55.174 30834 30854 I raylib  : RRGO: loading: graphics at 0.04 s
+01-02 12:07:55.178 30834 30854 I raylib  : RRGO pace: asked for 60, taken
+01-02 12:07:55.181 30834 30854 I raylib  : RRGO pace: performance hints on
+01-02 12:07:55.181 30834 30854 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:07:55.372 30834 30854 I raylib  : RRGO: loading: sky at 0.24 s
+01-02 12:07:55.498 30834 30854 I raylib  : RRGO: loading: surfaces at 0.36 s
+01-02 12:07:55.755 30834 30854 I raylib  : RRGO: loading: landscape at 0.62 s
+01-02 12:07:55.790 30834 30854 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:07:57.430 30834 30854 I raylib  : RRGO: loading: road at 2.29 s
+01-02 12:07:57.502 30834 30854 I raylib  : RRGO: loading: trees at 2.37 s
+01-02 12:07:57.952 30834 30854 I raylib  : RRGO: loading: barriers at 2.82 s
+01-02 12:07:57.954 30834 30854 I raylib  : RRGO: loading: buildings at 2.82 s
+01-02 12:07:57.966 30834 30854 I raylib  : RRGO: loading: stands at 2.83 s
+01-02 12:07:58.528 30834 30854 I raylib  : RRGO: loading: shade at 3.39 s
+01-02 12:07:58.901 30834 30854 I raylib  : RRGO: hidden: 345 stretches, 1100 kB, land within 0.2859 m, 30 points off
+01-02 12:07:58.901 30834 30854 I raylib  : RRGO: loading: upload at 3.77 s
+01-02 12:07:59.608 30834 30854 I raylib  : RRGO: track ready at 4.5 s
+01-02 12:07:59.612 30834 30854 I raylib  : RRGO pace: asked for 0, taken
+01-02 12:08:01.782 30834 30854 I raylib  : RRGO: scene programs drawn once, 0 ms
+01-02 12:08:02.120 30834 30854 I raylib  : RRGO pace: the screen shows 120.0 pictures a second
+01-02 12:08:02.140 30834 30854 I raylib  : RRGO pace: the screen shows 60.0 pictures a second
+01-02 12:08:08.631 30834 30854 I raylib  : RRGO benchmark: CLEAR, DAY            58.4 fps, slowest 1%   2.1, battery 39.2 C, heat 3, median 12.17 ms, p95 17.25, p99 20.37, worst 2333.6, 517 frames
+01-02 12:08:08.631 30834 30854 I raylib  : RRGO benchmark so far: 517 frames, median 12.17 ms, p95 17.25, p99 20.37, slowest 0.1% 0.4 fps
+01-02 12:08:09.516 30834 30854 I raylib  : RRGO: scene programs for weather drawn once, 0 ms
+01-02 12:08:17.677 30834 30854 I raylib  : RRGO benchmark: RAIN, DAY             49.2 fps, slowest 1%  25.4, battery 39.2 C, heat 3, median 20.08 ms, p95 27.20, p99 31.39, worst 43.0, 346 frames
+01-02 12:08:17.677 30834 30854 I raylib  : RRGO benchmark so far: 863 frames, median 14.47 ms, p95 24.70, p99 28.32, slowest 0.1% 0.4 fps
+01-02 12:08:26.706 30834 30854 I raylib  : RRGO benchmark: CLEAR, NIGHT          67.4 fps, slowest 1%  40.3, battery 39.2 C, heat 3, median 14.43 ms, p95 19.91, p99 22.75, worst 28.3, 473 frames
+01-02 12:08:26.706 30834 30854 I raylib  : RRGO benchmark so far: 1336 frames, median 14.46 ms, p95 23.93, p99 27.89, slowest 0.1% 0.4 fps
+01-02 12:08:35.746 30834 30854 I raylib  : RRGO benchmark: HEAVY RAIN, NIGHT     44.7 fps, slowest 1%  28.7, battery 39.2 C, heat 3, median 22.20 ms, p95 28.97, p99 30.60, worst 39.0, 314 frames
+01-02 12:08:35.747 30834 30854 I raylib  : RRGO benchmark so far: 1650 frames, median 15.67 ms, p95 25.50, p99 29.29, slowest 0.1% 0.4 fps
