@@ -1,0 +1,187 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Formula Apex • Shadow study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151b;color:#f2f5f7;font:16px system-ui}
+header,footer,section{display:flex;align-items:center;gap:20px;padding:18px 2vw;flex-wrap:wrap}
+header{font-weight:700;letter-spacing:1px}small,footer{color:#abb8c5;font-size:14px}b{color:#ff7057}
+.labels{display:flex;background:#202831} .labels div{width:50%;padding:12px 2vw;font-weight:600}
+canvas{width:100%;display:block}input{accent-color:#ff7057;width:22vw;vertical-align:middle}
+button,select{font:inherit;padding:7px 13px;color:white;background:#25303b;border:1px solid #445260;border-radius:6px}
+footer{padding-top:0}output{margin-left:auto}
+</style>
+<header><b>FORMULA APEX</b>THORNBURY  /  SHADOW STUDY <output id="statusText">Preparing atlas…</output></header>
+<div class="labels"><div>01　Full mesh · exact sun angle</div><div>02　Method B · 32 directions · blended</div></div>
+<canvas id="view" width="2400" height="840"></canvas>
+<section>
+<button id="play">Rotate sun</button>
+<label>Direction <input type="range" id="angle" min="0" max="360" step="0.125" value="73.125"></label>
+<label>Sun height <select id="elev"><option>12</option><option>22</option><option selected>38</option><option>60</option></select>°</label>
+<select id="cam"><option>Rear quarter</option><option>Follow</option><option>Side</option><option>Overhead</option></select>
+<button id="half">Halfway</button><button id="snap">On sample</button>
+<label><input type="checkbox" style="width:auto" id="mask">Shadow only</label>
+</section>
+<footer>PC test scene · Flat tarmac · Same car, lighting and contact shading on both sides · 11.25° spacing · 4 sun heights</footer>
+<script type="module">
+const [images,parts]=/*ASSETS*/;
+const $=id=>document.getElementById(id), canvas=$('view'), gl=canvas.getContext('webgl2',{antialias:true,alpha:false});
+if(!gl)throw Error('WebGL 2 required');
+const angle=$('angle'),elev=$('elev'),cam=$('cam'),mask=$('mask');
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const rad=Math.PI/180;
+function program(v,f){
+ const p=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){
+  const s=gl.createShader(type);
+  gl.shaderSource(s,'#version 300 es\nprecision highp float;\n'+src);
+  gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+  gl.attachShader(p,s);
+ }
+ gl.linkProgram(p);
+ if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+ return p;
+}
+const loc=(p,n)=>gl.getUniformLocation(p,n);
+function mesh(v,i){
+ const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
+ for(const [t,d] of [[gl.ARRAY_BUFFER,v],[gl.ELEMENT_ARRAY_BUFFER,i]]){
+  gl.bindBuffer(t,gl.createBuffer());gl.bufferData(t,d,gl.STATIC_DRAW);
+ }
+ [0,12,24].forEach((offset,j)=>{gl.enableVertexAttribArray(j);gl.vertexAttribPointer(j,j===2?2:3,gl.FLOAT,false,32,offset)});
+ return ()=>{gl.bindVertexArray(vao);gl.drawElements(gl.TRIANGLES,i.byteLength/4,gl.UNSIGNED_INT,0)};
+}
+const car=parts.map(([name,v,i])=>[name,mesh(bytes(v),bytes(i))]);
+const road=mesh(new Float32Array([-70,0,-70,0,1,0,0,0, 70,0,-70,0,1,0,0,0, 70,0,70,0,1,0,0,0, -70,0,70,0,1,0,0,0]),new Uint32Array([0,1,2,0,2,3]));
+const tex={};
+for(const [key,url] of Object.entries(images)){
+ const img=new Image();img.src=url;await img.decode();
+ gl.bindTexture(gl.TEXTURE_2D,tex[key]=gl.createTexture());
+ gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);
+ gl.generateMipmap(gl.TEXTURE_2D);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+}
+const cast=program(`
+layout(location=0) in vec3 pos;
+uniform vec2 slope;
+uniform float span;
+void main(){gl_Position=vec4((pos.xz-pos.y*slope)*2./span,0.,1.);}`,
+`out vec4 col;void main(){col=vec4(1.);}`);
+function target(size,height=size){
+ const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+ gl.texStorage2D(gl.TEXTURE_2D,1,gl.R8,size,height);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+ if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Shadow target failed');
+ gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+ return {t,fb};
+}
+const atlas=target(2048,4096),ref=target(1024);
+const span=h=>6.1+2.2/Math.tan(h*rad);
+function project(dst,a,h,tile){
+ gl.bindFramebuffer(gl.FRAMEBUFFER,dst.fb);gl.disable(gl.DEPTH_TEST);gl.useProgram(cast);
+ if(dst===ref){gl.viewport(0,0,1024,1024);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)}
+ else gl.viewport(tile%8*256,Math.floor(tile/8)*256,256,256);
+ gl.uniform2f(loc(cast,'slope'),Math.sin(a*rad)/Math.tan(h*rad),Math.cos(a*rad)/Math.tan(h*rad));
+ gl.uniform1f(loc(cast,'span'),span(h));
+ for(const [,draw] of car)draw();
+}
+
+for(let h=0;h<4;h++)for(let i=0;i<32;i++)project(atlas,i*11.25,[12,22,38,60][h],32*h+i);
+const scene=program(`
+layout(location=0) in vec3 pos;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 uv;
+uniform vec3 eye,aim;
+uniform float zoom;
+out vec3 P,N;
+out vec2 U;
+void main(){
+ vec3 f=normalize(aim-eye),r=normalize(cross(f,vec3(0,1,0))),u=cross(r,f),d=pos-eye;
+ float z=dot(f,d);
+ gl_Position=vec4(dot(r,d)*zoom*.7,dot(u,d)*zoom,z*1.001-.1,z);
+ P=pos;N=normal;U=uv;
+}`,`
+in vec3 P,N;
+in vec2 U;
+out vec4 col;
+uniform sampler2D pic,shadowTex;
+uniform vec3 eye,sun;
+uniform float span,idx,base;
+uniform bool baked,ground,solo;
+float sampleMask(vec2 uv,float n){
+ vec2 tile=vec2(mod(n,8.),floor(n/8.));
+ return texture(shadowTex,baked?(tile+uv)/vec2(8,16):uv).r;
+}
+float shade(vec2 p){
+ vec2 uv=p/span+.5;
+ if(any(greaterThan(abs(uv-.5),vec2(.494))))return 0.;
+ float a=base+floor(idx), b=base+mod(floor(idx)+1.,32.);
+ if(baked)return mix(sampleMask(uv,a),sampleMask(uv,b),fract(idx));
+ float s=0.;
+ for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)s+=sampleMask(uv+vec2(x,y)*.00095,0.);
+ return s/9.;
+}
+void main(){
+ vec3 L=normalize(sun),V=normalize(eye-P),C;
+ vec3 warm=mix(vec3(1.18,.93,.73),vec3(1.04,1.01,.97),smoothstep(.15,.68,L.y));
+ if(ground){
+  vec2 p=P.xz;
+  vec3 t=texture(pic,p/4.).rgb;
+  float g=dot(t,vec3(.333));
+  C=vec3(.29,.31,.335)+vec3((g-.34)*.83);
+  float x=abs(p.x);
+  if(x>4.3)C=vec3(.85,.85,.81)*(.78+.65*g);
+  if(x>4.42)C=mix(vec3(.72,.105,.065),vec3(.86,.855,.81),step(.5,fract(p.y*.56)))*(.72+.8*g);
+  if(x>5.23)C=vec3(.31,.43,.18)*(.46+1.8*texture(pic,p*.65).r);
+  float s=shade(p);
+  vec2 q=abs(p);
+  float body=length(max(q-vec2(.51,1.85),0.));
+  float wheel=length((q-vec2(.72,1.724))*vec2(1.5,1.));
+  float ao=(1.-.63*exp(-body*body*6.))*(1.-.85*exp(-wheel*wheel*16.));
+  C*=mix(warm,vec3(.46,.52,.615),s)*ao;
+  if(solo)C=mix(vec3(.86,.88,.9),vec3(.10,.13,.18),s);
+ }else{
+  vec3 n=normalize(N),R=reflect(-V,n);
+  vec3 albedo=texture(pic,U).rgb;
+  float fres=pow(1.-max(0.,dot(n,V)),3.);
+  C=albedo*(vec3(.49,.54,.61)+warm*.64*max(0.,dot(n,L))+.11*n.y);
+  C+=vec3(.62,.78,1.)*(.039+.17*fres)*smoothstep(-.06,.15,R.y);
+  C+=warm*.44*pow(max(dot(R,L),0.),65.);
+ }
+ col=vec4(C,1.);
+}`);
+function render(){
+ const a=+angle.value%360,h=+elev.value;
+ project(ref,a,h,0);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.enable(gl.DEPTH_TEST);
+ gl.clearColor(.52,.66,.82,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.useProgram(scene);
+ const [eye,aim,z]=[[[4.9,3.4,-6.3],[0,.23,0],2.68],[[0,2.3,-7.2],[0,.55,0],2.37],[[7,2,-.7],[0,.26,0],2.55],[[0,9,-.01],[0,0,0],2.48]][cam.selectedIndex];
+ gl.uniform3fv(loc(scene,'eye'),eye);gl.uniform3fv(loc(scene,'aim'),aim);
+ gl.uniform3f(loc(scene,'sun'),Math.sin(rad*a),Math.tan(rad*h),Math.cos(rad*a));
+ for(const [name,val] of Object.entries({zoom:z*(h===12?.76:1),idx:a/11.25,base:32*elev.selectedIndex,span:span(h)}))gl.uniform1f(loc(scene,name),val);
+ gl.uniform1i(loc(scene,'shadowTex'),1);gl.uniform1i(loc(scene,'solo'),mask.checked);
+ for(let i=0;i<2;i++){
+  gl.viewport(i*1200,0,1200,840);gl.uniform1i(loc(scene,'baked'),i);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,i?atlas.t:ref.t);gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(loc(scene,'ground'),1);gl.bindTexture(gl.TEXTURE_2D,tex.road);road();
+  gl.uniform1i(loc(scene,'ground'),0);
+  if(!mask.checked)for(const [name,draw] of car){gl.bindTexture(gl.TEXTURE_2D,tex[name]);draw()}
+ }
+ $('statusText').textContent=a+'°  /  '+h+'° sun  /  '+Math.round(a/11.25%1*100)+'% blend';
+ if(gl.getError())throw Error('WebGL error');
+}
+for(const e of [angle,elev,cam,mask])e.oninput=render;
+$('half').onclick=()=>{angle.value=(Math.floor(+angle.value/11.25)%32+.5)*11.25;render()};
+$('snap').onclick=()=>{angle.value=Math.round(+angle.value/11.25)*11.25;render()};
+let running=false,last;
+function rotate(t){
+ if(!running)return;
+ angle.value=(+angle.value+Math.min(100,t-last)*.025)%360;last=t;render();requestAnimationFrame(rotate);
+}
+$('play').onclick=()=>{running=!running;$('play').textContent=running?'Pause':'Rotate sun';if(running){last=performance.now();requestAnimationFrame(rotate)}};
+render();document.body.dataset.ready='yes';
+</script>

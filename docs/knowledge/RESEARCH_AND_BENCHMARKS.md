@@ -58,6 +58,14 @@ Earlier experiment found in `mobile/docs/lab/sections.csv`, Pixel 8a MEDIUM 0.6,
 
 Example budgets for three close and seventeen other cars, one submission each. Three 4k proxies and seventeen 600-triangle proxies total 22,200 triangles. Replacing those seventeen with single quads gives 12,034. These are design calculations. Check actual per-pass counts, CPU/GPU time, P99 and screenshots using the same moving 20-car route on Mali and Adreno before picking a default.
 
+### Method B PC visual trial, 2027-01-02
+
+Run `python tools/shadowlab/build.py D:/rrgo_shots/shadow32` with numpy, trimesh and Pillow. Open the generated `shadow32.html` locally in a WebGL 2 browser. It embeds the Thornbury GLBs as mesh data and textures, plus project tarmac. No server needed. Local captures in the same folder are day.png, low.png, sample.png and detail.png.
+
+The standalone test projects the body, closed DRS flap and wheels onto flat ground. Left uses a fresh 1024² silhouette at the exact angle. Right samples a 2048×4096 R8 atlas generated at page load, 32 azimuths at 11.25° spacing for each of 12°, 22°, 38° and 60° elevation. Each 256² mask blends linearly with the next azimuth. Both views share simplified contact and lighting. No runtime driver, uneven receivers, self-shadowing, traffic or production renderer. This evaluates the footprint only.
+
+Checked in headless Chrome on PC. At 67.5° azimuth and 22° elevation the silhouette is close with some fine detail lost. At half steps, especially 106.875° and 12° elevation, the shadow visibly splits near the outer edge. Use Halfway, On sample, Shadow only and Rotate sun to inspect. Rotation and the 0°/360° match checked. Owner visual review pending before any performance work or integration.
+
 ## External references
 - FXAA idea (our own implementation); SMAA omitted: Adreno 540 study, 43 vs 60 FPS (Técnico Lisboa abstract linked in OPTIMISATION_PROGRESS.md).
 - D_GGX from Filament (Apache 2.0, in `CREDITS.md`); raylib 5.5; Arm astc-encoder (Apache 2.0). Driver model "Race Car Driver - Low Poly" by tomkart (CC BY 4.0, credit needed).
