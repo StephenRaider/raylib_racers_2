@@ -10,6 +10,8 @@ Start with `/AGENTS.md`, then `/HANDOFF.md` (what is happening right now). These
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Code layout: simulation core, robots, renderer, Android game |
 | [STATUS.md](STATUS.md) | What is built, in which branch/PR, what is not |
 | [BUILD_AND_TEST.md](BUILD_AND_TEST.md) | How to build, test, measure on a phone |
+| [AGENT_METHODS.md](AGENT_METHODS.md) | The loop for one change: build, pictures, finding faults, measuring honestly |
+| [PHONE_LAB.md](PHONE_LAB.md) | The laptop and the phone: building the APK, adb commands, running and reading tests |
 | [RESEARCH_AND_BENCHMARKS.md](RESEARCH_AND_BENCHMARKS.md) | Research done, references, where optimisation findings and raw data live |
 | [BUGS_AND_LIMITS.md](BUGS_AND_LIMITS.md) | Known bugs, regressions, limitations |
 | [REJECTED.md](REJECTED.md) | Approaches tried or refused, and why |

@@ -29,7 +29,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && ctes
 cmake -S mobile -B build-mobile && cmake --build build-mobile -j && ./build-mobile/rr_mobile --shot /tmp/a.png --frames 30 --drive
 cmake --build build-mobile --target handling_test && ./build-mobile/handling_test
 ```
-More: `docs/knowledge/BUILD_AND_TEST.md`. Phone measuring needs the owner's USB-connected Pixel 8a via their laptop; cloud agents cannot do it. Ask the owner.
+More: `docs/knowledge/BUILD_AND_TEST.md`. How one change is made, checked and measured: `docs/knowledge/AGENT_METHODS.md`. APK, adb and phone tests: `docs/knowledge/PHONE_LAB.md` (needs the owner's laptop with the Pixel 8a on USB; an agent in the cloud cannot do it).
 
 ## Conventions
 - Commit messages: imperative summary, what and why; add the agent's own co-author/session trailer if your tool requires one. `[skip ci]` is used for doc-only or non-APK commits.
