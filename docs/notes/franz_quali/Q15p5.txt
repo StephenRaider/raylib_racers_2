@@ -1,0 +1,72 @@
+Practice, up to 15 laps each
+  johnfwan_1               best 1:23.030
+  racingline_2             best 1:23.426
+  johnfwank_3              best 1:23.398
+  spongebob_4              best 1:22.606
+  racingline_5             best 1:23.394
+  johnfwan_6               best 1:22.966
+  racingline_7             best 1:23.404
+  johnfwank_8              best 1:23.406
+  spongebob_9              best 1:22.468
+  racingline_10            best 1:23.216
+  johnfwan_11              best 1:22.962
+  racingline_12            best 1:23.296
+  johnfwank_13             best 1:23.422
+  spongebob_14             best 1:22.318
+  racingline_15            best 1:23.136
+  johnfwan_16              best 1:22.858
+  racingline_17            best 1:23.086
+  spongebob_18             best 1:22.268
+  racingline_19            best 1:23.092
+  Franz                    best 1:22.076
+Qualifying
+   1. johnfwan_6               1:20.534
+   2. johnfwan_16              1:20.562
+   3. racingline_19            1:20.654
+   4. spongebob_14             1:20.660
+   5. johnfwan_11              1:20.664
+   6. spongebob_4              1:20.702
+   7. racingline_7             1:20.734
+   8. johnfwan_1               1:20.768
+   9. spongebob_9              1:20.774
+  10. spongebob_18             1:20.820
+  11. racingline_17            1:20.864
+  12. racingline_10            1:20.952
+  13. racingline_15            1:20.962
+  14. racingline_2             1:21.002
+  15. racingline_12            1:21.018
+  16. Franz                    1:21.040
+  17. johnfwank_13             1:21.082
+  18. johnfwank_3              1:21.140
+  19. johnfwank_8              1:21.174
+  20. racingline_5             1:21.238
+Highmoor Ridge: 4600 m, 20 cars, 1 laps
+  t=   30s  leader johnfwan_6       lap 1/1
+  t=   60s  leader johnfwan_6       lap 1/1
+  t=   90s  leader johnfwan_6       lap 1/1
+  t=  120s  leader johnfwan_6       lap 1/1
+
+Highmoor Ridge, 1 lap, 4599.8 m
+ Pos  Driver                 Robot              Time   Best lap   Laps   Hits Stops
+   1  johnfwan_6             johnfwan       1:29.332   1:29.332      1      0 0
+   2  johnfwan_16            johnfwan      +0:01.986   1:31.318      1      0 0
+   3  racingline_19          racingline    +0:03.988   1:33.320      1      0 0
+   4  spongebob_14           spongebob     +0:07.168   1:36.500      1      0 0
+   5  spongebob_4            spongebob     +0:08.188   1:37.520      1      0 0
+   6  johnfwan_11            johnfwan      +0:09.890   1:39.222      1      0 0
+   7  johnfwan_1             johnfwan      +0:11.794   1:41.126      1      0 0
+   8  spongebob_18           spongebob     +0:15.248   1:44.580      1      0 0
+   9  racingline_7           racingline    +0:20.844   1:50.176      1      0 0
+  10  spongebob_9            spongebob     +0:20.982   1:50.314      1      0 0
+  11  racingline_17          racingline    +0:21.160   1:50.492      1      0 0
+  12  racingline_15          racingline    +0:22.044   1:51.376      1      0 0
+  13  racingline_12          racingline    +0:25.012   1:54.344      1      2 0
+  14  racingline_10          racingline    +0:25.170   1:54.502      1      1 0
+  15  racingline_2           racingline    +0:28.888   1:58.220      1      1 0
+  16  Franz                  franzhermann  +0:29.452   1:58.784      1      0 0
+  17  johnfwank_3            johnfwank     +0:29.790   1:59.122      1      0 0
+  18  johnfwank_8            johnfwank     +0:30.948   2:00.280      1      0 0
+  19  racingline_5           racingline    +0:31.636   2:00.968      1      0 0
+  20  johnfwank_13           johnfwank     +0:35.000   1:59.332      1      0 0  pen +5s
+
+simulated 121.0 s in 5.74 s of CPU (21x real time)

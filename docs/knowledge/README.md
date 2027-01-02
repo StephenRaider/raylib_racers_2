@@ -15,6 +15,7 @@ Start with `/AGENTS.md`, then `/HANDOFF.md` (what is happening right now). These
 | [REJECTED.md](REJECTED.md) | Approaches tried or refused, and why |
 | [PRIORITIES.md](PRIORITIES.md) | Current priorities and outstanding tasks |
 | [WORKFLOWS.md](WORKFLOWS.md) | Asset generation, modelling, livery, texture, terrain workflows |
+| [ASSET_INDEX.md](ASSET_INDEX.md) | Index of every image, dataset, audio file and note: in Git, project folder, laptop |
 | [GAME_SCOPE.md](GAME_SCOPE.md) | The owner's scope document for the phone game (tags DECIDED / SUGGESTED / OPEN); PDF in `reference/` |
 | [reports/](reports/) | Copies of the claude.ai reports: cost decomposition, presets, performance, career plan, team and brand book, rain physics plan (the audit is in `mobile/docs/audit/`) |
 

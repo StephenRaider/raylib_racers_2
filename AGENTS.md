@@ -10,7 +10,8 @@ Android/phone work and all current documentation: **`claude/project-thread-hm3vj
 1. `HANDOFF.md`: live state, exact next steps, open problems. **Update it before you finish any session** (and after each push).
 2. `docs/knowledge/README.md`: index of the knowledge base (vision, DECISIONS, architecture, status, build/test, research and benchmarks, bugs, REJECTED approaches, priorities, workflows).
 3. For phone work: `mobile/README.md`, `mobile/docs/OPTIMISATION_PROGRESS.md`, `mobile/docs/OPTIMISATION.md`, `mobile/docs/audit/RENDERER_AUDIT_2027-01-02.md`.
-4. For desktop/sim work: root `README.md`, `docs/TODO.md`, `docs/ROBOTS.md`, `docs/visual_overhaul/MASTER_PLAN.md`.
+4. Looking for a picture, dataset, plan or file? `docs/knowledge/ASSET_INDEX.md` says where it is.
+5. For desktop/sim work: root `README.md`, `docs/TODO.md`, `docs/ROBOTS.md`, `docs/visual_overhaul/MASTER_PLAN.md`.
 
 ## Rules (from the owner; details in `docs/knowledge/DECISIONS.md`)
 - Never merge into `main` or push there without the owner's explicit approval. Work on a branch; the Android work is on `claude/project-thread-hm3vje`. Another agent may be pushing to the same branch: `git pull --rebase`/merge before you push, never force-push, never rewrite another agent's files in flight.

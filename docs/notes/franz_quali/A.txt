@@ -1,0 +1,226 @@
+Practice, up to 5 laps each
+  johnfwan_1               best 1:23.712
+  racingline_2             best 1:24.408
+  johnfwank_3              best 1:24.060
+  spongebob_4              best 1:23.130
+  racingline_5             best 1:24.408
+  johnfwan_6               best 1:23.712
+  racingline_7             best 1:24.408
+  johnfwank_8              best 1:24.060
+  spongebob_9              best 1:23.130
+  racingline_10            best 1:24.408
+  johnfwan_11              best 1:23.712
+  racingline_12            best 1:24.408
+  johnfwank_13             best 1:24.060
+  spongebob_14             best 1:23.130
+  racingline_15            best 1:24.408
+  johnfwan_16              best 1:23.712
+  racingline_17            best 1:24.408
+  spongebob_18             best 1:23.130
+  racingline_19            best 1:24.408
+  Franz                    best 1:21.984
+Qualifying
+   1. Franz                    1:22.212
+   2. johnfwan_1               1:22.216
+   3. johnfwan_6               1:22.216
+   4. johnfwan_11              1:22.216
+   5. johnfwan_16              1:22.216
+   6. spongebob_4              1:22.284
+   7. spongebob_9              1:22.284
+   8. spongebob_14             1:22.284
+   9. spongebob_18             1:22.284
+  10. johnfwank_3              1:22.784
+  11. johnfwank_8              1:22.784
+  12. johnfwank_13             1:22.784
+  13. racingline_2             1:22.816
+  14. racingline_5             1:22.816
+  15. racingline_7             1:22.816
+  16. racingline_10            1:22.816
+  17. racingline_12            1:22.816
+  18. racingline_15            1:22.816
+  19. racingline_17            1:22.816
+  20. racingline_19            1:22.816
+Highmoor Ridge: 4600 m, 20 cars, 37 laps
+  t=   30s  leader Franz            lap 1/37
+  t=   60s  leader Franz            lap 1/37
+  t=   90s  leader Franz            lap 1/37
+  t=  120s  leader Franz            lap 2/37
+  t=  150s  leader Franz            lap 2/37
+  t=  180s  leader Franz            lap 3/37
+  t=  210s  leader Franz            lap 3/37
+  t=  240s  leader Franz            lap 3/37
+  t=  270s  leader Franz            lap 4/37
+  t=  300s  leader Franz            lap 4/37
+  t=  330s  leader Franz            lap 4/37
+  t=  360s  leader Franz            lap 5/37
+  t=  390s  leader Franz            lap 5/37
+  t=  420s  leader Franz            lap 5/37
+  t=  450s  leader Franz            lap 6/37
+  t=  480s  leader Franz            lap 6/37
+  t=  510s  leader Franz            lap 6/37
+  t=  540s  leader Franz            lap 7/37
+  t=  570s  leader Franz            lap 7/37
+  t=  600s  leader Franz            lap 7/37
+  t=  630s  leader Franz            lap 8/37
+  t=  660s  leader Franz            lap 8/37
+  t=  690s  leader Franz            lap 9/37
+  t=  720s  leader Franz            lap 9/37
+  t=  750s  leader Franz            lap 9/37
+  t=  780s  leader Franz            lap 10/37
+  t=  810s  leader Franz            lap 10/37
+  t=  840s  leader Franz            lap 10/37
+  t=  870s  leader Franz            lap 11/37
+  t=  900s  leader Franz            lap 11/37
+  t=  930s  leader Franz            lap 11/37
+  t=  960s  leader Franz            lap 12/37
+  t=  990s  leader Franz            lap 12/37
+  t= 1020s  leader Franz            lap 12/37
+  t= 1050s  leader Franz            lap 13/37
+  t= 1080s  leader Franz            lap 13/37
+  t= 1110s  leader Franz            lap 13/37
+  t= 1140s  leader Franz            lap 14/37
+  t= 1170s  leader Franz            lap 14/37
+  t= 1200s  leader Franz            lap 14/37
+  t= 1230s  leader Franz            lap 15/37
+  t= 1260s  leader Franz            lap 15/37
+  t= 1290s  leader Franz            lap 16/37
+  t= 1320s  leader Franz            lap 16/37
+  t= 1350s  leader Franz            lap 16/37
+  t= 1380s  leader Franz            lap 17/37
+  t= 1410s  leader Franz            lap 17/37
+  t= 1440s  leader Franz            lap 17/37
+  t= 1470s  leader Franz            lap 18/37
+  t= 1500s  leader Franz            lap 18/37
+  t= 1530s  leader Franz            lap 18/37
+  t= 1560s  leader johnfwan_11      lap 18/37
+  t= 1590s  leader johnfwank_3      lap 19/37
+  t= 1620s  leader johnfwan_6       lap 19/37
+  t= 1650s  leader johnfwan_6       lap 19/37
+  t= 1680s  leader johnfwan_6       lap 19/37
+  t= 1710s  leader johnfwank_3      lap 19/37
+  t= 1740s  leader johnfwan_6       lap 20/37
+  t= 1770s  leader johnfwan_6       lap 20/37
+  t= 1800s  leader johnfwan_6       lap 20/37
+  t= 1830s  leader johnfwan_6       lap 20/37
+  t= 1860s  leader johnfwan_6       lap 21/37
+  t= 1890s  leader johnfwan_6       lap 21/37
+  t= 1920s  leader johnfwan_6       lap 21/37
+  t= 1950s  leader johnfwan_6       lap 21/37
+  t= 1980s  leader johnfwan_6       lap 22/37
+  t= 2010s  leader johnfwan_6       lap 22/37
+  t= 2040s  leader johnfwan_6       lap 22/37
+  t= 2070s  leader johnfwan_6       lap 23/37
+  t= 2100s  leader johnfwan_6       lap 23/37
+  t= 2130s  leader johnfwan_1       lap 23/37
+  t= 2160s  leader johnfwan_1       lap 23/37
+  t= 2190s  leader johnfwan_1       lap 24/37
+  t= 2220s  leader johnfwan_1       lap 24/37
+  t= 2250s  leader johnfwan_1       lap 24/37
+  t= 2280s  leader johnfwan_1       lap 25/37
+  t= 2310s  leader johnfwan_1       lap 25/37
+  t= 2340s  leader johnfwan_1       lap 25/37
+  t= 2370s  leader johnfwan_1       lap 26/37
+  t= 2400s  leader johnfwan_1       lap 26/37
+  t= 2430s  leader johnfwan_1       lap 26/37
+  t= 2460s  leader johnfwan_1       lap 27/37
+  t= 2490s  leader johnfwan_1       lap 27/37
+  t= 2520s  leader johnfwan_1       lap 27/37
+  t= 2550s  leader johnfwan_1       lap 28/37
+  t= 2580s  leader johnfwan_1       lap 28/37
+  t= 2610s  leader johnfwan_1       lap 28/37
+  t= 2640s  leader johnfwan_1       lap 29/37
+  t= 2670s  leader johnfwan_1       lap 29/37
+  t= 2700s  leader johnfwan_1       lap 29/37
+  t= 2730s  leader johnfwan_1       lap 29/37
+  t= 2760s  leader johnfwan_6       lap 30/37
+  t= 2790s  leader johnfwan_6       lap 30/37
+  t= 2820s  leader johnfwan_6       lap 30/37
+  t= 2850s  leader johnfwan_6       lap 30/37
+  t= 2880s  leader johnfwan_6       lap 31/37
+  t= 2910s  leader johnfwan_6       lap 31/37
+  t= 2940s  leader johnfwan_6       lap 31/37
+  t= 2970s  leader johnfwan_6       lap 32/37
+  t= 3000s  leader johnfwan_6       lap 32/37
+  t= 3030s  leader johnfwan_6       lap 32/37
+  t= 3060s  leader johnfwan_6       lap 33/37
+  t= 3090s  leader johnfwan_6       lap 33/37
+  t= 3120s  leader johnfwan_6       lap 33/37
+  t= 3150s  leader johnfwan_6       lap 34/37
+  t= 3180s  leader johnfwan_6       lap 34/37
+  t= 3210s  leader johnfwan_6       lap 34/37
+  t= 3240s  leader johnfwan_6       lap 35/37
+  t= 3270s  leader johnfwan_6       lap 35/37
+  t= 3300s  leader johnfwan_6       lap 35/37
+  t= 3330s  leader johnfwan_6       lap 35/37
+  t= 3360s  leader johnfwan_6       lap 36/37
+  t= 3390s  leader johnfwan_6       lap 36/37
+  t= 3420s  leader johnfwan_6       lap 36/37
+  t= 3450s  leader johnfwan_6       lap 37/37
+  t= 3480s  leader johnfwan_6       lap 37/37
+  t= 3510s  leader johnfwan_6       lap 37/37
+  t= 3540s  leader johnfwan_6       lap 37/37
+  t= 3570s  leader johnfwan_6       lap 37/37
+  t= 3600s  leader johnfwan_6       lap 37/37
+  t= 3630s  leader johnfwan_6       lap 37/37
+
+Highmoor Ridge, 37 laps, 4599.8 m
+ Pos  Driver                 Robot              Time   Best lap   Laps   Hits Stops
+   1  johnfwan_6             johnfwan      58:57.506   1:25.456     37      4 1 (L19)  pen +15s  served 10s
+   2  johnfwan_1             johnfwan      +0:15.262   1:24.828     37     39 2 (L19,29)  pen +15s  served 20s
+   3  racingline_5           racingline    +0:19.318   1:26.050     37      6 2 (L18,30)
+   4  johnfwank_3            johnfwank     +0:28.790   1:25.512     37     10 1 (L19)  pen +15s  served 15s
+   5  spongebob_14           spongebob     +0:45.702   1:25.512     37     24 2 (L18,30)  served 15s
+   6  johnfwank_13           johnfwank     +1:03.430   1:25.996     37     13 1 (L19)  pen +40s  served 10s
+   7  johnfwank_8            johnfwank     +1:08.920   1:25.802     37     13 1 (L19)  pen +15s  served 15s
+   8  racingline_10          racingline    +1:09.474   1:25.548     37      6 1 (L20)
+   9  racingline_19          racingline    +1:16.022   1:25.594     37      4 1 (L20)
+  10  johnfwan_16            johnfwan      +1:18.506   1:24.784     37     12 2 (L18,30)  pen +20s  served 30s
+  11  racingline_7           racingline    +1:21.152   1:25.464     37     12 2 (L18,30)  served 20s
+  12  racingline_17          racingline    +2:11.388   1:25.336     37     30 3 (L19,30,37)  pen +10s  served 15s
+  13  spongebob_9            spongebob     +2:11.448   1:25.282     37     13 3 (L18,19,22)  pen +20s
+  14  racingline_15          racingline   DNF removed after incident   1:25.782     20      9 1 (L21)  pen +5s  served 10s
+  15  Franz                  franzhermann DNF removed after incident   1:24.788     19     10 1 (L18)
+  16  racingline_2           racingline   DNF removed after incident   1:25.990     18     13 0
+  17  johnfwan_11            johnfwan     DNF removed after incident   1:24.844     18      7 1 (L18)  served 15s
+  18  spongebob_18           spongebob    DNF removed after incident   1:25.400     18      9 1 (L18)
+  19  racingline_12          racingline   DNF removed after incident   1:25.616     18      4 0
+  20  spongebob_4            spongebob    DNF removed after incident   1:25.390     18     15 1 (L18)
+VSC from lap 19, 26:59.440 to 30:35.460 (incident)
+VSC from lap 22, 33:20.120 to 34:40.520 (incident)
+VSC from lap 30, 46:21.860 to 47:43.560 (incident)
+  26:59.440 lap 19 at 420 m: spongebob_9 crash
+  26:59.440 lap 19 at 424 m: racingline_2 crash
+  27:04.900 lap 19 at 426 m: johnfwan_11 stopped
+  27:11.100 lap 19 at 391 m: spongebob_4 crash
+  27:11.100 lap 19 at 387 m: spongebob_18 crash
+  27:11.340 lap 19 at 414 m: racingline_12 stopped
+  27:17.300 lap 19 at 426 m: johnfwan_11 released
+  27:17.420 lap 19 at 414 m: racingline_12 released
+  27:23.900 lap 19 at 379 m: racingline_19 stopped
+  27:26.300 lap 19 at 428 m: johnfwan_11 removed
+  27:26.420 lap 19 at 416 m: racingline_12 removed
+  27:30.240 lap 19 at 387 m: spongebob_18 released
+  27:30.860 lap 19 at 422 m: spongebob_9 released
+  27:34.160 lap 19 at 379 m: racingline_7 stopped
+  27:34.160 lap 19 at 391 m: spongebob_4 released
+  27:34.160 lap 19 at 379 m: racingline_19 released
+  27:39.700 lap 19 at 419 m: spongebob_18 removed
+  27:43.680 lap 19 at 390 m: spongebob_4 removed
+  27:43.680 lap 19 at 389 m: racingline_15 crash
+  27:44.040 lap 19 at 379 m: racingline_7 released
+  27:44.440 lap 19 at 431 m: racingline_2 removed
+  27:58.040 lap 19 at 390 m: racingline_15 released
+  28:48.400 lap 20 at 413 m: Franz stopped
+  28:49.900 lap 20 at 413 m: Franz released
+  28:58.900 lap 20 at 413 m: Franz removed
+  30:10.460 lap 20 at 382 m: racingline_15 crash
+  30:30.460 lap 20 at 384 m: racingline_15 released
+  33:20.000 lap 21 at 423 m: racingline_15 removed
+  33:20.120 lap 22 at 422 m: racingline_7 crash
+  33:21.760 lap 22 at 419 m: racingline_17 crash
+  33:40.440 lap 22 at 424 m: racingline_7 released
+  33:44.500 lap 22 at 423 m: racingline_17 released
+  46:21.860 lap 30 at 396 m: johnfwan_1 crash
+  46:23.400 lap 30 at 398 m: johnfwan_1 released
+
+simulated 3658.9 s in 123.29 s of CPU (30x real time)
