@@ -26,7 +26,7 @@ installs over USB (adb) on the Pixel 8a; copies for testers in `D:\rrgo_share`; 
 A change to a packed picture needs `mobile/tools/encode_textures.py` re-run. A change to land/track/cameras needs `--bake-hidden` (5 minutes) then `--check-hidden`.
 
 ## Measuring on a phone (rules in `DECISIONS.md`)
-`adb shell setprop debug.rrgo "--bench --drive --autopilot --quality 1"` then restart the game; `adb shell setprop debug.rrgo ""` to undo. The in-game OPTIONS > BENCHMARK, the lab (`--lab full|places|warm|grid2|floor`; lists in `mobile/assets/lab`),
+`adb shell setprop debug.rrgo "--bench --drive --autopilot --quality 1"` then restart the game; `adb shell "setprop debug.rrgo ''"` to undo. Exact commands for the laptop: `PHONE_LAB.md`. The in-game OPTIONS > BENCHMARK, the lab (`--lab full|places|warm|grid2|floor`; lists in `mobile/assets/lab`),
 `--endurance 20`, `--compare`; `python3 mobile/tools/lab_report.py NAME.csv`. Look for "SHADER TROUBLE" in the CSV: a failed shader falls back and makes figures meaningless.
 Phone below 37 C, same picture size, RESOLUTION on BALANCED, paired/interleaved runs. Results go to `/sdcard/Android/data/com.raylibracers.go/files/`.
 Keep the phone awake on USB: `svc power stayon true`; undo `svc power stayon false`, `settings put system screen_off_timeout 600000`.

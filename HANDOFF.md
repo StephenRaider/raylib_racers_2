@@ -14,7 +14,7 @@ Read `AGENTS.md` first, `docs/knowledge/DECISIONS.md` and `REJECTED.md` before c
 
 ## 2. Build status
 - 0.7.3 (`2ad8d6b`): 39 of 39 desktop tests pass; the phone program builds and was looked at in pictures (rain, heavy rain, 1 and 20 cars).
-- `06_repaired.apk` (0.7.2) measured on the Pixel 8a on 2027-01-02. `07_spray.apk` (0.7.3) is being built on the laptop.
+- `06_repaired.apk` (0.7.2) measured on the Pixel 8a on 2027-01-02. `07_spray.apk` (0.7.3, merge head 6714eec) is installed on the Pixel 8a since 2027-01-02 and opens in the menu; its speed is not measured.
 - The cloud cannot build the APK (no NDK host); the owner's laptop does (`D:\rrgo`).
 
 ## 3. Completed work
@@ -48,6 +48,7 @@ See `docs/knowledge/BUGS_AND_LIMITS.md`. Headlines: edge smoothing figures in ol
 See `docs/knowledge/DECISIONS.md`, "Awaiting the owner": merge approval; audit next step (decals / meshes / baked sun); HIGH target (60 vs 30 FPS); LOW wet-road trade; verdicts on cars' look, dust look, rain stage 1, buildings; low-end auto-LOW message; Velocita rename timing; trademark and car-pack origin before any sale.
 
 ## Session log (newest first; add a line each session)
+- 2027-01-02, afternoon: 07 installed; work methods (`docs/knowledge/AGENT_METHODS.md`) and the phone lab's exact commands (`PHONE_LAB.md`) written down.
 - 2027-01-02, 12:32 IST: the owner pauses Claude's optimisation thread and tries Codex. **Known good state to return to: game code `2ad8d6b` (0.7.3), branch `claude/project-thread-hm3vje`.** Please commit in small steps on a branch of your own, so that a step can be taken back.
 - 2027-01-02, midday: phone tests with APK 06 (20 cars moving, parts, the floor); spray repaired for a full grid, shorter view in rain (0.7.3).
 - 2027-01-02: scope document (`GAME_SCOPE.md`) and six report copies (`reports/`) added. Earlier: knowledge base, AGENTS.md and HANDOFF.md created from project notes and repo docs. Claims taken from notes rather than code were not re-verified; correct them when you find them wrong.

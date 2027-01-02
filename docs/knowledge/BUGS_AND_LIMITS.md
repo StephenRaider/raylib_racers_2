@@ -9,7 +9,7 @@ name: Known bugs, regressions, limitations
 - 20-car target (30 FPS, MEDIUM, all conditions) is met **on average** with APK 06 (40 to 73 FPS, moving), but the slowest hundredth of the frames in rain takes 28 to 36 ms, and the other cars are copies without drivers, physics or sound. No figure describes a race.
 - Rain at night with 20 cars is held back by the processor (about 16 ms on the main thread), not by pixels. Cause not traced.
 - Spray: `drawSoft()` has a budget of picture area and drops the largest puffs first. Until 0.7.3 that took the driven car's own spray away in a grid; `Soft::rank` keeps a share for it and for cars close by. Keep that when touching it.
-- A test flag set with `debug.rrgo` stays until it is cleared: the game then always opens in the benchmark. Always end with `adb shell setprop debug.rrgo ""`.
+- A test flag set with `debug.rrgo` stays until it is cleared: the game then always opens in the benchmark. Always clear it at the end (`PHONE_LAB.md`; in PowerShell a plain `""` clears nothing).
 - `--lab NAME` overwrites `NAME.csv`: pull the file before running the same list at another level. Pictures of `--benchmark --shots` can't be pulled from a release build.
 - Heat: after 11-13 min on USB power the phone throttles to 30 FPS; a 40 FPS-when-hot mode needs a 20 min heat test.
 - Wires, distant poles and thin lines break into dashes without MSAA; a larger picture helps.
