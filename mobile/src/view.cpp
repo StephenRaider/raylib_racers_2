@@ -120,6 +120,7 @@ void tuneTier(int quality, const std::string& what, float v) {
     else if (what == "lite") gfx::gLite = v > 0;            // (0: every surface with the full light, as up to 0.6)
     else if (what == "softshadow") gfx::gSoftShadows = v > 0;  // (1: HIGH's wide shadow filter, as up to 0.6)
     else if (what == "compact") gWide = v <= 0;             // (0: HIGH's light in 64 bits, as up to 0.6)
+    else if (what == "carlod") gfx::lab.carLodOld = v <= 0;  // (0: cars get simpler as late as up to 0.7)
     else if (what == "kinds") gfx::gKinds = v > 0;
     else if (what == "mips") t.mips = (int)v;  // (gfx::gMips)
 }

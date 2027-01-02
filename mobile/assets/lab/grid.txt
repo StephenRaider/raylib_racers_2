@@ -1,0 +1,14 @@
+# A full grid (20 cars, two files in front of the one that is driven), and what its parts cost. For --quality 0, 1 and 2.
+rounds 3
+norest 1
+seconds 2.5
+shots 2
+
+group GRID
+cars as up to 0.7         | carlod=0
+only the driven car       | onlycar=0
+no car shadow maps        | leave=128
+no cars at all            | leave=4
+
+place grid20_day          weather=0 time=0 s=600 cars=20 : GRID
+place grid20_rain_night   weather=4 time=2 s=600 cars=20 : GRID

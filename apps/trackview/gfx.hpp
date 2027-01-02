@@ -63,6 +63,7 @@ struct Lab {
     int level = 0;            // leave out so many of the largest levels of the surfaces' pictures
     int mips = -1, aniso = -1;  // the surfaces' pictures: 0/1 with their smaller levels; samples
     int carShadow = 0;        // what the car casts its shadow with: 0 its coarse copy, 1 the full mesh, 2 a box
+    bool carLodOld = false;   // cars get simpler as late as up to 0.7: no rough copy, and the coarse one only past 5 cm a pixel
     int carParts = 0;         // left out: 1 wheels, 2 driver and steering wheel, 4 body
     int onlyCar = -1, notCar = -1;  // whose car alone is drawn, whose is not
     float nearRadius = 110;   // how far the near shadow map reaches, m
@@ -354,6 +355,7 @@ public:
     void drawShadowInstanced(const Mesh& mesh, unsigned instances, int count, unsigned alphaTex, float alphaCut, Vector3 away = {});
     void drawShadow(const StaticMesh& mesh, const Ranges& what, Matrix model, unsigned alphaTex = 0, float alphaCut = 0.5f, float uvScale = 1.0f);
     int cascade() const { return cascade_; }
+    int shadowSize() const { return shadowRes_[cascade_]; }  // texels along a side of the map being drawn
     // Whether a world box is in the camera's view (after beginScene) or in the sun's (after beginShadows).
     bool inView(const BoundingBox& b) const { return inView(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f)); }
     bool inView(Vector3 c, Vector3 h) const {

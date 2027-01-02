@@ -175,8 +175,7 @@ bool CarRender::loadPart(const std::string& file, const Finish& paint, int liver
     return true;
 }
 
-void CarRender::makeCoarse(std::vector<Part>& parts) {
-    constexpr float kCell = 0.02f;
+void CarRender::makeCoarse(std::vector<Part>& parts, float kCell, Mesh Part::*copy) {
     typedef std::array<int, 3> Cell;
     std::map<Cell, Vector3> where;  // each cell's one vertex position, the same for all the parts, so that no cracks open
     for (Part& p : parts) {
@@ -211,11 +210,11 @@ void CarRender::makeCoarse(std::vector<Part>& parts) {
             mb.tri(to[i[0]], to[i[1]], to[i[2]]);
             ++kept;
         }
-        if (kept) p.coarse = mb.build()[0];
+        if (kept) p.*copy = mb.build()[0];
     }
 }
 
-std::vector<Mesh> CarRender::solidOf(const std::vector<Part>& parts, bool coarse) {
+std::vector<Mesh> CarRender::solidOf(const std::vector<Part>& parts, Mesh Part::*which) {
     std::vector<Mesh> out;
     std::vector<Vector3> v;
     std::vector<unsigned short> idx;
@@ -234,7 +233,7 @@ std::vector<Mesh> CarRender::solidOf(const std::vector<Part>& parts, bool coarse
         v.clear(), idx.clear(), seen.clear();
     };
     for (const Part& p : parts) {
-        const Mesh& from = coarse ? p.coarse : p.mesh;
+        const Mesh& from = p.*which;
         for (int t = 0; t < from.triangleCount; ++t) {
             if (v.size() + 3 > 65535) flush();
             for (int k = 0; k < 3; ++k) {
@@ -247,6 +246,63 @@ std::vector<Mesh> CarRender::solidOf(const std::vector<Part>& parts, bool coarse
     }
     flush();
     return out;
+}
+
+Matrix CarRender::atRest(const Wheel& w) const {
+    return MatrixMultiply(w.mirrored ? MatrixRotateY(PI) : MatrixIdentity(), MatrixTranslate(w.hub.x, w.hub.y, w.hub.z));
+}
+
+// Fewer draw calls for cars far off, where nobody sees a wheel turn: a shadow in one, the wheels two at a time.
+void CarRender::makeWhole() {
+#if defined(RR_ES3)
+    std::vector<Vector3> v;
+    std::vector<unsigned short> idx;
+    bool fits = true;
+    auto put = [&](int k, const Matrix& at) {
+        for (const Mesh& m : solidRough_[k]) {
+            const int base = (int)v.size();
+            if (base + m.vertexCount > 65535) { fits = false; return; }
+            for (int i = 0; i < m.vertexCount; ++i) v.push_back(Vector3Transform(((const Vector3*)m.vertices)[i], at));
+            for (int i = 0; i < 3 * m.triangleCount; ++i) idx.push_back((unsigned short)(base + m.indices[i]));
+        }
+    };
+    for (int k : {(int)kBody, (int)kSteer, (int)kDrs, (int)kHead}) put(k, MatrixIdentity());
+    for (const Wheel& w : wheels_) put(w.front ? kWheelF : kWheelR, atRest(w));
+    if (fits && !idx.empty()) {
+        whole_.vertexCount = (int)v.size(), whole_.triangleCount = (int)idx.size() / 3;
+        whole_.vertices = (float*)MemAlloc((unsigned)(v.size() * sizeof(Vector3)));
+        whole_.indices = (unsigned short*)MemAlloc((unsigned)(idx.size() * 2));
+        std::copy(v.begin(), v.end(), (Vector3*)whole_.vertices);
+        std::copy(idx.begin(), idx.end(), whole_.indices);
+        UploadMesh(&whole_, false);
+    }
+    for (int a = 0; a < 2; ++a)
+        for (Part& p : wheel_parts_[a]) {
+            const Mesh& m = p.rough;
+            if (!m.vaoId || 2 * m.vertexCount > 65000) continue;
+            gfx::MeshBuilder mb;
+            for (const Wheel& w : wheels_) {
+                if (w.front != (a == 0)) continue;
+                const Matrix at = atRest(w);
+                const Vector3 o = Vector3Transform({0, 0, 0}, at);
+                int first = -1;
+                for (int i = 0; i < m.vertexCount; ++i) {
+                    gfx::Vertex x{};
+                    x.p = Vector3Transform(((const Vector3*)m.vertices)[i], at);
+                    x.n = Vector3Subtract(Vector3Transform(((const Vector3*)m.normals)[i], at), o);
+                    x.uv = ((const Vector2*)m.texcoords)[i];
+                    const Vector4 t = ((const Vector4*)m.tangents)[i];
+                    const Vector3 u = Vector3Subtract(Vector3Transform({t.x, t.y, t.z}, at), o);
+                    x.t = {u.x, u.y, u.z, t.w};
+                    x.c[0] = x.c[1] = x.c[2] = x.c[3] = 255;
+                    const int n = mb.add(x);
+                    if (first < 0) first = n;
+                }
+                for (int t = 0; t < m.triangleCount; ++t) mb.tri(first + m.indices[3 * t], first + m.indices[3 * t + 1], first + m.indices[3 * t + 2]);
+            }
+            p.pair = mb.build()[0];
+        }
+#endif
 }
 
 bool CarRender::load(const std::string& dir, const Finish& paint, std::string* err) {
@@ -325,16 +381,23 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
         }
     if (lo.x < hi.x) buildDriver(lo, hi);
     const std::vector<Part>* const from[kSolids] = {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &head_parts_};
-    for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_, &head_parts_}) makeCoarse(*list);
-    for (int k = 0; k < kSolids; ++k) solidCoarse_[k] = solidOf(*from[k], true);
+    for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_, &head_parts_}) {
+        makeCoarse(*list, 0.02f, &Part::coarse);
+#if defined(RR_ES3)
+        makeCoarse(*list, 0.05f, &Part::rough);
+#endif
+    }
+    for (int k = 0; k < kSolids; ++k) solidCoarse_[k] = solidOf(*from[k], &Part::coarse), solidRough_[k] = solidOf(*from[k], &Part::rough);
 #if defined(RR_ES3)
     if (gfx::gLab)  // (else phones never draw it, see drawShadow)
 #endif
     {
-        for (int k = 0; k < kSolids; ++k) solid_[k] = solidOf(*from[k], false);
-        for (Mesh& m : solidOf(driver_parts_, false)) solid_[kBody].push_back(m);
+        for (int k = 0; k < kSolids; ++k) solid_[k] = solidOf(*from[k], &Part::mesh);
+        for (Mesh& m : solidOf(driver_parts_, &Part::mesh)) solid_[kBody].push_back(m);
     }
-    for (Mesh& m : solidOf(driver_parts_, true)) solidCoarse_[kBody].push_back(m);
+    for (Mesh& m : solidOf(driver_parts_, &Part::coarse)) solidCoarse_[kBody].push_back(m);
+    for (Mesh& m : solidOf(driver_parts_, &Part::rough)) solidRough_[kBody].push_back(m);
+    makeWhole();
     ++sidewallUsers;
     return true;
 }
@@ -354,7 +417,8 @@ void CarRender::shareFrom(const CarRender& src) {
     finish_ = src.finish_, hasFinish_ = src.hasFinish_;
     wheel_parts_[0] = src.wheel_parts_[0];
     wheel_parts_[1] = src.wheel_parts_[1];
-    for (int k = 0; k < kSolids; ++k) solid_[k] = src.solid_[k], solidCoarse_[k] = src.solidCoarse_[k];
+    for (int k = 0; k < kSolids; ++k) solid_[k] = src.solid_[k], solidCoarse_[k] = src.solidCoarse_[k], solidRough_[k] = src.solidRough_[k];
+    whole_ = src.whole_;
     for (int i = 0; i < 4; ++i) wheels_[i] = src.wheels_[i];
     wheelbase_ = src.wheelbase_;
     rainLight_ = src.rainLight_;
@@ -1024,12 +1088,16 @@ void CarRender::unload() {
         wheel_parts_[1].clear();
         for (auto& s : solid_) s.clear();
         for (auto& s : solidCoarse_) s.clear();
+        for (auto& s : solidRough_) s.clear();
+        whole_ = Mesh{};
         return;
     }
     for (auto* list : {&body_parts_, &steer_parts_, &drs_parts_, &wheel_parts_[0], &wheel_parts_[1], &driver_parts_, &head_parts_, &hand_parts_, &arm_parts_[0], &arm_parts_[1]}) {
         for (Part& p : *list) {
             UnloadMesh(p.mesh);
             if (p.coarse.vaoId) UnloadMesh(p.coarse);
+            if (p.rough.vaoId) UnloadMesh(p.rough);
+            if (p.pair.vaoId) UnloadMesh(p.pair);
         }
         list->clear();
     }
@@ -1037,7 +1105,9 @@ void CarRender::unload() {
     tyreSets_.clear();
     for (Texture2D& t : tyreTex_) UnloadTexture(t);
     tyreTex_.clear();
-    for (auto* set : {&solid_, &solidCoarse_})
+    if (whole_.vaoId) UnloadMesh(whole_);
+    whole_ = Mesh{};
+    for (auto* set : {&solid_, &solidCoarse_, &solidRough_})
         for (auto& s : *set) {
             for (Mesh& m : s) UnloadMesh(m);
             s.clear();
@@ -1214,16 +1284,25 @@ void CarRender::moveHead(const rr::Car& car, const rr::Track& track, float dt) {
 }
 
 void CarRender::draw(gfx::Renderer& r) const {
-    const bool far = r.pixelSize(origin()) > 0.05f;
+    const float pixel = r.pixelSize(origin());
+    const bool far = pixel > 0.05f;
+#if defined(RR_ES3)
+    // (a copy serves from where its cells are no larger than a pixel)
+    const bool rough = far && !gfx::lab.carLodOld, coarse = far || (pixel > 0.02f && !gfx::lab.carLodOld);
+#else
+    const bool rough = false, coarse = far;
+#endif
     auto part = [&](const Part& p, const Matrix& at) {
-        if (!far) r.draw(p.mesh, p.mat, at);
+        if (!coarse) r.draw(p.mesh, p.mat, at);
+        else if (rough) { if (p.rough.vaoId) r.draw(p.rough, p.mat, at); }
         else if (p.coarse.vaoId) r.draw(p.coarse, p.mat, at);
     };
     const int out = gfx::lab.carParts;
     if (!(out & 4))
         for (const Part& p : body_parts_) part(p, body_);
     if (!(out & 2)) {
-        for (const Part& p : steer_parts_) part(p, MatrixMultiply(steerM_, body_));
+        if (!rough)
+            for (const Part& p : steer_parts_) part(p, MatrixMultiply(steerM_, body_));
         for (const Part& p : driver_parts_) part(p, body_);
         for (const Part& p : head_parts_) part(p, MatrixMultiply(headM_, body_));
     }
@@ -1234,6 +1313,12 @@ void CarRender::draw(gfx::Renderer& r) const {
     }
     if (!(out & 4))
         for (const Part& p : drs_parts_) part(p, MatrixMultiply(drsM_, body_));
+    if (rough) {
+        for (int a = 0; a < 2 && !(out & 1); ++a)
+            for (const Part& p : wheel_parts_[a])
+                if (p.pair.vaoId) r.draw(p.pair, p.mat, body_);
+        return;
+    }
     for (int i = 0; i < 4 && !(out & 1); ++i)
         for (const Part& p : wheel_parts_[wheels_[i].front ? 0 : 1]) part(p, wheel_[i]);
 }
@@ -1244,13 +1329,20 @@ void CarRender::drawShadow(gfx::Renderer& r) const {
         r.drawShadow(box, MatrixMultiply(MatrixTranslate(0, 0.35f, 0), body_));
         return;
     }
+#if defined(RR_ES3)
+    // (texels of 5 cm or more: LOW's map of the car, and the near map of all levels)
+    const bool rough = !gfx::lab.carLodOld && (r.cascade() != gfx::Renderer::kCarCascade || r.shadowSize() <= 512);
+#else
+    const bool rough = false;
+#endif
+    if (rough && r.cascade() != gfx::Renderer::kCarCascade && whole_.vaoId) { r.drawShadow(whole_, body_); return; }
     auto all = [&](int k, const Matrix& at) {
 #if defined(RR_ES3)
         const bool fine = gfx::lab.carShadow == 1;  // (a phone's map of the car has 2.3 cm texels, and the coarse copy 2 cm cells)
 #else
         const bool fine = r.cascade() == gfx::Renderer::kCarCascade;  // (cascade 0 has 5 cm texels)
 #endif
-        for (const Mesh& m : (fine ? solid_ : solidCoarse_)[k]) r.drawShadow(m, at);
+        for (const Mesh& m : (fine ? solid_ : rough ? solidRough_ : solidCoarse_)[k]) r.drawShadow(m, at);
     };
     all(kBody, body_);
     all(kHead, MatrixMultiply(headM_, body_));

@@ -72,8 +72,10 @@ public:
     Vector3 head() const { return head_; }   // the middle of the driver's helmet, body frame
 
 private:
+    struct Wheel { Vector3 hub; float radius; bool front, mirrored; };
     struct Part {
         Mesh mesh{}, coarse{};          // coarse: vertices within 2 cm merged, for cars a hundred pixels long or less
+        Mesh rough{}, pair{};           // phones: within 5 cm; a wheel part's pair: that for both wheels of the axle, body frame
         gfx::Material mat;
         const gfx::TextureSet* set = nullptr;
         bool livery = false;            // wears the team paint
@@ -92,9 +94,12 @@ private:
     std::vector<Part> wheel_parts_[2];  // front, rear (left-side wheel)
     // the same for the shadow maps: positions only, everything that moves together in one mesh
     enum { kBody, kSteer, kDrs, kWheelF, kWheelR, kHead, kSolids };  // (the driver but for the head goes with the body)
-    std::vector<Mesh> solid_[kSolids], solidCoarse_[kSolids];
-    static std::vector<Mesh> solidOf(const std::vector<Part>& parts, bool coarse);
-    static void makeCoarse(std::vector<Part>& parts);
+    std::vector<Mesh> solid_[kSolids], solidCoarse_[kSolids], solidRough_[kSolids];
+    Mesh whole_{};                      // phones: all of solidRough_ in one, as it stands, body frame
+    void makeWhole();
+    Matrix atRest(const Wheel& w) const;
+    static std::vector<Mesh> solidOf(const std::vector<Part>& parts, Mesh Part::*which);
+    static void makeCoarse(std::vector<Part>& parts, float cell, Mesh Part::*to);
     std::vector<gfx::TextureSet*> sets_;
     std::vector<Model> models_;         // keep the glTF textures alive
     std::string liveryFile_;            // dir/livery.png, if there is one
@@ -144,7 +149,6 @@ private:
     gfx::TextureSet* tyreSet(int kind, int role, int look, const gfx::TextureSet* base);
     void setLook(int look);
 
-    struct Wheel { Vector3 hub; float radius; bool front, mirrored; };
     Wheel wheels_[4]{};                 // FL, FR, RL, RR
     float wheelbase_ = 3.45f, track_ = 1.45f;
 

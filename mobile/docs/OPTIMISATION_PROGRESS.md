@@ -20,7 +20,7 @@ For whoever goes on with this, a person or another agent: read this first. The b
 | D | Trees get simpler sooner: LOW at 45 % of the old distances (65 % in APK 03), MEDIUM 85 %, and at night 55 % of that | measured, small gain | `aed8d85` | `--set trees=1` |
 | F | Shadows: one look on plain surfaces, four on the rest | part of C and E | as C | as C and E |
 | G | Night and wet road | not begun | | |
-| H | 22 cars | not begun | | |
+| H | Full grid (20 cars, the owner's number): cars get simpler sooner, far ones in fewer draw calls | first step built, to be measured | 0.7.1 | `--set carlod=0` (the choice of the sharp shadow map stays) |
 | I | Levels changed without a restart | a level now holds whole until RESTART GAME, no more mixtures; EDGE SMOOTHING changes at once | `aed8d85` | |
 
 ## What was done, and what it costs the eye
@@ -45,6 +45,13 @@ of that the distances can save.
 
 **E.** Plain light: sun and sky light without highlights, mirrors and fine normals, one look at the shadow map. Trees lose the pale sheen of
 the sun and look greener. Checked on the test computer only, in day, forest and rain at night.
+
+**H.** Owner's target: 30 FPS or more with 20 cars on MEDIUM on the Pixel 8a in all conditions. Before all this: 22 cars, MEDIUM, 43 FPS by day, 22 in rain at night
+(37 C, standing, without opponents' driving or physics). Cars now take the copy with 2 cm cells once a pixel is 2 cm (was 5), and a new one with 5 cm cells from 5 cm on, with the wheels of an
+axle in one draw and no steering wheel; in the near shadow map (10 to 20 cm a texel) a car is one draw of that copy. Counted on the test computer with 20 cars, MEDIUM,
+day: shadow draws 193 to 41, scene draws 518 to 371, triangles 2.25 to about 1.5 million; rain at night 180 to 44, 529 to 370, 2.12 to 1.42 million. The sharp shadow
+map went to the car ahead when one was near what the camera looks at, and the driven car got the blurred one: now it is the driven car's, moved 4.5 m forward to take in the two ahead.
+To look at: a small highlight on the tyre of a car some 9 m ahead. Next here: the body's three parts and the driver in one draw (needs one picture for them), physics and driving of a real grid.
 
 ## Test results
 
@@ -78,14 +85,16 @@ HIGH 11 % in the forest and nothing sure elsewhere, so HIGH keeps the full light
 | `01_edges.apk` | `01fc934` | A, and B switched off |
 | `02_high_and_light.apk` | `d8cfc11` | C and E |
 | `03_trees.apk` | `aed8d85` | D and I |
-| `04_measured.apk` | the commit "0.7" | the settings chosen from the measurements: FINE on LOW, mip levels, LOW's trees at 45 % |
+| `04_measured.apk` | `dd1a213` (0.7) | the settings chosen from the measurements: FINE on LOW, mip levels, LOW's trees at 45 % |
+| `05_grid.apk` | the commit "0.7.1" | H, first step |
 
 To compare by hand: same GRAPHICS level, RESOLUTION on BALANCED, phone below 37 C, OPTIONS, BENCHMARK in each, and SHARE the result. 00 to 03 call
 themselves 0.6, 04 calls itself 0.7. Installing one over another keeps the settings.
 
 ## Next steps
 
-1. BENCHMARK (moving) with 00 and 04 on the Pixel 8a, each level; then 04 with `--set mips=0` for what mode 4 saves.
+1. On the Pixel 8a with 05: the list `grid` (20 cars, day and rain at night) at `--quality 1, 0, 2`; BENCHMARK (moving) with 00 and 05, each level; then 05 with `--set mips=0` for what mode 4 saves.
+   (Tried on 2 January, the phone was unplugged before a run ended.) The far hills are 41,000 triangles on LOW and have no simpler copy: one needs the hidden map baked again (`--bake-hidden`).
 2. D: the trees have little left to give (the row "no trees at all"); rather the other distant scenery.
 3. G, H, I as in the brief.
 4. Adreno phones: the same lists on the Nothing Phone (1) and the S23 Ultra.

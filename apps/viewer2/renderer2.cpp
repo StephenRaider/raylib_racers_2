@@ -1680,6 +1680,10 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
                 if (d < best) best = d, lookAt = i;
             }
         if (lookAt >= 0 && (best > 8.0f || Vector3Distance(p.cars[lookAt]->origin(), cam.position) > 150.0f)) lookAt = -1;
+#if defined(RR_ES3)
+        // the car that is driven before one just ahead of it, nearer to what the camera looks at
+        if (shown(0) && Vector3Distance(p.cars[0]->origin(), cam.position) < 12.0f) lookAt = 0;
+#endif
     }
     {
         // the ground that the near cascade reaches: a slanted column round its middle, 110 m in radius
@@ -1701,7 +1705,11 @@ void Renderer::draw(const rr::Race& race, int focus, const ViewOptions& opt) {
     };
     std::vector<char> fine(p.cars.size(), 0);
     if (lookAt >= 0) {
-        const Vector3 c = p.cars[lookAt]->origin();
+        Vector3 c = p.cars[lookAt]->origin();
+#if defined(RR_ES3)
+        // (so far forward that it takes in the two just ahead as well)
+        if (p.cars.size() > 1 && lookAt == 0) c = Vector3Add(c, Vector3Scale(p.cars[0]->forward(), 4.5f));
+#endif
         for (int i = 0; i < (int)p.cars.size(); ++i)
             fine[i] = shown(i) && Vector3Distance(p.cars[i]->origin(), c) < kCarRadius - 3.5f;
         p.gr.beginShadows(c, kCarRadius, gfx::Renderer::kCarCascade);
