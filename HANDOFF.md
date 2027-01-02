@@ -14,7 +14,7 @@ Read `AGENTS.md` first, `docs/knowledge/DECISIONS.md` and `REJECTED.md` before c
 
 ## 2. Build status
 - 0.7.3 (`2ad8d6b`): 39 of 39 desktop tests pass; the phone program builds and was looked at in pictures (rain, heavy rain, 1 and 20 cars).
-- `06_repaired.apk` (0.7.2) measured on the Pixel 8a on 2027-01-02. `07_spray.apk` (0.7.3, merge head 6714eec) is installed on the Pixel 8a since 2027-01-02 and opens in the menu; its speed is not measured.
+- `06_repaired.apk` (0.7.2) measured on the Pixel 8a on 2027-01-02. `07_spray.apk` (0.7.3) exists locally and `D:\rrgo_tools\wt_07.log` records a successful release build (Codex checked 2027-01-02); its speed and owner's verdict remain unverified.
 - The cloud cannot build the APK (no NDK host); the owner's laptop does (`D:\rrgo`).
 
 ## 3. Completed work
@@ -39,7 +39,7 @@ Desktop: see `docs/knowledge/STATUS.md`.
 ## 7. APK and benchmark locations
 - APKs (owner's laptop only, not in Git): `D:\rrgo_share\optimisation\00_baseline.apk` (8b6d71b) ... `05_grid.apk` (0.7.1), `06_repaired.apk` (0.7.2), `07_spray.apk` (0.7.3); friends' build `D:\rrgo_share\RaylibRacersGO.apk`. Source build dir `D:\rrgo`, tools `D:\rrgo_tools`.
 - Benchmarks in Git: `mobile/docs/lab/` (raw), `mobile/docs/OPTIMISATION.md`, `mobile/docs/OPTIMISATION_PROGRESS.md`, audit in `mobile/docs/audit/`. On the phone: `/sdcard/Android/data/com.raylibracers.go/files/` (`lab/`, `benchmark.txt`, `endurance.txt`).
-- Raw lab data files (CSV/logs, 2027-01-02 snapshot, including the first 0.7.2 phone runs `bench_06`) are now in `mobile/docs/lab/` (see its README). Raw pictures (~100 MB) stay on the laptop in `D:\rrgo`; everything else is indexed in `docs/knowledge/ASSET_INDEX.md`. Newer runs after this snapshot are still only on the laptop until the optimisation thread pushes them. `bench_06` is summed up in `OPTIMISATION_PROGRESS.md`; its last runs (LOW, HIGH, one car, `grid2` on LOW) are only on the laptop, commit 72b6015.
+- Raw lab data files (CSV/logs, including the later APK 06 LOW/HIGH/one-car and LOW `grid2` runs from `72b6015`) are tracked in `mobile/docs/lab/` in this checkout. Results are summed up in `OPTIMISATION_PROGRESS.md`. Raw preset picture folders remain on the laptop; curated and some later lab pictures are tracked. See `docs/knowledge/ASSET_INDEX.md`.
 
 ## 8. Known regressions and unresolved problems
 See `docs/knowledge/BUGS_AND_LIMITS.md`. Headlines: edge smoothing figures in older APKs are "no smoothing"; 20-car target met on average, but some frames in rain take over 33 ms; thermal throttle to 30 FPS after ~12 min; Adreno phones untested for all modules; Adreno 829 rain/spray missing on HIGH (SAFE GRAPHICS workaround).
@@ -48,7 +48,7 @@ See `docs/knowledge/BUGS_AND_LIMITS.md`. Headlines: edge smoothing figures in ol
 See `docs/knowledge/DECISIONS.md`, "Awaiting the owner": merge approval; audit next step (decals / meshes / baked sun); HIGH target (60 vs 30 FPS); LOW wet-road trade; verdicts on cars' look, dust look, rain stage 1, buildings; low-end auto-LOW message; Velocita rename timing; trademark and car-pack origin before any sale.
 
 ## Session log (newest first; add a line each session)
-- 2027-01-02, afternoon: 07 installed; work methods (`docs/knowledge/AGENT_METHODS.md`) and the phone lab's exact commands (`PHONE_LAB.md`) written down.
+- 2027-01-02, Codex audit: created `codex/current-state-audit` from local merge `5e46eb6`; latest game source remains `2ad8d6b`. Read the external context handoff as historical context, then checked docs, history, runtime paths, car assets, raw 06 data and local APK/build evidence. Full reconciliation and proposed next modules: `docs/knowledge/CURRENT_STATE_RECONCILIATION_2027-01-02.md`. No game code/assets, phone state or existing untracked files changed; no new build/phone measurement. 07 exists and its local build log succeeds, but performance and owner verdict remain unverified. Latest 06 LOW/HIGH/floor data is already tracked. No push/fetch performed; locally recorded origin is not proof of server head. Next: 07/06 matched baseline and wet-night CPU trace, then proposed player-inclusive car LOD and submission work, shadow decals/atlas, baked sun trial. This audit does not approve pending visual/architecture decisions.
 - 2027-01-02, 12:32 IST: the owner pauses Claude's optimisation thread and tries Codex. **Known good state to return to: game code `2ad8d6b` (0.7.3), branch `claude/project-thread-hm3vje`.** Please commit in small steps on a branch of your own, so that a step can be taken back.
 - 2027-01-02, midday: phone tests with APK 06 (20 cars moving, parts, the floor); spray repaired for a full grid, shorter view in rain (0.7.3).
 - 2027-01-02: scope document (`GAME_SCOPE.md`) and six report copies (`reports/`) added. Earlier: knowledge base, AGENTS.md and HANDOFF.md created from project notes and repo docs. Claims taken from notes rather than code were not re-verified; correct them when you find them wrong.

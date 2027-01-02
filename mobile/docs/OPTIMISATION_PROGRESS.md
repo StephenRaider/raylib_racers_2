@@ -21,13 +21,13 @@ For whoever goes on with this, a person or another agent: read this first. The b
 | | Module | State | Commit | Switch back |
 |---|---|---|---|---|
 | A | Edge smoothing of the finished picture instead of MSAA: FINE on every level | measured, in use | `01fc934` | OPTIONS, EDGE SMOOTHING, 4X MSAA; `--set msaa=4 --set edges=0` |
-| B | Mip levels that keep the road's grain | measured; LOW mode 2, MEDIUM and HIGH mode 4 (road full) since 0.7; mode 4 itself not measured yet | `01fc934`, 0.7 | `--set mips=0..4` (0: as up to 0.6) |
+| B | Mip levels that keep the road's grain | measured; LOW mode 2, MEDIUM and HIGH mode 4 (road full); APK 06 mode-4 day result below, wet night inconclusive | `01fc934`, 0.7 | `--set mips=0..4` (0: as up to 0.6) |
 | C | HIGH without waste | measured, in use | `d8cfc11` | `--set ao=1`, `--set compact=0`, `--set haze=1`, `--set softshadow=1` |
 | E | LOW: plain light for all but road and cars; all levels: for trees | measured, in use | as C | `--set lite=0` |
 | D | Trees get simpler sooner: LOW at 45 % of the old distances (65 % in APK 03), MEDIUM 85 %, and at night 55 % of that | measured, small gain | `aed8d85` | `--set trees=1` |
 | F | Shadows: one look on plain surfaces, four on the rest | part of C and E | as C | as C and E |
 | G | Night and wet road | not begun | | |
-| H | Full grid (20 cars, the owner's number): cars get simpler sooner, far ones in fewer draw calls | first step built, to be measured | 0.7.1 | `--set carlod=0` (the choice of the sharp shadow map stays) |
+| H | Full grid (20 cars, the owner's number): cars get simpler sooner, far ones in fewer draw calls | partial; APK 06 measured about 1.3 ms saved on LOW day, MEDIUM inconclusive; proper offline LODs/material consolidation outstanding | 0.7.1 | `--set carlod=0` (the choice of the sharp shadow map stays) |
 | I | Levels changed without a restart | a level now holds whole until RESTART GAME, no more mixtures; EDGE SMOOTHING changes at once | `aed8d85` | |
 
 ## What was done, and what it costs the eye

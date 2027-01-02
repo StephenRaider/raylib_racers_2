@@ -13,7 +13,8 @@ Reports were first published as private claude.ai pages; copies are now in `docs
 | Renderer audit 2027-01-02 (counts, status matrix, corrections, ranked plan) | `mobile/docs/audit/RENDERER_AUDIT_2027-01-02.md`, counters in `mobile/docs/audit/tools` |
 | Raw lab data (CSV, logs, shots): decomposition of cost, presets, dust, compare runs | `mobile/docs/lab/` (`full_cool.csv`, `main.csv`, `sections.csv`, `presets/*`, `compare_*.txt`) |
 | Methods: lab, bench, endurance, governor | `mobile/README.md` ("Measuring on a phone", "The lab", "Frame rate and picture size") |
-| More raw files from earlier lab runs | the first part is in `mobile/docs/lab`; the last runs of `bench_06` (LOW, HIGH, one car, `grid2` on LOW) are a local commit `72b6015` in `D:\rrgo` |
+| Later APK 06 raw files | LOW, HIGH, one car and LOW `grid2` runs from `72b6015` are already tracked in this checkout under `mobile/docs/lab/bench_06` |
+| Handoff reconciled against code and local artifacts | `CURRENT_STATE_RECONCILIATION_2027-01-02.md`: current source, baseline limitations, car/shadow/baking status and recommended modules |
 | Report copies | `docs/knowledge/reports/` (cost decomposition, presets, performance, rain plan, career plan, team book) |
 | Screenshots, own-car pictures, liveries | the owner's Claude project folder; not in Git |
 

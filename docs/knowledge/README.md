@@ -13,6 +13,7 @@ Start with `/AGENTS.md`, then `/HANDOFF.md` (what is happening right now). These
 | [AGENT_METHODS.md](AGENT_METHODS.md) | The loop for one change: build, pictures, finding faults, measuring honestly |
 | [PHONE_LAB.md](PHONE_LAB.md) | The laptop and the phone: building the APK, adb commands, running and reading tests |
 | [RESEARCH_AND_BENCHMARKS.md](RESEARCH_AND_BENCHMARKS.md) | Research done, references, where optimisation findings and raw data live |
+| [CURRENT_STATE_RECONCILIATION_2027-01-02.md](CURRENT_STATE_RECONCILIATION_2027-01-02.md) | Codex audit of handoff versus code, current APK evidence, measured baseline and proposed car/shadow/baking modules |
 | [BUGS_AND_LIMITS.md](BUGS_AND_LIMITS.md) | Known bugs, regressions, limitations |
 | [REJECTED.md](REJECTED.md) | Approaches tried or refused, and why |
 | [PRIORITIES.md](PRIORITIES.md) | Current priorities and outstanding tasks |
