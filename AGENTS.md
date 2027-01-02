@@ -3,6 +3,9 @@
 Raylib Racers 2: a C++17 racing simulator with robot drivers and a raylib/OpenGL renderer (desktop), plus **Raylib Racers GO**, an Android game in `mobile/` using the same renderer.
 You have no access to earlier conversations; everything agreed is in the repository.
 
+## Which branch to start from
+Android/phone work and all current documentation: **`claude/project-thread-hm3vje`** once it contains `HANDOFF.md` and `docs/knowledge/`. Until PR 15 is merged into it, start from **`claude/project-thread-4d5tc7`** (= hm3vje at f739a0b + the docs), and edit HANDOFF.md there or after merging it into hm3vje. Desktop-only history: PRs 13 (`claude/project-thread-que13h`), 14, 4. Never start from `main` for phone work (175 commits behind).
+
 ## Read in this order
 1. `HANDOFF.md`: live state, exact next steps, open problems. **Update it before you finish any session** (and after each push).
 2. `docs/knowledge/README.md`: index of the knowledge base (vision, DECISIONS, architecture, status, build/test, research and benchmarks, bugs, REJECTED approaches, priorities, workflows).

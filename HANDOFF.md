@@ -3,6 +3,9 @@
 Last updated: 2027-01-02 (by the agent that created the knowledge base). Owner: `StephenRaider`. Agents used alternately: Claude Code and OpenAI Codex.
 Read `AGENTS.md` first, `docs/knowledge/DECISIONS.md` and `REJECTED.md` before changing behaviour.
 
+## 0. Which branch to work on
+Start from `claude/project-thread-hm3vje` if it already has this file; otherwise from `claude/project-thread-4d5tc7` (PR 15, hm3vje + docs). The optimisation thread should `git merge origin/claude/project-thread-4d5tc7` into hm3vje, then keep this file updated on hm3vje. After that merge PR 15 has nothing left to add and can be closed.
+
 ## 1. Latest working commit and branch
 - Android game: branch `claude/project-thread-hm3vje`, code at `f739a0b` ("0.7.2: edge smoothing repaired; --benchmark with --cars ...") plus documentation commits after it.
 - Docs-only branch `claude/project-thread-4d5tc7` (this knowledge base, from `f739a0b`): merge into the Android branch, not `main`.
@@ -36,7 +39,7 @@ Desktop: see `docs/knowledge/STATUS.md`.
 ## 7. APK and benchmark locations
 - APKs (owner's laptop only, not in Git): `D:\rrgo_share\optimisation\00_baseline.apk` (8b6d71b) ... `05_grid.apk` (0.7.1); friends' build `D:\rrgo_share\RaylibRacersGO.apk`. Source build dir `D:\rrgo`, tools `D:\rrgo_tools`.
 - Benchmarks in Git: `mobile/docs/lab/` (raw), `mobile/docs/OPTIMISATION.md`, `mobile/docs/OPTIMISATION_PROGRESS.md`, audit in `mobile/docs/audit/`. On the phone: `/sdcard/Android/data/com.raylibracers.go/files/` (`lab/`, `benchmark.txt`, `endurance.txt`).
-- Unpushed raw lab files: local commits in `D:\rrgo` up to `2aa0768`.
+- Unpushed raw lab files: local commits in `D:\rrgo` up to `2aa0768`. **To do:** the optimisation thread copies them into `mobile/docs/lab/` on hm3vje after its phone tests (they are the raw benchmark data Codex will need).
 
 ## 8. Known regressions and unresolved problems
 See `docs/knowledge/BUGS_AND_LIMITS.md`. Headlines: edge smoothing figures in older APKs are "no smoothing"; 20-car 30 FPS target unmet/unmeasured; thermal throttle to 30 FPS after ~12 min; Adreno phones untested for all modules; Adreno 829 rain/spray missing on HIGH (SAFE GRAPHICS workaround).
@@ -45,4 +48,4 @@ See `docs/knowledge/BUGS_AND_LIMITS.md`. Headlines: edge smoothing figures in ol
 See `docs/knowledge/DECISIONS.md`, "Awaiting the owner": merge approval; audit next step (decals / meshes / baked sun); HIGH target (60 vs 30 FPS); LOW wet-road trade; verdicts on cars' look, dust look, rain stage 1, buildings; low-end auto-LOW message; Velocita rename timing; trademark and car-pack origin before any sale.
 
 ## Session log (newest first; add a line each session)
-- 2027-01-02: knowledge base, AGENTS.md and HANDOFF.md created from project notes and repo docs. Claims taken from notes rather than code were not re-verified; correct them when you find them wrong.
+- 2027-01-02: scope document (`GAME_SCOPE.md`) and six report copies (`reports/`) added. Earlier: knowledge base, AGENTS.md and HANDOFF.md created from project notes and repo docs. Claims taken from notes rather than code were not re-verified; correct them when you find them wrong.

@@ -3,8 +3,7 @@ name: Research, references, optimisation findings, raw data
 ---
 # Research and benchmarks
 
-Reports were first published as private claude.ai pages the owner can open (links below are NOT readable by other agents); the substance is in the repo files listed here.
-If a finding exists only in a link, ask the owner to export it.
+Reports were first published as private claude.ai pages; copies are now in `docs/knowledge/reports/` (charts and pictures omitted; raw data in `mobile/docs/lab`) and the audit in `mobile/docs/audit/`. The scope document is `GAME_SCOPE.md`.
 
 ## Where the optimisation knowledge is (read before touching performance)
 | What | Where |
@@ -15,7 +14,8 @@ If a finding exists only in a link, ask the owner to export it.
 | Raw lab data (CSV, logs, shots): decomposition of cost, presets, dust, compare runs | `mobile/docs/lab/` (`full_cool.csv`, `main.csv`, `sections.csv`, `presets/*`, `compare_*.txt`) |
 | Methods: lab, bench, endurance, governor | `mobile/README.md` ("Measuring on a phone", "The lab", "Frame rate and picture size") |
 | More raw files from earlier lab runs | owner's laptop `D:\rrgo` local commits up to `2aa0768`, not pushed (ask the owner to hand them over) |
-| Project shared files (screenshots, scope PDF, own-car pictures) | the owner's Claude project folder; not in Git |
+| Report copies | `docs/knowledge/reports/` (cost decomposition, presets, performance, rain plan, career plan, team book) |
+| Screenshots, own-car pictures, liveries | the owner's Claude project folder; not in Git |
 
 ## Key findings so far (each with its source file)
 - Pixel 8a cost decomposition (MEDIUM, 65% picture, 2027-01-01): see OPTIMISATION.md "What each part costs". Trees 33% of a MEDIUM day frame in the old measurements; cars are 68% of triangles with 20 cars; light is solved per pixel every frame.

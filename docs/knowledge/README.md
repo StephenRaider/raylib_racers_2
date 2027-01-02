@@ -15,6 +15,8 @@ Start with `/AGENTS.md`, then `/HANDOFF.md` (what is happening right now). These
 | [REJECTED.md](REJECTED.md) | Approaches tried or refused, and why |
 | [PRIORITIES.md](PRIORITIES.md) | Current priorities and outstanding tasks |
 | [WORKFLOWS.md](WORKFLOWS.md) | Asset generation, modelling, livery, texture, terrain workflows |
+| [GAME_SCOPE.md](GAME_SCOPE.md) | The owner's scope document for the phone game (tags DECIDED / SUGGESTED / OPEN); PDF in `reference/` |
+| [reports/](reports/) | Copies of the claude.ai reports: cost decomposition, presets, performance, career plan, team and brand book, rain physics plan (the audit is in `mobile/docs/audit/`) |
 
 Maintenance rule: when you learn something a later agent would otherwise have to rediscover (a decision, a failed approach, a measurement, a bug), write it
 into the matching file in the same commit as the work. Keep figures tied to a commit, a device and a date; never invent or extrapolate a figure
