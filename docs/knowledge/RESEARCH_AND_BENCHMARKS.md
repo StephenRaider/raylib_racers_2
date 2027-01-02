@@ -74,6 +74,8 @@ The caster count in this scene falls from 51,102 to 2,503 triangles. The rear-wi
 
 The follow-up adds a 945-triangle caster beside the original 2,503-triangle proxy and full 51,102-triangle reference. It removes small disconnected body parts, flattens nearly planar details and uses fewer tyre segments. The 945-triangle shadow has a wider gap near the rear wing at 22° sun height. It retains the broad footprint at 38°. Generate the three-way scene with the same build command and output folder `D:/rrgo_shots/shadow-three`. Local captures include `day.png`, `low-sun.png` and `shadow-comparison.mp4`.
 
+The 963-triangle revision restores the rear wing's main plane, beam and endplates, plus the floor and diffuser roof, with 18 two-sided triangles. At 22° sun height, the average area missing from the full silhouette fell from 23.7% to 16.5% in a CPU mask comparison over 24 directions. This includes parts of the shadow hidden by the visible car. A physical opening under the rear wing is retained. `D:/rrgo_shots/shadow-panels/panels-compare.html` and `shadow-comparison.mp4` show full, 945 and 963 side by side.
+
 ## External references
 - FXAA idea (our own implementation); SMAA omitted: Adreno 540 study, 43 vs 60 FPS (Técnico Lisboa abstract linked in OPTIMISATION_PROGRESS.md).
 - D_GGX from Filament (Apache 2.0, in `CREDITS.md`); raylib 5.5; Arm astc-encoder (Apache 2.0). Driver model "Race Car Driver - Low Poly" by tomkart (CC BY 4.0, credit needed).

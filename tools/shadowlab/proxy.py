@@ -45,6 +45,30 @@ result.calc_loop_triangles()
 verts = [list(v.co) for v in result.vertices]
 faces = [list(t.vertices) for t in result.loop_triangles]
 
+
+def panel(points):
+    """Add a convex, two-sided surface to the standalone silhouette pass."""
+    start = len(verts)
+    verts.extend(points)
+    faces.extend([start, start + i, start + i + 1] for i in range(1, len(points) - 1))
+
+
+if low_detail:
+    # Broad surfaces from Thornbury's carlab geometry. Preserve the opening
+    # under the rear wing by placing the upper and lower planes separately.
+    panel([(-0.37, 0.845, -1.80), (0.37, 0.845, -1.80),
+           (0.37, 0.949, -2.065), (-0.37, 0.949, -2.065)])
+    panel([(-0.37, 0.395, -1.93), (0.37, 0.395, -1.93),
+           (0.37, 0.422, -2.11), (-0.37, 0.422, -2.11)])
+    for x in (-0.375, 0.375):
+        panel([(x, 0.75, -1.81), (x, 1.02, -1.81), (x, 1.02, -2.15),
+               (x, 0.95, -2.375), (x, 0.23, -2.375), (x, 0.23, -2.05)])
+    panel([(-0.70, 0.078, 0.58), (0.70, 0.078, 0.58),
+           (0.73, 0.078, -1.07), (0.50, 0.078, -1.75),
+           (-0.50, 0.078, -1.75), (-0.73, 0.078, -1.07)])
+    panel([(-0.50, 0.08, -1.73), (0.50, 0.08, -1.73),
+           (0.49, 0.132, -2.19), (-0.49, 0.132, -2.19)])
+
 # Beveled shoulders match the rounded tyre silhouette and keep the tread in contact.
 n = 12 if low_detail else 20
 profile = [(-0.5, 0.89), (0, 1), (0.5, 0.89)] if low_detail else [
