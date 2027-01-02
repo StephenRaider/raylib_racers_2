@@ -14,7 +14,7 @@ Read `AGENTS.md` first, `docs/knowledge/DECISIONS.md` and `REJECTED.md` before c
 
 ## 2. Build status
 - 0.7.3 (`2ad8d6b`): 39 of 39 desktop tests pass; the phone program builds and was looked at in pictures (rain, heavy rain, 1 and 20 cars).
-- `06_repaired.apk` (0.7.2) measured on the Pixel 8a on 2027-01-02. `07_spray.apk` (0.7.3, merge head 6714eec) is installed on the Pixel 8a since 2027-01-02 and opens in the menu; its speed is not measured.
+- `06_repaired.apk` (0.7.2) measured on the Pixel 8a on 2027-01-02. `08_shadow_test.apk` (0.7.3 plus the shadow switch, off) is installed on the Pixel 8a and opens in the menu. 20 cars, moving, MEDIUM: 54 to 72 FPS.
 - The cloud cannot build the APK (no NDK host); the owner's laptop does (`D:\rrgo`).
 
 ## 3. Completed work
@@ -24,6 +24,11 @@ Desktop: see `docs/knowledge/STATUS.md`.
 ## 4. In progress
 - APK 06 meets the target (MEDIUM, 20 cars, 30 FPS on average) in four moving scenes, **without** opponents' driving or physics. Figures: `mobile/docs/OPTIMISATION_PROGRESS.md`, "APK 06".
 - The owner is reviewing the audit (`mobile/docs/audit/`): **no further major rendering implementation until they respond.** Small repairs they ask for are fine.
+
+- **Simple shadow mesh, tested 2027-01-02 (APK 08):** one 999-triangle mesh for all cars, switch `carshadow=simple` / `--set carshadow=3`, off. 90 % fewer shadow triangles, no dependable gain on the
+  Pixel (at best about 1 ms). Tables: `OPTIMISATION_PROGRESS.md`. Missing: its look in the game, weak phones, the owner's choice.
+- **Codex's nine commits are only on the laptop:** `D:\rrgo`, branch `codex/current-state-audit` (1e45933), as patches in `D:\rrgo\codex_patches`; both shadow meshes and `tools/shadowlab` are in them. To be
+  brought here; `HANDOFF.md` will conflict. The APK's branch there is `claude/shadow-test`. Raw results: `D:\rrgo\shadow_test`.
 
 ## 5. Exact next steps
 1. Get the owner's verdict on 07: spray with a grid (`--benchmark 9 --cars 20`), shorter view in rain.
@@ -37,7 +42,7 @@ Desktop: see `docs/knowledge/STATUS.md`.
 `apps/viewer2/renderer2.cpp` (`setPost`, `fitTargets`), `apps/trackview/*`, `mobile/tools/lab_report.py`, `mobile/tools/collect_assets.py`, `mobile/tools/encode_textures.py`, `tools/carlab/*`, `mobile/patch_*.cmake`.
 
 ## 7. APK and benchmark locations
-- APKs (owner's laptop only, not in Git): `D:\rrgo_share\optimisation\00_baseline.apk` (8b6d71b) ... `05_grid.apk` (0.7.1), `06_repaired.apk` (0.7.2), `07_spray.apk` (0.7.3); friends' build `D:\rrgo_share\RaylibRacersGO.apk`. Source build dir `D:\rrgo`, tools `D:\rrgo_tools`.
+- APKs (owner's laptop only, not in Git): `D:\rrgo_share\optimisation\00_baseline.apk` (8b6d71b) ... `05_grid.apk` (0.7.1), `06_repaired.apk` (0.7.2), `07_spray.apk` (0.7.3), `08_shadow_test.apk`; friends' build `D:\rrgo_share\RaylibRacersGO.apk`. Source build dir `D:\rrgo`, tools `D:\rrgo_tools`.
 - Benchmarks in Git: `mobile/docs/lab/` (raw), `mobile/docs/OPTIMISATION.md`, `mobile/docs/OPTIMISATION_PROGRESS.md`, audit in `mobile/docs/audit/`. On the phone: `/sdcard/Android/data/com.raylibracers.go/files/` (`lab/`, `benchmark.txt`, `endurance.txt`).
 - Raw lab data files (CSV/logs, 2027-01-02 snapshot, including the first 0.7.2 phone runs `bench_06`) are now in `mobile/docs/lab/` (see its README). Raw pictures (~100 MB) stay on the laptop in `D:\rrgo`; everything else is indexed in `docs/knowledge/ASSET_INDEX.md`. Newer runs after this snapshot are still only on the laptop until the optimisation thread pushes them. `bench_06` is summed up in `OPTIMISATION_PROGRESS.md`; its last runs (LOW, HIGH, one car, `grid2` on LOW) are only on the laptop, commit 72b6015.
 
@@ -48,6 +53,7 @@ See `docs/knowledge/BUGS_AND_LIMITS.md`. Headlines: edge smoothing figures in ol
 See `docs/knowledge/DECISIONS.md`, "Awaiting the owner": merge approval; audit next step (decals / meshes / baked sun); HIGH target (60 vs 30 FPS); LOW wet-road trade; verdicts on cars' look, dust look, rain stage 1, buildings; low-end auto-LOW message; Velocita rename timing; trademark and car-pack origin before any sale.
 
 ## Session log (newest first; add a line each session)
+- 2027-01-02, 16:25 IST: simple shadow mesh for all cars built as a switch and measured: no dependable gain.
 - 2027-01-02, afternoon: 07 installed; work methods (`docs/knowledge/AGENT_METHODS.md`) and the phone lab's exact commands (`PHONE_LAB.md`) written down.
 - 2027-01-02, 12:32 IST: the owner pauses Claude's optimisation thread and tries Codex. **Known good state to return to: game code `2ad8d6b` (0.7.3), branch `claude/project-thread-hm3vje`.** Please commit in small steps on a branch of your own, so that a step can be taken back.
 - 2027-01-02, midday: phone tests with APK 06 (20 cars moving, parts, the floor); spray repaired for a full grid, shorter view in rain (0.7.3).

@@ -129,6 +129,38 @@ With 20 cars the driven car had no spray: `drawSoft()` drops the puffs that cove
 the budget, cars within 45 m come next, others last. Phones: cars beyond 45 m throw larger and fewer puffs, beyond 100 m none. Rain and heavy rain hide the distance sooner (fog 0.005 and
 0.014 by day, 0.011 at night). Checked in pictures; the speed is not measured yet.
 
+### One simple shadow mesh for every car (APK 08, Pixel 8a, 2 January 2027, afternoon)
+
+The owner's idea with Codex's mesh: `thornbury-2013-shadow-999.glb` (999 triangles, made by `tools/shadowlab` on the laptop's branch `codex/current-state-audit`) casts
+the shadow of **all** cars. Code `758d668`; off unless `carshadow=simple` (lab) or `--set carshadow=3` (benchmark). `simplefar` / 4: the driven car's sharp map keeps its own mesh.
+Without `assets/cars/shadow/simple.glb` in the package the switch does nothing. 28 to 38 C, heat status 0 to 1, no shader trouble.
+
+Standing, 20 cars, list `carshadow`, 4 rounds (ms a frame; "saved" is the paired difference, +- its spread; shadow triangles in thousands):
+
+| | today: median, shadow triangles | simple, all cars: saved, triangles | simple, not the driven car: saved | no car shadow maps: saved |
+|---|---|---|---|---|
+| MEDIUM, day | 11.07, 537 | -0.30 +- 0.59, 60 | 0.32 +- 0.47 | 0.99 +- 0.71 |
+| MEDIUM, rain at night | 18.15, 497 | 1.26 +- 0.67, 20 | 0.58 +- 1.63 | 0.13 +- 2.11 |
+| LOW, day | 9.44, 478 | -0.10 +- 0.28, 59 | -0.19 +- 0.19 | 1.48 +- 1.18 |
+| LOW, rain at night | 15.81, 439 | 1.69 +- 1.52, 20 | 0.47 +- 1.66 | 1.34 +- 1.33 |
+
+Moving, 20 cars, `--benchmark 9 --cars 20`, order A B B A (median ms; A today, B simple for all):
+
+| | A1 | B1 | B2 | A2 | reading |
+|---|---|---|---|---|---|
+| MEDIUM, clear day | 11.32 | 10.21 | 10.98 | 12.41 | B 1.3 faster |
+| MEDIUM, rain, day | 16.73 | 17.70 | 17.33 | 17.36 | B 0.5 slower, noise |
+| MEDIUM, clear night | 13.49 | 13.17 | 13.77 | 14.41 | B 0.5 faster, noise |
+| MEDIUM, heavy rain, night | 18.04 | (10.29) | 18.40 | 18.89 | no difference; B1 is an outlier, not explained, left out |
+| LOW, clear day | 11.07 | 10.11 | 10.46 | 10.75 | B 0.6 faster |
+| LOW, rain, day | 14.04 | 14.88 | 11.18 | 15.76 | the runs disagree |
+| LOW, clear night | 11.08 | 11.83 | 12.00 | 11.34 | B 0.7 slower |
+| LOW, heavy rain, night | 15.47 | 15.44 | 16.03 | 16.33 | no difference |
+
+**Verdict:** about 90 % of the shadow triangles go (420,000 to 480,000 a frame), yet no gain holds in both kinds of test: the clear day is faster only when moving, rain at night only when standing.
+At best about 1 ms on this phone; triangles in the shadow maps are not what holds it back. Even no car shadow maps at all saves only 0 to 1.5 ms.
+It may matter more on weak phones; not measured. Not checked yet: how the shadow looks in the game. Left off; the owner decides.
+
 ## APKs (owner's laptop, `D:\rrgo_share\optimisation`)
 
 | File | Commit | New in it |
@@ -141,6 +173,7 @@ the budget, cars within 45 m come next, others last. Phones: cars beyond 45 m th
 | `05_grid.apk` | the commit "0.7.1" | H, first step |
 | `06_repaired.apk` | `f739a0b` (0.7.2) | edge smoothing really runs |
 | `07_spray.apk` | the commit "0.7.3" | spray with a grid, shorter view in rain |
+| `08_shadow_test.apk` | `758d668` + the mesh (laptop branch `claude/shadow-test`); still calls itself 0.7.3 | the simple car shadow as a switch, off: plays like 07 |
 
 To compare by hand: same GRAPHICS level, RESOLUTION on BALANCED, phone below 37 C, OPTIONS, BENCHMARK in each, and SHARE the result. 00 to 03 call
 themselves 0.6, 04 calls itself 0.7. Installing one over another keeps the settings.
