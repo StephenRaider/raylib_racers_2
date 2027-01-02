@@ -28,6 +28,7 @@ Desktop: see `docs/knowledge/STATUS.md`.
 - The owner is reviewing the audit (`mobile/docs/audit/`): **no further major rendering implementation until they respond.** Small repairs they ask for are fine.
 
 ## 5. Exact next steps
+- **Shadow trial for Claude.** The owner reviewed the 999-triangle caster and asked to hand off the next experiments. Exact reviewed 999- and 2,503-triangle GLBs, a comparison still and the proposed PC/phone checks are in [tools/shadowlab/README.md](tools/shadowlab/README.md). Start with a switch for Thornbury opponents outside the close shadow cascade. The assets are ready. No production renderer integration or phone timing yet.
 1. Get the owner's verdict on 07: spray with a grid (`--benchmark 9 --cars 20`), shorter view in rain.
 2. Trace the main thread in rain at night with 20 cars (16 ms on the Pixel, more than the pixels cost there): spray puffs, draw calls, uniforms.
 3. Present the next step to the owner: for rain and night, work per car on the processor (fewer calls, car meshes) now ranks first; decals and baked sun for the day.
@@ -50,6 +51,8 @@ See `docs/knowledge/BUGS_AND_LIMITS.md`. Headlines: edge smoothing figures in ol
 See `docs/knowledge/DECISIONS.md`, "Awaiting the owner": merge approval; audit next step (decals / meshes / baked sun); HIGH target (60 vs 30 FPS); LOW wet-road trade; verdicts on cars' look, dust look, rain stage 1, buildings; low-end auto-LOW message; Velocita rename timing; trademark and car-pack origin before any sale.
 
 ## Session log (newest first; add a line each session)
+- 2027-01-02, saved the exact reviewed Thornbury 999- and 2,503-triangle meshes as GLBs, with the side-light results and instructions for Claude under `tools/shadowlab/`. Verified both GLB position and index arrays against the PC review scene.
+- 2027-01-02, owner said the 999-triangle PC caster looks good enough. Slower 12-second full turn in `D:\rrgo_shots\shadow-approved-view\full-rotation-slow.mp4`. Proposed a switchable trial for opponents outside the close shadow pass, then a matched 20-car phone test. Production integration and measurements pending.
 - 2027-01-02, revised the PC low caster to 999 triangles after owner markup. Filled the nose/tub, sidepod shoulder and engine-cover volumes. The 275° matched still and rotating comparison live in `D:\rrgo_shots\shadow-approved-view`. The rear gap is much smaller, with some front suspension detail still missing.
 - 2027-01-02, added 18 triangles to the 945-triangle caster to restore Thornbury's large rear-wing and floor surfaces. The 963-triangle version and before/after captures are under `D:\rrgo_shots\shadow-panels`. Still a flat-road PC trial.
 - 2027-01-02, Method A three-way PC comparison at `D:\rrgo_shots\shadow-three\shadow-proxy.html` and `shadow-comparison.mp4`. Full 51,102, medium 2,503, low 945 caster triangles. Larger gaps and squarer edges are visible on the low caster at low sun. Visual trial only.

@@ -55,6 +55,8 @@ texture("road", Image.open(root / "assets/materials/tarmac/albedo.jpg"))
 out = Path(sys.argv[1]).resolve()
 out.mkdir(exist_ok=True, parents=True)
 template = Path(__file__).with_name("scene.html").read_text(encoding="utf8")
+
+
 def build_proxy(*options):
     subprocess.run([sys.argv[2], "-b", "--factory-startup", "--python-exit-code", "1", "-P",
                     str(Path(__file__).with_name("proxy.py").resolve()), "--", *options, str(out)], check=True)
@@ -66,6 +68,10 @@ def build_proxy(*options):
         vertices.extend((mesh.vertices + info["drs"]["pivot"]).tolist())
     buffer = np.zeros((len(vertices), 8), dtype="<f4")
     buffer[:, :3] = vertices
+    suffix = "low" if "--low" in options else "medium"
+    caster = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    (out / f"thornbury-2013-shadow-{suffix}.glb").write_bytes(
+        trimesh.exchange.gltf.export_glb(caster.scene(), include_normals=False))
     print(f"Full car {triangle_count:,} triangles, shadow mesh {len(faces):,}")
     return [encode(buffer.tobytes()), encode(np.array(faces, dtype="<u4").tobytes()), len(faces)]
 
