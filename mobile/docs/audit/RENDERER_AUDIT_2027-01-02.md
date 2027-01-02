@@ -16,6 +16,15 @@ Jan 2, 2027 · @Jyotiraditya
 
 In this report, *measured* means on a Pixel 8a, *counted* means on the test computer running the phone’s code, and *estimate* or *calculated* means neither.
 
+## Phone results after the audit (2 January, APK 06, 20 cars)
+
+- MEDIUM with 20 moving cars: 40 to 55 FPS in rain by day, 42 to 49 in heavy rain at night, 49 to 73 in the dry. The 30 FPS target is met on average, without opponents' driving or physics.
+- The repaired edge smoothing costs 0 to 2 ms.
+- **Correction to section 12:** with a full grid in rain at night the processor is the limit, not the pixels: 14.9 of 21.5 ms remain with 5 % of the pixels. Work per car and spray come first there.
+- Floor by day on MEDIUM: 8.8 ms with plain colours and 20 cars, 5.3 ms with one car.
+
+Tables: `mobile/docs/OPTIMISATION_PROGRESS.md`.
+
 ## 1. Current state
 
 | Item | State |
