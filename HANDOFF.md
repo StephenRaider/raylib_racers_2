@@ -33,6 +33,7 @@ Desktop: see `docs/knowledge/STATUS.md`.
 
 ## 5. Exact next steps
 - **Weakest device so far: Redmi Pad SE (Adreno 610), LOW, 864 x 540, one car: 19 FPS dry, 10 to 13 damp, rain, dusk, night.** First find what limits it (pixels, triangles or processor): list `floor` and switches on that tablet. Proposal for a fourth, baked level: `OPTIMISATION_PROGRESS.md`, "Weak devices". Not approved yet.
+- **Owner, 2027-01-02 16:46 IST: LOW is aimed at the Nothing Phone (1), not at that tablet;** painted (baked) shadows and light are the favoured way for LOW. Start of a trial: asked, unanswered. Missing: a LOW benchmark of 0.7.3 on that phone.
 1. Get the owner's verdict on 07: spray with a grid (`--benchmark 9 --cars 20`), shorter view in rain.
 2. Trace the main thread in rain at night with 20 cars (16 ms on the Pixel, more than the pixels cost there): spray puffs, draw calls, uniforms.
 3. Present the next step to the owner: for rain and night, work per car on the processor (fewer calls, car meshes) now ranks first; decals and baked sun for the day.

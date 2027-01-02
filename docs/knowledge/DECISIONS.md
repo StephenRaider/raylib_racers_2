@@ -43,7 +43,7 @@ Wanted aids: auto DRS, auto KERS, auto boost. Practice/qualifying as in GRID Aut
    The measurement with 20 cars is done: in rain at night work per car on the processor comes first. No further major implementation until they review it.
 3. HIGH preset aim: 60 FPS or 30 FPS with the best picture? Flatter wet road on LOW in exchange for better trees and motion blur? Mip mode 2 on LOW (recommendation 6) not approved.
 4. Verdicts pending from the owner: cars' look since 0.6; dust fix look (17ccca0); PR 14 rain stage 1 (stages 2-3 drying line, forecast/puddles not approved); building rework on all tracks (PR 13).
-5. Whether to offer a "may be too slow" message / automatic LOW on weak phones (proposed, not built).
+5. (Decided 2027-01-02: LOW's target phone is the Nothing Phone (1); weaker devices such as the Redmi Pad SE are no target. Favoured for LOW: baked shadows and light.) Open: whether to offer a "may be too slow" message / automatic LOW on weak phones (proposed, not built).
 6. Renaming tyres to Velocita everywhere (queued for the week after 2027-01-02).
 7. Car shadow atlas per era (owner's idea): not decided; the early advice to drop it is withdrawn (audit, section 7): worth a trial together with decals.
 8. Commercial path: trademark search; origin of the 2013 car pack (`assets/cars`: Roblox-style `Meshpart*_diff` names, maker unnamed; settle before any sale).
