@@ -4576,15 +4576,31 @@ void Renderer::drawSoft(const std::vector<Soft>& list, Vector3 light, float scre
         if (a < 0.004f || tall * h_ < 0.7f) continue;
         items.push_back({i, z, std::min(tall * tall * (1 + p.stretch) / aspect, 1.0f), a});
     }
-    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.area * b.alpha < b.area * a.alpha; });
-    float total = 0;
-    size_t keep = 0;
-    for (; keep < items.size(); ++keep) {
-        total += items[keep].area;
-        if (total > screens) break;
-        items[keep].alpha *= std::clamp((screens - total) / (0.15f * screens), 0.0f, 1.0f);  // the last ones in fade, not pop
-    }
-    items.resize(keep);
+    // (the followed car's own are counted apart, then those of the cars close by: with a grid ahead they are the largest in
+    // the picture and would all be left out first. Each has a part of the budget, and whatever those after it do not need)
+    const auto near = std::partition(items.begin(), items.end(), [&](const Item& m) { return list[m.i].rank == 0; });
+    const auto far = std::partition(near, items.end(), [&](const Item& m) { return list[m.i].rank == 1; });
+    auto sum = [](std::vector<Item>::iterator from, std::vector<Item>::iterator to) {
+        float t = 0;
+        for (; from != to; ++from) t += from->area;
+        return t;
+    };
+    const float wantNear = sum(near, far), wantFar = sum(far, items.end());
+    float spent = 0;
+    auto fit = [&](std::vector<Item>::iterator from, std::vector<Item>::iterator to, float room) {
+        std::sort(from, to, [](const Item& a, const Item& b) { return a.area * b.alpha < b.area * a.alpha; });
+        float total = 0;
+        for (auto m = from; m != to; ++m) {
+            total += m->area;
+            if (total > room) { for (; m != to; ++m) m->alpha = 0; break; }
+            m->alpha *= std::clamp((room - total) / (0.15f * room), 0.0f, 1.0f);  // the last ones in fade, not pop
+        }
+        spent += std::min(total, room);
+    };
+    fit(items.begin(), near, std::max(0.45f * screens, screens - wantNear - wantFar));
+    fit(near, far, std::max(0.75f * (screens - spent), screens - spent - wantFar));
+    fit(far, items.end(), screens - spent);
+    items.erase(std::remove_if(items.begin(), items.end(), [](const Item& m) { return m.alpha <= 0; }), items.end());
     if (items.empty()) return;
     std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.z > b.z; });
 

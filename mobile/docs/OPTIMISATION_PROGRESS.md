@@ -13,8 +13,8 @@ For whoever goes on with this, a person or another agent: read this first. The b
 > **Correction, 2027-01-02 (audit).** From `01fc934` to 0.7.1 (APKs 01 to 05) the QUICK and FINE edge smoothing never ran in the
 > picture: `setPost()` in `apps/viewer2/renderer2.cpp` began each frame with fresh settings and dropped `edges` and `upscale`, which
 > `fitTargets()` had just set. All phone figures below that say FINE or QUICK are therefore figures for **no smoothing**; what
-> leaving out 4x MSAA saves is real, what FINE costs is **unknown**. The sharpening upscaler had the same fault since `2badfcd`.
-> Repaired after 0.7.1 (no APK yet). Draw figures called "draws" count one per object and material, not GL calls (audit, section 3).
+> leaving out 4x MSAA saves is real, what FINE costs was unknown until APK 06 (0 to 2 ms, below). The sharpening upscaler had the same fault since `2badfcd`.
+> Repaired since 0.7.2 (APK 06). Draw figures called "draws" count one per object and material, not GL calls (audit, section 3).
 
 ## State
 
@@ -84,6 +84,51 @@ Not to be added up. Raw files: on the laptop, `D:\rrgo`, local commits up to `2a
 (C, D and E: what the old way costs on top of the new one.) FINE at 80 % picture costs about what 4x MSAA did at 65 %. Plain light as on LOW would save
 HIGH 11 % in the forest and nothing sure elsewhere, so HIGH keeps the full light.
 
+### Pixel 8a, APK 06 (0.7.2, smoothing repaired), 2 January 2027, midday
+
+Battery 37.6 to 40.1 C, thermal status 2 to 3, no shader trouble. Raw: `mobile/docs/lab/bench_06` (laptop commit 72b6015; the earlier part is in Git).
+
+**Moving, test driver, 9 s a scene, 20 cars** (copies in front of the driven car: no drivers, physics or collisions of their own). Mean FPS, in brackets the median ms.
+The first scene holds one 2 to 3 s stall at its start, which lowers its mean; go by its median.
+
+| Run | Clear day | Rain, day | Clear night | Heavy rain, night |
+|---|---|---|---|---|
+| MEDIUM as it is, 1st (39.5 C) | 48.6 (15.7) | 39.8 (24.6) | 55.6 (17.6) | 41.7 (23.3) |
+| MEDIUM as it is, 2nd (38.5 C) | 54.1 (12.6) | 55.3 (17.1) | 73.3 (13.4) | 48.8 (20.0) |
+| MEDIUM, no smoothing, two runs | 58.4, 49.3 (12.2, 13.9) | 49.2, 43.5 (20.1, 22.3) | 67.4, 74.0 (14.4, 12.9) | 44.7, 45.2 (22.2, 21.6) |
+| MEDIUM, 4x MSAA, two runs | 42.5, 39.7 (15.9, 17.1) | 46.2, 37.6 (21.4, 26.7) | 58.6, 51.7 (16.9, 19.0) | 41.4, 39.2 (23.9, 25.0) |
+| LOW, two runs | 60.0, 59.4 (11.1, 10.9) | 59.5, 57.2 (16.8, 16.8) | 84.4, 76.6 (11.7, 12.3) | 66.5, 55.3 (14.2, 17.7) |
+| HIGH, one run | 49.8 (13.7) | 41.6 (24.2) | 67.5 (14.6) | 37.1 (26.7) |
+| MEDIUM, one car | 119.9 (8.1) | 78.7 (12.5) | 77.6 (12.8) | 72.5 (13.6) |
+
+- The target (MEDIUM, 20 cars, over 30 FPS) is met on average in all four scenes. Slowest hundredth of the frames: 20 to 36 ms, so in rain some frames still miss 33 ms.
+- FINE costs 0 to 2 ms (medians, two runs each): inside the noise between runs. 4x MSAA costs about 2.5 to 3 ms more than FINE.
+
+**Standing, 20 cars, medians, ms saved by leaving a part out** (`*` beyond the noise; rain at night was noisy on MEDIUM).
+
+| Left out | MEDIUM day | LOW day | MEDIUM rain night | LOW rain night |
+|---|---|---|---|---|
+| Frame as it is | 16.7 | 12.3 | 21.5 | 20.7 |
+| The 19 other cars | 2.0 * | 1.3 * | 5.8 * | 5.7 * |
+| All rain, wet road, lamps, spray | none | 0.7 * | 8.7 * | 8.4 * |
+| All shadows | 3.3 * | 1.1 * | none | 1.4 * |
+| Patches under the cars | 1.2 * | 0.8 * | none | none |
+| Trees | 4.9 * | 1.4 * | 2.3 * | none |
+| 95 % of the picture's pixels | 9.5 * | 5.4 * | 6.5 * | 6.3 * |
+| New mip levels (what the old cost more) | 3.7 * | 3.7 * | the old one was faster, noisy | none |
+
+**What is left without pixels:** with the picture at 5 % rain at night still takes 14.9 ms on MEDIUM and 14.5 on LOW, by day 8.2 and 7.1. The main thread's own time is 16 ms there.
+So a full grid in rain at night is held back by the **processor**, not by pixels. Not traced yet; suspects: spray puffs of 20 cars, draw calls and uniforms.
+
+**The floor** (list `floor`, 20 cars, day, ms; MEDIUM / LOW): plain colours 8.8 / 9.6; one car only 5.3 / 5.7; no cars 4.9 / 5.2; simplest light 8.6 / 9.5; and shadows 7.9 / 9.1;
+and trees 10.8 / 9.7; and the full light 11.8 / 12.0; the whole picture 15.5 / 13.3. So 19 cars cost 3.5 to 3.9 ms before any light is worked out.
+
+### 0.7.3: spray with a full grid (owner, 2 January)
+
+With 20 cars the driven car had no spray: `drawSoft()` drops the puffs that cover the most first, and those are the ones nearest to the camera. Now the driven car's have at least 45 % of
+the budget, cars within 45 m come next, others last. Phones: cars beyond 45 m throw larger and fewer puffs, beyond 100 m none. Rain and heavy rain hide the distance sooner (fog 0.005 and
+0.014 by day, 0.011 at night). Checked in pictures; the speed is not measured yet.
+
 ## APKs (owner's laptop, `D:\rrgo_share\optimisation`)
 
 | File | Commit | New in it |
@@ -94,14 +139,16 @@ HIGH 11 % in the forest and nothing sure elsewhere, so HIGH keeps the full light
 | `03_trees.apk` | `aed8d85` | D and I |
 | `04_measured.apk` | `dd1a213` (0.7) | the settings chosen from the measurements: FINE on LOW, mip levels, LOW's trees at 45 % |
 | `05_grid.apk` | the commit "0.7.1" | H, first step |
+| `06_repaired.apk` | `f739a0b` (0.7.2) | edge smoothing really runs |
+| `07_spray.apk` | the commit "0.7.3" | spray with a grid, shorter view in rain |
 
 To compare by hand: same GRAPHICS level, RESOLUTION on BALANCED, phone below 37 C, OPTIONS, BENCHMARK in each, and SHARE the result. 00 to 03 call
 themselves 0.6, 04 calls itself 0.7. Installing one over another keeps the settings.
 
 ## Next steps
 
-1. On the Pixel 8a with 05: the list `grid` (20 cars, day and rain at night) at `--quality 1, 0, 2`; BENCHMARK (moving) with 00 and 05, each level; then 05 with `--set mips=0` for what mode 4 saves.
-   (Tried on 2 January, the phone was unplugged before a run ended.) The far hills are 41,000 triangles on LOW and have no simpler copy: one needs the hidden map baked again (`--bake-hidden`).
+1. Find what the main thread does in rain at night with 20 cars (16 ms): spray, draw calls, uniforms. Then 07 against 06 in the same run (`--benchmark 9 --cars 20`).
+   The far hills are 41,000 triangles on LOW and have no simpler copy: one needs the hidden map baked again (`--bake-hidden`).
 2. D: the trees have little left to give (the row "no trees at all"); rather the other distant scenery.
 3. G, H, I as in the brief.
 4. Adreno phones: the same lists on the Nothing Phone (1) and the S23 Ultra.

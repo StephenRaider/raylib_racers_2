@@ -441,6 +441,7 @@ public:
         float size, stretch;  // m across; how much longer than wide
         float alpha;
         Vector3 color;        // halos: 0..1, times the call's light; spray: x how much sky it sees, y how streaky, z how much sun reaches it
+        int rank = 2;         // whose part of the budget: 0 the followed car's, 1 a car's close by, 2 all else
     };
     // Phones: between holdSoft(true) and holdSoft(false) drawSoft() and drawRain() share one opening of their picture.
     void holdSoft(bool on);

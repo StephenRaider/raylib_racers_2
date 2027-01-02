@@ -149,7 +149,7 @@ struct Renderer::Impl {
     void setPost(const Camera3D& cam, const ViewOptions& opt);
     void updateSmoke(const rr::Race& race, float dt);
     // Spray behind the cars in the wet: a capped pool of puffs, picture only.
-    struct Drop { Vector3 p, v, axis; float age, life, size0, size1, alpha0, streak, sink, sky, lit; };  // sky, lit: the light that reaches it (< 0: not known yet)
+    struct Drop { Vector3 p, v, axis; float age, life, size0, size1, alpha0, streak, sink, sky, lit; int car; };  // sky, lit: the light that reaches it (< 0: not known yet)
     std::vector<float> murk;   // how thick the spray is, 2.5 m cells in a hash table
     std::vector<unsigned> murkKey;
     void lightSpray();
@@ -440,7 +440,7 @@ void Renderer::Impl::applyPreset(int i) {
     gr.exposure = q.exposure;
     gr.skyIntensity = q.skyIntensity;
     gr.fogDensity = q.fogDensity;
-    gr.sight = q.fogDensity >= 0.005f ? 4.5f / q.fogDensity : 0.0f;  // (there the fog lets a fiftieth through)
+    gr.sight = q.fogDensity >= 0.005f ? std::max(4.5f / q.fogDensity, 420.0f) : 0.0f;  // (there the fog lets a fiftieth through; in rain it is thin up to 480 m, see the shader)
     gr.shadowDeepen = q.shadowDeepen;
     gr.shadeColour = q.tv > 0 && !q.lamps ? kTvShade : gfx::Renderer().shadeColour;
     gr.sunIntensity = q.ownSun ? 1.0f : q.sunIntensity;
@@ -1229,13 +1229,21 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
     for (size_t i = 0; i < race.cars().size(); ++i) {
         const rr::Car& c = race.cars()[i];
         const float v = std::hypot(c.state.vx, c.state.vy);
-        const float k = std::clamp((v - 8.0f + 5.0f * q->rain) / (58.0f - 20.0f * q->rain), 0.0f, 1.0f) * q->spray;
+        float k = std::clamp((v - 8.0f + 5.0f * q->rain) / (58.0f - 20.0f * q->rain), 0.0f, 1.0f) * q->spray;
         if (c.dnf || k <= 0.01f) continue;
         // a far-off car makes do with fewer, larger puffs and no jets
         const Vector3 here = W2(c.state.pos);
         const float far = haveCamPos ? std::hypot(here.x - lastCamPos.x, here.z - lastCamPos.z) : 0.0f;
+#if defined(RR_ES3)
+        // (phones: the spray of the cars close by is what one sees; further on the murk hides it)
+        constexpr float kSeen = 100.0f, kFine = 45.0f;
+        k *= std::clamp((kSeen - far) / 45.0f, 0.0f, 1.0f);
+        if (k <= 0.01f) continue;
+#else
+        constexpr float kFine = 260.0f;
+#endif
         if (far > 1100.0f) continue;
-        const bool fine = far < 260.0f;
+        const bool fine = far < kFine;
         const float gap = fine ? 1.5f : far < 500.0f ? 2.6f : 4.5f;
         sprayCarry[i] += v * dt;
         const rr::Vec2 vw = c.state.velWorld();
@@ -1250,7 +1258,7 @@ void Renderer::Impl::updateSpray(const rr::Race& race) {
             sprayCarry[i] -= gap;
             const float back = sprayCarry[i];
             Drop s{};
-            s.sky = s.lit = -1;
+            s.sky = s.lit = -1, s.car = (int)i;
             if (fine)
                 for (int w = 0; w < 4; ++w) {  // the jets: front left, front right, rear left, rear right
                     const bool rear = w >= 2;
@@ -1400,13 +1408,19 @@ void Renderer::Impl::drawWeather(const rr::Race& race, const Camera3D& cam) {
         const TrackScene::GroundMap& m = scene.groundMap();
         list.reserve(spray.size() + smoke.size());
         lightSpray();
+        std::vector<int> rank(race.cars().size(), 2);
+        for (int i = 0; i < (int)rank.size(); ++i) {
+            const Vector3 at = W2(race.cars()[i].state.pos);
+            if (i == lastFocus) rank[i] = 0;
+            else if (std::hypot(at.x - cam.position.x, at.z - cam.position.z) < 45.0f) rank[i] = 1;
+        }
         for (const Drop& s : spray) {
             if (gfx::lab.noSpray) break;
             const float t = s.age / s.life;
             const float grow = std::sqrt(t), fade = std::min(1.0f, s.age / (s.streak > 0 ? 0.02f : 0.06f)) * (1.0f - t) * (1.0f - 0.35f * t);
             const float young = s.streak > 0 ? 1.4f : std::max(0.0f, 1.0f - s.age / 0.7f);
             const float lit = q.lamps && q.floodKey > 0 ? 0.12f + 0.88f * m.floodAt(s.p.x, s.p.z) : 1.0f;
-            list.push_back({s.p, s.axis, s.size0 + (s.size1 - s.size0) * grow, 1.6f * young, s.alpha0 * fade, {lit * s.sky, s.streak, lit * s.lit}});
+            list.push_back({s.p, s.axis, s.size0 + (s.size1 - s.size0) * grow, 1.6f * young, s.alpha0 * fade, {lit * s.sky, s.streak, lit * s.lit}, rank[s.car]});
         }
         // the driver finishes a shader when it is first drawn with, for up to 0.1 s: one unseen puff in the first picture
         if (!softWarm) list.push_back({Vector3Add(cam.position, Vector3Scale(Vector3Normalize(Vector3Subtract(cam.target, cam.position)), 8.0f)), {0, 1, 0}, 1.0f, 0, 0.006f, {0.5f, 0, 0.5f}});

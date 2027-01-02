@@ -193,8 +193,9 @@ void View::setConditions(int weather, int tod) {
         p.fogDensity = std::max(p.fogDensity, tod == T_NIGHT ? 0.4f * day.fogDensity : 0.8f * day.fogDensity);
         p.wetness = day.wetness, p.dryLine = day.dryLine, p.puddles = day.puddles, p.rain = day.rain, p.spray = day.spray;
     }
-    // In heavy rain the road goes into the grey some 300 m ahead, and what is behind that need not be drawn.
-    if (weather == W_HEAVY) p.fogDensity = tod == T_NIGHT ? 0.0075f : 0.0095f;
+    // In heavy rain the road goes into the grey some 200 m ahead (in rain further off), and what is behind that need not be drawn.
+    if (weather == W_HEAVY) p.fogDensity = tod == T_NIGHT ? 0.0110f : 0.0140f;
+    if (weather == W_RAIN) p.fogDensity = std::max(p.fogDensity, 0.0050f);
     p.name = "practice";
     r.setPreset(p);
 }
