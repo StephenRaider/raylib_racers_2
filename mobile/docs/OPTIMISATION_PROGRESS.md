@@ -13,11 +13,11 @@ For whoever goes on with this, a person or another agent: read this first. The b
 
 | | Module | State | Commit | Switch back |
 |---|---|---|---|---|
-| A | Edge smoothing of the finished picture instead of MSAA | built, to be measured | `01fc934` | OPTIONS, EDGE SMOOTHING, 4X MSAA; `--set msaa=4 --set edges=0` |
-| B | Mip levels that keep the road's grain | built, off until measured | `01fc934` | `--set mips=0..3` (0 is the default) |
-| C | HIGH without waste | built, to be measured | `d8cfc11` | `--set ao=1`, `--set compact=0`, `--set haze=1`, `--set softshadow=1` |
-| E | LOW: plain light for all but road and cars; all levels: for trees | built, to be measured | as C | `--set lite=0` |
-| D | Trees get simpler sooner: LOW at 65 % of the old distances, MEDIUM 85 %, and at night 55 % of that | built, to be measured | `aed8d85` | `--set trees=1` |
+| A | Edge smoothing of the finished picture instead of MSAA: FINE on every level | measured, in use | `01fc934` | OPTIONS, EDGE SMOOTHING, 4X MSAA; `--set msaa=4 --set edges=0` |
+| B | Mip levels that keep the road's grain | measured; LOW mode 2, MEDIUM and HIGH mode 4 (road full) since 0.7; mode 4 itself not measured yet | `01fc934`, 0.7 | `--set mips=0..4` (0: as up to 0.6) |
+| C | HIGH without waste | measured, in use | `d8cfc11` | `--set ao=1`, `--set compact=0`, `--set haze=1`, `--set softshadow=1` |
+| E | LOW: plain light for all but road and cars; all levels: for trees | measured, in use | as C | `--set lite=0` |
+| D | Trees get simpler sooner: LOW at 45 % of the old distances (65 % in APK 03), MEDIUM 85 %, and at night 55 % of that | measured, small gain | `aed8d85` | `--set trees=1` |
 | F | Shadows: one look on plain surfaces, four on the rest | part of C and E | as C | as C and E |
 | G | Night and wet road | not begun | | |
 | H | 22 cars | not begun | | |
@@ -26,19 +26,20 @@ For whoever goes on with this, a person or another agent: read this first. The b
 ## What was done, and what it costs the eye
 
 **A.** QUICK (5 to 9 looks) and FINE (finds the ends of an edge, up to 21 looks, one where nothing has contrast), our own code after the
-published idea of FXAA. LOW uses QUICK, MEDIUM and HIGH use FINE. Wires, distant poles and lines thinner than a pixel break into dashes
+published idea of FXAA. All levels use FINE: it cost nothing measurable more than QUICK. Wires, distant poles and lines thinner than a pixel break into dashes
 without multisampling; no filter of the finished picture can bring them back. A larger picture helps (the list `edges` measures 75 and 80 %).
 SMAA was left out: on an Adreno 540 a study measured 43 instead of 60 FPS with it, FXAA 59, in the same scene
 ([Técnico Lisboa](https://fenix.tecnico.ulisboa.pt/downloadFile/1407770020546379/extended-abstract-antialiasing.pdf)).
 
 **B.** Why the levels were not used: raylib gives a texture NEAREST until TRILINEAR is asked for, and the road's grain comes from just that.
-Mode 2 takes the nearest level, one finer than asked for, without smoothing: should keep the grain and still spare the texture cache.
+Mode 2 takes the nearest level, one finer than asked for, without smoothing: spares the texture cache, but in motion the grain round the car
+is gone, even two levels finer (seen on the test computer). So mode 4 for MEDIUM and HIGH: as 2, but the tarmac's colour and normals stay the full picture.
 
 **C.** HIGH: no ambient occlusion, light in 32 bits, no haze blur, MEDIUM's shadow filter. HIGH keeps 90 % picture, 12 lamps, the full wet
 road, full-size spray and all near detail. To look at: bands in the sky at dusk and night.
 
 **D.** The five stages were there already: all leaf cards, half, a third, a few lumps, one flat picture (from 365 m on HIGH, 177 m on LOW).
-Now LOW goes flat at 115 m, at night at 63 m. In the test computer's pictures the woods keep their outline and density. Not done: forest walls,
+LOW went flat at 115 m in APK 03, at night at 63 m; with 45 % sooner still. In the test computer's pictures the woods keep their outline and density. Not done: forest walls,
 impostors seen from several sides, other scenery. Trees took 33 % of a MEDIUM frame by day in the old measurements; the list `trees` tells how much
 of that the distances can save.
 
@@ -47,7 +48,27 @@ the sun and look greener. Checked on the test computer only, in day, forest and 
 
 ## Test results
 
-None on a phone yet: on 2 January the Pixel was not connected when the builds were ready. Desktop build and its 39 tests pass.
+Pixel 8a, APK 03 (`aed8d85`), 2 January 2027, the lab: car and camera standing, one setting changed every 2.5 s, three rounds, same picture size. Battery
+34.9 to 40.6 C, thermal status 2 to 3 (warm: compare within a row, not between lists). No shader trouble. Percent of the frame time; `~` is within the noise.
+Not to be added up. Raw files: on the laptop, `D:\rrgo`, local commits up to `2aa0768`.
+
+| Saves | Level | Day | Night (A, B, C, E in rain) | Forest |
+|---|---|---|---|---|
+| A: FINE for 4x MSAA (medians) | LOW | 35 (14.0 to 9.1 ms) | 32 (13.7 to 9.3) | 20 (9.4 to 7.5) |
+| A: the same | MEDIUM | 29 (13.1 to 9.3) | 30 (19.7 to 13.9) | 21 (13.3 to 10.5) |
+| B: mode 2, one finer | LOW | 12 | 16 | 16 |
+| B: the same | MEDIUM | ~ | 7 | 15 |
+| E: plain light for the full one (trees and all but road and cars) | LOW | ~ | 29 | ~ (26, noisy) |
+| D: 65 % (night 36 %) for 100 % | LOW | 5 | 11 | 4.5 |
+| D: 85 % (night 47 %) for 100 % | MEDIUM | ~ | 8 | ~ |
+| D: no trees at all, on top | LOW | 16 | ~ | 7 |
+| C: no occlusion | HIGH | 30 | 13 | 27 |
+| C: light in 32 bits, not 64 | HIGH | 14 | 5 | 11 |
+| C: four looks at the shadow map, not the wide filter | HIGH | ~ | ~ | 7 |
+| C: no haze blur | HIGH | ~ | 18 (noisy) | ~ |
+
+(C, D and E: what the old way costs on top of the new one.) FINE at 80 % picture costs about what 4x MSAA did at 65 %. Plain light as on LOW would save
+HIGH 11 % in the forest and nothing sure elsewhere, so HIGH keeps the full light.
 
 ## APKs (owner's laptop, `D:\rrgo_share\optimisation`)
 
@@ -57,13 +78,14 @@ None on a phone yet: on 2 January the Pixel was not connected when the builds we
 | `01_edges.apk` | `01fc934` | A, and B switched off |
 | `02_high_and_light.apk` | `d8cfc11` | C and E |
 | `03_trees.apk` | `aed8d85` | D and I |
+| `04_measured.apk` | the commit "0.7" | the settings chosen from the measurements: FINE on LOW, mip levels, LOW's trees at 45 % |
 
-To compare by hand: same GRAPHICS level, RESOLUTION on BALANCED, phone below 37 C, OPTIONS, BENCHMARK in each, and SHARE the result. They all call
-themselves 0.6. Installing one over another keeps the settings.
+To compare by hand: same GRAPHICS level, RESOLUTION on BALANCED, phone below 37 C, OPTIONS, BENCHMARK in each, and SHARE the result. 00 to 03 call
+themselves 0.6, 04 calls itself 0.7. Installing one over another keeps the settings.
 
 ## Next steps
 
-1. Measure the four lists (`edges`, `mips`, `light`, `trees`) on the Pixel 8a with `--quality 0, 1, 2`, then choose the mip mode and the edge smoothing of each level.
-2. D: if `trees` shows a gain, go lower on LOW; then the other distant scenery.
+1. BENCHMARK (moving) with 00 and 04 on the Pixel 8a, each level; then 04 with `--set mips=0` for what mode 4 saves.
+2. D: the trees have little left to give (the row "no trees at all"); rather the other distant scenery.
 3. G, H, I as in the brief.
 4. Adreno phones: the same lists on the Nothing Phone (1) and the S23 Ultra.

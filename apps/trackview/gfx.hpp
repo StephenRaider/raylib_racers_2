@@ -109,7 +109,7 @@ std::string packedFile(const std::string& picture);  // "" when it is not packed
 Texture2D loadPacked(const std::string& file);       // id 0 when that fails
 inline Texture2D packedTexture(const std::string& picture) { return loadPacked(packedFile(picture)); }
 // The smaller levels of the surfaces' and cars' pictures (see loadPacked): 0 never, always the full picture; 1 smoothly; 2 the
-// nearest level, a finer one than asked for (kMipBias): keeps the road's grain, and the texture cache; 3 between 1 and 2.
+// nearest level, one finer than asked for (kMipBias); 3 between 1 and 2; 4 as 2, but the road keeps its full picture and its grain.
 extern int gMips;
 bool packedMean(unsigned id, Vector3* mean);         // a packed texture's mean colour, squared (it cannot be read back)
 bool packedUnreadable();                             // the game's pictures are packed and this chip cannot read them

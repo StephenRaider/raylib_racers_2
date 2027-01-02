@@ -26,8 +26,8 @@ says what each was made from. The boards and spectators, the sky and what the ga
 x86_64 build gets), `-PrrTextures=both` one that takes whichever the chip can read. A chip without ASTC says so on the screen at the start of an `astc` build.
 Whoever changes one of the pictures gets a warning from `collect_assets.py`, and that picture goes into the package as it is, until
 `xvfb-run python3 mobile/tools/encode_textures.py ASTCENC build-mobile/rr_mobile` has packed them again (Arm's
-[astcenc](https://github.com/ARM-software/astc-encoder), Apache 2.0; needs numpy and Pillow). The road, land, wall and car pictures are drawn without their mip
-levels, as they always were (raylib only uses them once TRILINEAR is asked for); `--set mips=1` turns them on, to measure or to look at.
+[astcenc](https://github.com/ARM-software/astc-encoder), Apache 2.0; needs numpy and Pillow). The road, land, wall and car pictures are drawn with the nearest
+of their mip levels, one finer than asked for; on MEDIUM and HIGH the road keeps its full picture, for the grain (`gMips` in `gfx.hpp`); `--set mips=0` is how it was up to 0.6.
 
 ## What the hills hide
 `mobile/assets/hidden/spa.hid` says, for every 20 m of track, how high things may stand in each square of the country and still be out of sight behind the

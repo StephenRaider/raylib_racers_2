@@ -2040,7 +2040,7 @@ std::string sceneShader(bool weather, bool cut) {
     const std::string mark = "WEATHER_FUNCTIONS";
     b.replace(b.find(mark), mark.size(), weather ? kWeatherFS : "");
 #if defined(RR_ES3)
-    if (gMips == 2) b.replace(b.find("kMipBias = 0.0"), 14, "kMipBias = -1.0");
+    if (gMips == 2 || gMips == 4) b.replace(b.find("kMipBias = 0.0"), 14, "kMipBias = -1.0");
 #endif
     return std::string("#version 330\n") + (weather ? "#define WEATHER 1\n" : "") + (cut ? "#define CUT 1\n" : "") + kSkyCommon + b;
 }
@@ -2584,9 +2584,9 @@ Texture2D loadPacked(const std::string& file) {
         if (gl::astcDecodeMode) gl::texParameteri(gl::TEXTURE_2D, 0x8F69 /* TEXTURE_ASTC_DECODE_PRECISION_EXT */, 0x8058 /* RGBA8 */);
         // A raylib texture made from a PNG takes the nearest texel of the full picture until TRILINEAR is asked for, and only the
         // leaves and the boards do that (ANISOTROPIC alone does not, though the rest have mip levels too). The grain of the road
-        // comes from that, so it stays the same here, unless gMips.
+        // comes from that, so it stays the same here with gMips 0 and 4 (see loadTextureSets).
         gl::texParameteri(gl::TEXTURE_2D, 0x2800 /* TEXTURE_MAG_FILTER */, gMips == 1 || gMips == 3 ? 0x2601 /* LINEAR */ : (int)gl::NEAREST);
-        gl::texParameteri(gl::TEXTURE_2D, 0x2801 /* TEXTURE_MIN_FILTER */, head.levels > 1 ? kMinFilter[std::clamp(gMips, 0, 3)] : (int)gl::NEAREST);
+        gl::texParameteri(gl::TEXTURE_2D, 0x2801 /* TEXTURE_MIN_FILTER */, head.levels > 1 ? kMinFilter[gMips == 4 ? 2 : std::clamp(gMips, 0, 3)] : (int)gl::NEAREST);
         const unsigned char* p = blocks;
         for (int l = 0; l < head.levels; p += bytes(l++))
             gl::compressedTexImage2D(gl::TEXTURE_2D, l, (unsigned)format, std::max(1, head.w >> l), std::max(1, head.h >> l), 0, bytes(l), p);
@@ -2670,6 +2670,10 @@ bool loadTextureSets(const std::vector<std::pair<std::string, TextureSet*>>& set
         t.normal = loadTex(pics[i * 3 + 1]);
         t.orm = loadTex(pics[i * 3 + 2]);
 #if defined(RR_ES3)
+        // (the road's grain is the full picture's, unsmoothed: no smaller level has it, not even two finer than asked for)
+        if (gMips == 4 && (sets[i].first.find("/tarmac") != std::string::npos || sets[i].first.find("/asphalt") != std::string::npos))
+            for (const Texture2D& x : {t.albedo, t.normal})
+                if (x.id) gl::bindTexture(gl::TEXTURE_2D, x.id), gl::texParameteri(gl::TEXTURE_2D, 0x2801, (int)gl::NEAREST), gl::bindTexture(gl::TEXTURE_2D, 0);
         if (sets[i].first.find("/wall_") != std::string::npos || sets[i].first.find("/roof_") != std::string::npos)
             for (const Texture2D& x : {t.albedo, t.normal, t.orm})
                 if (x.id) smoothFilter(x);
