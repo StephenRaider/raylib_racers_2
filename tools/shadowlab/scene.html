@@ -23,7 +23,7 @@ footer{padding-top:0}output{margin-left:auto}
 </section>
 <footer>PC test scene · Flat tarmac · Same car, lighting and contact shading on both sides · 11.25° spacing · 4 sun heights</footer>
 <script type="module">
-const [images,parts]=/*ASSETS*/;
+const [images,parts,proxyData]=/*ASSETS*/;
 const $=id=>document.getElementById(id), canvas=$('view'), gl=canvas.getContext('webgl2',{antialias:true,alpha:false});
 if(!gl)throw Error('WebGL 2 required');
 const angle=$('angle'),elev=$('elev'),cam=$('cam'),mask=$('mask');
@@ -52,6 +52,12 @@ function mesh(v,i){
  return ()=>{gl.bindVertexArray(vao);gl.drawElements(gl.TRIANGLES,i.byteLength/4,gl.UNSIGNED_INT,0)};
 }
 const car=parts.map(([name,v,i])=>[name,mesh(bytes(v),bytes(i))]);
+const proxy=proxyData && [['shadow caster',mesh(bytes(proxyData[0]),bytes(proxyData[1]))]];
+if(proxy){
+ document.querySelector('.labels div:last-child').textContent='Simplified 3D caster · '+proxyData[2].toLocaleString()+' triangles';
+ document.querySelector('footer').textContent='Flat tarmac · Same visible car, lighting and contact shade in both views';
+ $('half').hidden=$('snap').hidden=true;
+}
 const road=mesh(new Float32Array([-70,0,-70,0,1,0,0,0, 70,0,-70,0,1,0,0,0, 70,0,70,0,1,0,0,0, -70,0,70,0,1,0,0,0]),new Uint32Array([0,1,2,0,2,3]));
 const tex={};
 for(const [key,url] of Object.entries(images)){
@@ -78,18 +84,18 @@ function target(size,height=size){
  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
  return {t,fb};
 }
-const atlas=target(2048,4096),ref=target(1024);
+const alternative=proxy?target(1024):target(2048,4096),ref=target(1024);
 const span=h=>6.1+2.2/Math.tan(h*rad);
-function project(dst,a,h,tile){
+function project(dst,a,h,tile,geometry=car){
  gl.bindFramebuffer(gl.FRAMEBUFFER,dst.fb);gl.disable(gl.DEPTH_TEST);gl.useProgram(cast);
- if(dst===ref){gl.viewport(0,0,1024,1024);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)}
+ if(dst===ref||proxy){gl.viewport(0,0,1024,1024);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)}
  else gl.viewport(tile%8*256,Math.floor(tile/8)*256,256,256);
  gl.uniform2f(loc(cast,'slope'),Math.sin(a*rad)/Math.tan(h*rad),Math.cos(a*rad)/Math.tan(h*rad));
  gl.uniform1f(loc(cast,'span'),span(h));
- for(const [,draw] of car)draw();
+ for(const [,draw] of geometry)draw();
 }
 
-for(let h=0;h<4;h++)for(let i=0;i<32;i++)project(atlas,i*11.25,[12,22,38,60][h],32*h+i);
+if(!proxy)for(let h=0;h<4;h++)for(let i=0;i<32;i++)project(alternative,i*11.25,[12,22,38,60][h],32*h+i);
 const scene=program(`
 layout(location=0) in vec3 pos;
 layout(location=1) in vec3 normal;
@@ -156,6 +162,7 @@ void main(){
 function render(){
  const a=+angle.value%360,h=+elev.value;
  project(ref,a,h,0);
+ if(proxy)project(alternative,a,h,0,proxy);
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.enable(gl.DEPTH_TEST);
  gl.clearColor(.52,.66,.82,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.useProgram(scene);
@@ -165,13 +172,13 @@ function render(){
  for(const [name,val] of Object.entries({zoom:z*(h===12?.76:1),idx:a/11.25,base:32*elev.selectedIndex,span:span(h)}))gl.uniform1f(loc(scene,name),val);
  gl.uniform1i(loc(scene,'shadowTex'),1);gl.uniform1i(loc(scene,'solo'),mask.checked);
  for(let i=0;i<2;i++){
-  gl.viewport(i*1200,0,1200,840);gl.uniform1i(loc(scene,'baked'),i);
-  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,i?atlas.t:ref.t);gl.activeTexture(gl.TEXTURE0);
+  gl.viewport(i*1200,0,1200,840);gl.uniform1i(loc(scene,'baked'),i&&!proxy);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,i?alternative.t:ref.t);gl.activeTexture(gl.TEXTURE0);
   gl.uniform1i(loc(scene,'ground'),1);gl.bindTexture(gl.TEXTURE_2D,tex.road);road();
   gl.uniform1i(loc(scene,'ground'),0);
   if(!mask.checked)for(const [name,draw] of car){gl.bindTexture(gl.TEXTURE_2D,tex[name]);draw()}
  }
- $('statusText').textContent=a+'°  /  '+h+'° sun  /  '+Math.round(a/11.25%1*100)+'% blend';
+ $('statusText').textContent=a.toFixed(1)+'° direction  /  '+h+'° sun'+(proxy?'':'  /  '+Math.round(a/11.25%1*100)+'% blend');
  if(gl.getError())throw Error('WebGL error');
 }
 for(const e of [angle,elev,cam,mask])e.oninput=render;

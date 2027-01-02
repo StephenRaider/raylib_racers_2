@@ -66,6 +66,12 @@ The standalone test projects the body, closed DRS flap and wheels onto flat grou
 
 Checked in headless Chrome on PC. At 67.5° azimuth and 22° elevation the silhouette is close with some fine detail lost. At half steps, especially 106.875° and 12° elevation, the shadow visibly splits near the outer edge. Use Halfway, On sample, Shadow only and Rotate sun to inspect. Rotation and the 0°/360° match checked. Owner visual review pending before any performance work or integration.
 
+### Method A PC visual trial, 2027-01-02
+
+The owner preferred trying a shadow mesh after reviewing the atlas. Generate the test with `python tools/shadowlab/build.py D:/rrgo_shots/shadow-proxy-final "C:/Program Files/Blender Foundation/Blender 3.6/blender.exe"`. Open `shadow-proxy.html` or the local `method-a-rotation.mp4` capture. The left view projects the full Thornbury mesh. The right projects a simplified body, beveled tyre meshes and the original closed rear flap, all at the same exact sun angle. Each side uses a 1024² silhouette with the same filter. The visible cars are identical.
+
+The caster count in this scene falls from 51,102 to 2,503 triangles. The rear-wing shadow still has a thin extra opening in some views, and the tyre outline is simpler. The scene covers a flat road with one stationary car. Runtime FPS and shadows on other cars or walls remain unmeasured.
+
 ## External references
 - FXAA idea (our own implementation); SMAA omitted: Adreno 540 study, 43 vs 60 FPS (Técnico Lisboa abstract linked in OPTIMISATION_PROGRESS.md).
 - D_GGX from Filament (Apache 2.0, in `CREDITS.md`); raylib 5.5; Arm astc-encoder (Apache 2.0). Driver model "Race Car Driver - Low Poly" by tomkart (CC BY 4.0, credit needed).

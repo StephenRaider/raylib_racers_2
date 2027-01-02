@@ -18,6 +18,8 @@ Read `AGENTS.md` first, `docs/knowledge/DECISIONS.md` and `REJECTED.md` before c
 - The cloud cannot build the APK (no NDK host); the owner's laptop does (`D:\rrgo`).
 
 ## 3. Completed work
+
+- 2027-01-02: Installed and validated the personal `route-models` Codex skill outside the repository. No game changes or builds.
 Android: practice game, 11 own cars, GRID-like menus, benchmark/lab/endurance tools, governor, modules A-F and I of the optimisation brief, dust fix, SAFE GRAPHICS, renderer audit (2027-01-02).
 Desktop: see `docs/knowledge/STATUS.md`.
 
@@ -48,6 +50,8 @@ See `docs/knowledge/BUGS_AND_LIMITS.md`. Headlines: edge smoothing figures in ol
 See `docs/knowledge/DECISIONS.md`, "Awaiting the owner": merge approval; audit next step (decals / meshes / baked sun); HIGH target (60 vs 30 FPS); LOW wet-road trade; verdicts on cars' look, dust look, rain stage 1, buildings; low-end auto-LOW message; Velocita rename timing; trademark and car-pack origin before any sale.
 
 ## Session log (newest first; add a line each session)
+- 2027-01-02, the owner rejected the Method B atlas look and requested Method A. PC proxy comparison at `D:\rrgo_shots\shadow-proxy-final\shadow-proxy.html` and `method-a-rotation.mp4`. Full Thornbury caster 51,102 triangles, proxy 2,503. Same angle and projection on both sides. Flat-road visual review pending.
+- 2027-01-02, PC shadow rotation review clip at `D:\rrgo_shots\shadow32\shadow-rotation.mp4` (local capture script movie.py). One revolution at 22° elevation, 12 frames per atlas interval at 30 fps. Left full mesh, right blended atlas. Visual review pending.
 - 2027-01-02, Method B PC viewer in `tools/shadowlab`, local `D:\rrgo_shots\shadow32\shadow32.html`. See “Method B PC visual trial” in `docs/knowledge/RESEARCH_AND_BENCHMARKS.md`. Low sun shows double edges halfway between directions. Await owner look review. No phone testing or production changes.
 - 2027-01-02, owner prioritised shadows first. See “Car shadow geometry proposal” in `docs/knowledge/RESEARCH_AND_BENCHMARKS.md` for game sources, the existing 22-car box experiment and proposed distant proxy trial. No renderer changes or new benchmarks.
 - 2027-01-02, Codex triangle check. APK 06 Pixel 8a standing day, 20 cars at 600 m, `mobile/docs/lab/bench_06/grid2_q{0,1}.csv`, round 1. Subtracting “no car shadow maps” from default shadow counts gives 438.8k LOW and 496.9k MEDIUM car-shadow triangles per frame. Subtracting “only the driven car” from default scene counts gives 491.4k for the 19 opponents on either tier. Existing counters only. No new run or game change.
