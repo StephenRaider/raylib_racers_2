@@ -53,7 +53,33 @@ def panel(points):
     faces.extend([start, start + i, start + i + 1] for i in range(1, len(points) - 1))
 
 
+def hull(sections):
+    """Join matching outlines along the car and cap both ends."""
+    panel(sections[0])
+    for a, b in zip(sections, sections[1:]):
+        for i in range(len(a)):
+            j = (i + 1) % len(a)
+            panel([a[i], a[j], b[j], b[i]])
+    panel(sections[-1])
+
+
 if low_detail:
+    # The two gaps in the side-lit view trace back to the nose/tub and the
+    # tapered engine cover. Keep these fills within the full car's body.
+    hull([[(-w, bottom, z), (w, bottom, z), (0, top, z)] for z, w, bottom, top in [
+        (0.56, 0.29, 0.30, 0.60),
+        (1.10, 0.23, 0.285, 0.53),
+        (1.73, 0.17, 0.33, 0.47),
+    ]])
+    # Across the sidepod shoulders, which form the edge of the forward gap.
+    panel([(-0.66, 0.43, 0.12), (0.66, 0.43, 0.12),
+           (0.29, 0.42, 0.94), (-0.29, 0.42, 0.94)])
+    hull([[(-w, bottom, z), (w, bottom, z), (t, top, z), (-t, top, z)]
+          for z, w, bottom, t, top in [
+              (-0.33, 0.48, 0.24, 0.13, 0.87),
+              (-0.83, 0.41, 0.235, 0.10, 0.79),
+              (-1.66, 0.24, 0.22, 0.07, 0.48),
+          ]])
     # Broad surfaces from Thornbury's carlab geometry. Preserve the opening
     # under the rear wing by placing the upper and lower planes separately.
     panel([(-0.37, 0.845, -1.80), (0.37, 0.845, -1.80),
