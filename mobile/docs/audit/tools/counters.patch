@@ -1,0 +1,177 @@
+diff --git a/apps/trackview/gfx.cpp b/apps/trackview/gfx.cpp
+index 9ed6744..bfab77c 100644
+--- a/apps/trackview/gfx.cpp
++++ b/apps/trackview/gfx.cpp
+@@ -1,3 +1,4 @@
++extern "C" void glDrawElements(unsigned, int, unsigned, const void*);
+ #include "gfx.hpp"
+ 
+ #include <cstdarg>
+@@ -132,7 +133,7 @@ bool load() {
+     bufferSubData = (BufferSubDataFn)glfwGetProcAddress("glBufferSubData");
+     bindBuffer = (BindFn)glfwGetProcAddress("glBindBuffer");
+ #if defined(RR_ES3)
+-    drawElements = (DrawElementsFn)glfwGetProcAddress("glDrawElements");
++    drawElements = (DrawElementsFn)(void*)&::glDrawElements;  // audit
+     invalidateFramebuffer = (InvalidateFn)glfwGetProcAddress("glInvalidateFramebuffer");
+     typedef const unsigned char* (*GetStringFn)(unsigned, unsigned);
+     typedef void (*GetIntFn)(unsigned, int*);
+@@ -2440,6 +2441,7 @@ void enable() {
+ }
+ 
+ void mark(const char* name) {
++    if (rr_section) { rlDrawRenderBatchActive(); rr_section(gAudit ? name : nullptr); }
+     if (!on) return;
+     rlDrawRenderBatchActive();  // what raylib has batched belongs to the section that drew it
+     const auto now = Clock::now();
+@@ -2536,6 +2538,7 @@ static const int kMinFilter[4] = {0x2600, 0x2703, 0x2700, 0x2701};
+ 
+ Lab lab;
+ Counts counts;
++int gAudit = 0;
+ 
+ // ---------------------------------------------------------------- textures
+ 
+diff --git a/apps/trackview/gfx.hpp b/apps/trackview/gfx.hpp
+index a71b111..79a8d3a 100644
+--- a/apps/trackview/gfx.hpp
++++ b/apps/trackview/gfx.hpp
+@@ -75,6 +75,8 @@ struct Lab {
+ };
+ extern Lab lab;
+ // What a frame drew, by part: 0 shadow maps, 1 the picture, 2 whatever else. For the same.
++extern int gAudit;  // audit: 1 while the frame is being counted
++extern "C" void rr_section(const char*) __attribute__((weak));
+ struct Counts { long long draws[3] = {}, tris[3] = {}, materials = 0, lights = 0, footprints = 0; };
+ extern Counts counts;
+ 
+diff --git a/apps/trackview/track_scene.cpp b/apps/trackview/track_scene.cpp
+index 8961cb9..df9ad79 100644
+--- a/apps/trackview/track_scene.cpp
++++ b/apps/trackview/track_scene.cpp
+@@ -2011,6 +2011,7 @@ void TrackScene::drawShadows(gfx::Renderer& r, int slice, int slices) const {
+         r.drawShadow(p.geoLod, ranges_[1], at, p.alphaTex, p.mat.alphaCut, p.mat.scale[0]);
+     }
+     drawTrees(r, 1 + r.cascade(), slice, slices);
++    if (gfx::gAudit) audit(r, far ? 2 : 1);
+ }
+ 
+ void TrackScene::draw(gfx::Renderer& r) const {
+@@ -2042,6 +2043,7 @@ void TrackScene::draw(gfx::Renderer& r) const {
+         }
+         if (!late) gfx::prof::mark("trees"), drawTrees(r, 0), gfx::prof::mark("scene");
+     }
++    if (gfx::gAudit) audit(r, 0);
+ }
+ 
+ #if defined(RR_ES3)
+@@ -2077,6 +2079,61 @@ void TrackScene::fillTrees(const TreeType& tt, int pass, int level, const std::v
+     gfx::streamBuffer(vbo, v.data(), n * size, room * size);
+ }
+ 
++// audit: every cluster of scenery and every tree once, by the same tests as the drawing, and why it is left out
++void TrackScene::audit(gfx::Renderer& r, int pass) const {
++    static const char* const kNames[] = {"road", "paint", "kerbs", "barriers", "ground", "far land", "structures", "props", "signs", "crowd", "glass", "buildings", "marks", "lamps"};
++    static const char* const kPass[] = {"scene", "near shadows", "far shadows"};
++    struct Row { long n = 0, tris = 0, off = 0, dist = 0, frustum = 0, hidden = 0, drawn = 0, drawnTris = 0, calls = 0; } by[16];
++    const Vector3 cam = r.cameraPosition();
++    for (const Part& p : parts_) {
++        Row& w = by[p.kind];
++        const bool off = (p.night && !lampsOn_) || (pass && (!p.shadows || (p.maxDist > 0 && pass == 2)));
++        if (p.cutout) {
++            for (size_t i = 0; i < p.meshes.size(); ++i) {
++                const BoundingBox& b = p.boxes[i];
++                const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), h = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
++                ++w.n, w.tris += p.meshes[i].triangleCount;
++                if (off || pass) ++w.off; else if (p.maxDist > 0 && boxDistance(b, cam) >= p.maxDist) ++w.dist; else if (!r.inView(b)) ++w.frustum; else if (hides(c, h)) ++w.hidden;
++                else ++w.drawn, ++w.calls, w.drawnTris += p.meshes[i].triangleCount;
++            }
++            continue;
++        }
++        for (const auto& c : p.geo.clusters) {
++            ++w.n, w.tris += c.count / 3;
++            if (off) { ++w.off; continue; }
++            const float dx = std::max(std::fabs(c.c.x - cam.x) - c.h.x, 0.0f), dz = std::max(std::fabs(c.c.z - cam.z) - c.h.z, 0.0f);
++            if (!pass && p.maxDist > 0 && std::hypot(dx, dz) >= p.maxDist) { ++w.dist; continue; }
++            if (pass ? !r.inShadowView(c.c, c.h) : !r.inView(c.c, c.h)) { ++w.frustum; continue; }
++            if (!pass && hides(c.c, c.h, p.mat.ground > 0)) { ++w.hidden; continue; }
++            ++w.drawn;
++        }
++        if (off) continue;
++        if (pass) gather(p, 0, cam, pass == 2, false, 0, 1, [&](Vector3 c, Vector3 h) { return r.inShadowView(c, h); });
++        else gather(p, p.maxDist, cam, false, !p.mat.decal && p.mat.alphaCut <= 0, 0, 1, [&](Vector3 c, Vector3 h) { return r.inView(c, h) && !hides(c, h, p.mat.ground > 0); });
++        for (const gfx::Ranges& g : ranges_) w.calls += (long)g.count.size(), w.drawnTris += (long)(g.indices / 3);
++    }
++    auto line = [&](const char* name, const Row& w) { TraceLog(LOG_INFO, "AUDIT %s | %s | n %ld tris %ld | off %ld dist %ld frustum %ld hidden %ld | drawn %ld tris %ld calls %ld", kPass[pass], name, w.n, w.tris, w.off, w.dist, w.frustum, w.hidden, w.drawn, w.drawnTris, w.calls); };
++    for (int k = 0; k < 14; ++k) if (by[k].n) line(kNames[k], by[k]);
++    if (pass) return;
++    Row w, bush;
++    const float kFar = 3200.0f * farReach_, kBush = 500.0f * std::sqrt(nearReach_);
++    for (const TreeTile& t : treeTiles_)
++        for (size_t k = 0; k < t.small.size(); ++k)
++            for (const gfx::SmallInstance& in : t.small[k]) {
++                Row& x = treeTypes_[k].bush ? bush : w;
++                const float h = in.h / 1024.0f, d = std::hypot(in.at.x - cam.x, in.at.z - cam.z);
++                const Vector3 c{in.at.x, in.at.y + h, in.at.z}, half{1.3f * h, h, 1.3f * h};
++                ++x.n;
++                if (d > kFar || (treeTypes_[k].bush && d > kBush)) ++x.dist; else if (!r.inView(c, half)) ++x.frustum; else if (treeHidden(c, half)) ++x.hidden; else ++x.drawn;
++            }
++    long in[5] = {}, tr[5] = {}, calls = 0;
++    static const int kMesh[5] = {0, 3, 5, 1, 4};
++    for (const TreeType& tt : treeTypes_) for (int l = 0; l < 5; ++l) if (tt.count[0][l]) ++calls, in[l] += tt.count[0][l], tr[l] += (long)tt.count[0][l] * tt.lod[kMesh[l]].triangleCount;
++    line("trees", w), line("bushes", bush);
++    TraceLog(LOG_INFO, "AUDIT trees submitted: calls %ld, by level: %ld/%ld %ld/%ld %ld/%ld %ld/%ld %ld/%ld (instances/triangles)", calls, in[0], tr[0], in[1], tr[1], in[2], tr[2], in[3], tr[3], in[4], tr[4]);
++    for (const TreeType& tt : treeTypes_) TraceLog(LOG_INFO, "AUDIT tree type bush %d total %d tris full %d half %d third %d lumps %d flat %d shadow %d", tt.bush, tt.total, tt.lod[0].triangleCount, tt.lod[3].triangleCount, tt.lod[5].triangleCount, tt.lod[1].triangleCount, tt.lod[4].triangleCount, tt.lod[2].triangleCount);
++}
++
+ void TrackScene::drawTreesNear(gfx::Renderer& r) const {
+     const float f = std::pow(nearReach_, 0.6f) * treeReach_, kEnd[4] = {98.0f * f, 164.0f * f, 253.0f * f, 365.0f * f}, kZone = kEnd[3] + kWideMove;
+     const float kFar = 3200.0f * farReach_, kBush = 500.0f * std::sqrt(nearReach_);
+diff --git a/apps/trackview/track_scene.hpp b/apps/trackview/track_scene.hpp
+index 4123a93..6a69ee5 100644
+--- a/apps/trackview/track_scene.hpp
++++ b/apps/trackview/track_scene.hpp
+@@ -155,6 +155,7 @@ private:
+ #if defined(RR_ES3)
+     void packTrees();
+     void fillTrees(const TreeType& tt, int pass, int level, const std::vector<gfx::SmallInstance>& v) const;
++    void audit(gfx::Renderer& r, int pass) const;
+     void drawTreesNear(gfx::Renderer& r) const;
+     mutable std::vector<gfx::SmallInstance> pick_[5];
+     mutable std::vector<std::pair<float, int>> close_, wide_;  // (distance, tile)
+diff --git a/apps/viewer2/car_render.cpp b/apps/viewer2/car_render.cpp
+index e74b8ac..7d7e39f 100644
+--- a/apps/viewer2/car_render.cpp
++++ b/apps/viewer2/car_render.cpp
+@@ -398,6 +398,15 @@ bool CarRender::load(const std::string& dir, const Finish& paint, std::string* e
+     for (Mesh& m : solidOf(driver_parts_, &Part::coarse)) solidCoarse_[kBody].push_back(m);
+     for (Mesh& m : solidOf(driver_parts_, &Part::rough)) solidRough_[kBody].push_back(m);
+     makeWhole();
++    {
++        const char* of = dir.c_str() + dir.rfind('/') + 1;
++        auto say = [&](const char* n, const std::vector<Part>& v) { int a = 0, b = 0, c = 0, d = 0, e = 0; for (const Part& q : v) a += q.mesh.triangleCount, b += q.coarse.triangleCount, c += q.rough.triangleCount, d += q.pair.triangleCount, e += q.mesh.vertexCount; TraceLog(LOG_INFO, "AUDIT car %s %s: parts %d full %d vertices %d coarse %d rough %d pair %d", of, n, (int)v.size(), a, e, b, c, d); };
++        say("body", body_parts_), say("steering", steer_parts_), say("drs", drs_parts_), say("wheelF", wheel_parts_[0]), say("wheelR", wheel_parts_[1]), say("driver", driver_parts_), say("head", head_parts_), say("hands", hand_parts_), say("arm", arm_parts_[0]);
++        int s = 0, t = 0;
++        for (auto& k : solidCoarse_) for (Mesh& m : k) s += m.triangleCount;
++        for (auto& k : solidRough_) for (Mesh& m : k) t += m.triangleCount;
++        TraceLog(LOG_INFO, "AUDIT car %s shadow: coarse %d rough %d whole %d", of, s, t, whole_.triangleCount);
++    }
+     ++sidewallUsers;
+     return true;
+ }
+diff --git a/mobile/src/lab.cpp b/mobile/src/lab.cpp
+index 241ac7d..2ff1699 100644
+--- a/mobile/src/lab.cpp
++++ b/mobile/src/lab.cpp
+@@ -332,7 +332,11 @@ bool Lab::frame(UI& ui) {
+     }
+     if (settle_ > 0) {  // on its way to the spot, in even steps, so that it is the same spot each time
+         BeginDrawing();
++        gfx::gAudit = settle_ == 3;
++        if (gfx::gAudit) TraceLog(LOG_INFO, "AUDIT place %s", places_[place_].name.c_str());
+         drive_->frame(ui, 1.0f / 60);
++        if (gfx::gAudit) gfx::prof::mark("end");
++        gfx::gAudit = 0;
+         if (--settle_ == 0) begin();
+         last_ = 0;
+         return true;

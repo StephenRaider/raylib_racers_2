@@ -1009,6 +1009,7 @@ void Renderer::reportCamera(const std::string& track) const { p_->stats.report(t
 //  - a little bloom everywhere.
 void Renderer::Impl::setPost(const Camera3D& cam, const ViewOptions& opt) {
     gfx::Renderer::PostParams P;
+    P.upscale = gr.post.upscale, P.edges = gr.post.edges;  // (fitTargets() has set these; everything else is the view's)
     if (opt.quality <= 0 || lastFocus < 0) {
         P.camera = opt.tvLook ? 1.0f : 0.0f;
         gr.post = P;

@@ -9,6 +9,13 @@ For whoever goes on with this, a person or another agent: read this first. The b
 - How to measure: `mobile/README.md`, "The lab". Lists for these modules: `edges`, `mips`, `light` in `mobile/assets/lab`.
 - Every figure below says where it is from. Nothing counts as faster before it was measured on a phone.
 
+
+> **Correction, 2027-01-02 (audit).** From `01fc934` to 0.7.1 (APKs 01 to 05) the QUICK and FINE edge smoothing never ran in the
+> picture: `setPost()` in `apps/viewer2/renderer2.cpp` began each frame with fresh settings and dropped `edges` and `upscale`, which
+> `fitTargets()` had just set. All phone figures below that say FINE or QUICK are therefore figures for **no smoothing**; what
+> leaving out 4x MSAA saves is real, what FINE costs is **unknown**. The sharpening upscaler had the same fault since `2badfcd`.
+> Repaired after 0.7.1 (no APK yet). Draw figures called "draws" count one per object and material, not GL calls (audit, section 3).
+
 ## State
 
 | | Module | State | Commit | Switch back |
