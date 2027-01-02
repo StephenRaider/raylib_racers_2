@@ -55,11 +55,9 @@ texture("road", Image.open(root / "assets/materials/tarmac/albedo.jpg"))
 out = Path(sys.argv[1]).resolve()
 out.mkdir(exist_ok=True, parents=True)
 template = Path(__file__).with_name("scene.html").read_text(encoding="utf8")
-proxy = None
-if len(sys.argv) > 2:
-    (out / "caster-input.json").write_text(json.dumps([[body_vertices, body_faces], info["wheels"]]))
+def build_proxy(*options):
     subprocess.run([sys.argv[2], "-b", "--factory-startup", "--python-exit-code", "1", "-P",
-                    str(Path(__file__).with_name("proxy.py").resolve()), "--", str(out)], check=True)
+                    str(Path(__file__).with_name("proxy.py").resolve()), "--", *options, str(out)], check=True)
     vertices, faces = json.loads((out / "caster.json").read_text())
     # Keep the closed rear flap intact. Its 80 triangles preserve a distinct edge at low sun.
     flap = trimesh.load(car / "drs_flap.glb", process=False)
@@ -68,8 +66,16 @@ if len(sys.argv) > 2:
         vertices.extend((mesh.vertices + info["drs"]["pivot"]).tolist())
     buffer = np.zeros((len(vertices), 8), dtype="<f4")
     buffer[:, :3] = vertices
-    proxy = [encode(buffer.tobytes()), encode(np.array(faces, dtype="<u4").tobytes()), len(faces)]
     print(f"Full car {triangle_count:,} triangles, shadow mesh {len(faces):,}")
-name = "shadow-proxy.html" if proxy else "shadow32.html"
-(out / name).write_text(template.replace("/*ASSETS*/", json.dumps([textures, parts, proxy])), encoding="utf8")
+    return [encode(buffer.tobytes()), encode(np.array(faces, dtype="<u4").tobytes()), len(faces)]
+
+
+proxies = []
+if len(sys.argv) > 2:
+    (out / "caster-input.json").write_text(json.dumps([[body_vertices, body_faces], info["wheels"]]))
+    proxies = [build_proxy(), build_proxy("--low")]
+    if not 0 < proxies[-1][2] < 1000:
+        raise ValueError("Low caster must stay under 1,000 triangles")
+name = "shadow-proxy.html" if proxies else "shadow32.html"
+(out / name).write_text(template.replace("/*ASSETS*/", json.dumps([textures, parts, proxies, triangle_count])), encoding="utf8")
 
