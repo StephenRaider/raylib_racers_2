@@ -21,13 +21,13 @@ For whoever goes on with this, a person or another agent: read this first. The b
 | | Module | State | Commit | Switch back |
 |---|---|---|---|---|
 | A | Edge smoothing of the finished picture instead of MSAA: FINE on every level | measured, in use | `01fc934` | OPTIONS, EDGE SMOOTHING, 4X MSAA; `--set msaa=4 --set edges=0` |
-| B | Mip levels that keep the road's grain | measured; LOW mode 2, MEDIUM and HIGH mode 4 (road full) since 0.7; mode 4 itself not measured yet | `01fc934`, 0.7 | `--set mips=0..4` (0: as up to 0.6) |
+| B | Mip levels that keep the road's grain | measured; LOW mode 2, MEDIUM and HIGH mode 4 (road full); APK 06 mode-4 day result below, wet night inconclusive | `01fc934`, 0.7 | `--set mips=0..4` (0: as up to 0.6) |
 | C | HIGH without waste | measured, in use | `d8cfc11` | `--set ao=1`, `--set compact=0`, `--set haze=1`, `--set softshadow=1` |
 | E | LOW: plain light for all but road and cars; all levels: for trees | measured, in use | as C | `--set lite=0` |
 | D | Trees get simpler sooner: LOW at 45 % of the old distances (65 % in APK 03), MEDIUM 85 %, and at night 55 % of that | measured, small gain | `aed8d85` | `--set trees=1` |
 | F | Shadows: one look on plain surfaces, four on the rest | part of C and E | as C | as C and E |
 | G | Night and wet road | not begun | | |
-| H | Full grid (20 cars, the owner's number): cars get simpler sooner, far ones in fewer draw calls | first step built, to be measured | 0.7.1 | `--set carlod=0` (the choice of the sharp shadow map stays) |
+| H | Full grid (20 cars, the owner's number): cars get simpler sooner, far ones in fewer draw calls | partial; APK 06 measured about 1.3 ms saved on LOW day, MEDIUM inconclusive; proper offline LODs/material consolidation outstanding | 0.7.1 | `--set carlod=0` (the choice of the sharp shadow map stays) |
 | I | Levels changed without a restart | a level now holds whole until RESTART GAME, no more mixtures; EDGE SMOOTHING changes at once | `aed8d85` | |
 
 ## What was done, and what it costs the eye
@@ -160,6 +160,30 @@ Moving, 20 cars, `--benchmark 9 --cars 20`, order A B B A (median ms; A today, B
 **Verdict:** about 90 % of the shadow triangles go (420,000 to 480,000 a frame), yet no gain holds in both kinds of test: the clear day is faster only when moving, rain at night only when standing.
 At best about 1 ms on this phone; triangles in the shadow maps are not what holds it back. Even no car shadow maps at all saves only 0 to 1.5 ms.
 It may matter more on weak phones; not measured. Not checked yet: how the shadow looks in the game. Left off; the owner decides.
+
+### Weak devices: Redmi Pad SE, 0.7.3 (owner's benchmark, 2 January 2027, 16:35 IST)
+
+Xiaomi 23073RPBFG, Snapdragon 680, Adreno 610, 8 GB, Android 15. LOW, 864 x 540 (45 %) on 1920 x 1200, Edelmatt, Ardennes Ring, one car, 28 C, no heat limit, shaders all working. Average 15 FPS.
+
+| | FPS | slowest 1 % |
+|---|---|---|
+| Clear, day | 19 | 14 |
+| Partly cloudy, day | 19 | 15 |
+| Overcast, day | 19 | 14 |
+| Damp, day | 10 | 1 (a stall, not explained) |
+| Rain, day | 13 | 12 |
+| Heavy rain, day | 13 | 11 |
+| Clear, dusk | 13 | 11 |
+| Rain, dusk | 12 | 11 |
+| Clear, night | 13 | 11 |
+| Heavy rain, night | 13 | 11 |
+
+30 FPS needs a frame 1.6 times cheaper in the dry and 2.3 to 2.5 times in the wet, at dusk and at night (damp: 3). 3DMark Wild Life Extreme: 123 against the Pixel 8a's 2466.
+What limits it is **not known**: pixels, triangles or the processor.
+
+**Proposal, not approved: a fourth level below LOW**, built up from nothing instead of LOW with parts left out. Sun, scenery shadows and floodlight pools baked into the track's pictures; no shadow maps at all; a stored soft
+shadow under each car; cars with one small mesh, one material and one stored reflection picture; far land and forest as flat pictures; wet road with a stored blurred reflection; drawn straight to the screen in one pass.
+What Real Racing 3's makers said in public: about 30,000 polygons a car, ran on the iPhone 4, and only newer devices got better live reflections, more light per pixel, normal maps, finer cars and textures. Baking is not mentioned there.
 
 ## APKs (owner's laptop, `D:\rrgo_share\optimisation`)
 
