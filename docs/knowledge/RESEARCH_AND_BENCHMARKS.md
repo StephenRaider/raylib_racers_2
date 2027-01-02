@@ -46,6 +46,18 @@ Suggestions only, reviewed against 0.7.3 (`2ad8d6b`). No changes or new trials. 
 
 The proposed LOW 50%, MEDIUM 60–65%, HIGH 65–85% tiers are optional comparisons. Existing defaults are 60/65/90% of 1080 lines before overrides. For future tests compare fixed views and moving frame times including P99 on the same build and device. The guide's visual percentage and low-end gains are unverified.
 
+## Car shadow geometry proposal (2027-01-02)
+
+Owner prioritised shadows first. Research only. At 0.7.3 see `CarRender::drawShadow` in `apps/viewer2/car_render.cpp` and the fine/moving tests in `renderer2.cpp`. The far car caster already merges parts. It still uses about 22k triangles. The day audit counts about 123k in the close pass and 373k from cars in the near map. The 0.7.2 Pixel grid2 comparison in HANDOFF confirms the total. Reducing depth texture size alone leaves most geometry intact.
+
+Earlier experiment found in `mobile/docs/lab/sections.csv`, Pixel 8a MEDIUM 0.6, standing 22 cars, day, first two untimed-by-GPU rounds. Total shadow triangles fell from 952.9k to 40.8k with `carshadow=box`. Frame medians were 18.303 and 19.113 ms versus repeated defaults of 18.638–19.446 ms. No clear large time gain. Current 20-car moving results with dedicated proxies remain unknown.
+
+* [Epic proxy geometry](https://dev.epicgames.com/documentation/unreal-engine/proxy-geometry-shadows-in-unreal-engine) documents hidden simplified casters. First trial here would keep the existing map resolution and close casters, replacing only distant car silhouettes with a closed, position-only era mesh. Then try separate close proxies. Compare low sun and wheel contact, self-shadow leaks, walls, adjacent cars and moving transitions.
+* [SuperTuxKart source](https://github.com/supertuxkart/stk-code/blob/master/src/graphics/shadow.cpp) fits a textured quad using suspension information. [FFX Runner developer notes](https://ffxrunner2.ffx.it/blob-shadow/) describe aligning contact shade to ground even in shade. For our banked circuit sample road heights near each tyre. A road-only patch misses vertical receivers. Preserve nearby real shadows, wet reflections and underside shading.
+* The proposed shared directional atlas is our experiment. Compare against the proxy with a matched footprint and sun direction. At night try contact only for distant cars under floodlights. Exclude replaced cars from both the near draw and its moving test so scenery caching can resume. Keep `lampShade`, `carOcclusion` and wet reflection inputs distinct. [EA on Real Racing 3](https://www.ea.com/en-gb/amp/news/under-the-hood-how-real-racing-3-gets-its-motor-running) confirms scenery shadows received by cars, leaving car caster geometry unspecified.
+
+Example budgets for three close and seventeen other cars, one submission each. Three 4k proxies and seventeen 600-triangle proxies total 22,200 triangles. Replacing those seventeen with single quads gives 12,034. These are design calculations. Check actual per-pass counts, CPU/GPU time, P99 and screenshots using the same moving 20-car route on Mali and Adreno before picking a default.
+
 ## External references
 - FXAA idea (our own implementation); SMAA omitted: Adreno 540 study, 43 vs 60 FPS (Técnico Lisboa abstract linked in OPTIMISATION_PROGRESS.md).
 - D_GGX from Filament (Apache 2.0, in `CREDITS.md`); raylib 5.5; Arm astc-encoder (Apache 2.0). Driver model "Race Car Driver - Low Poly" by tomkart (CC BY 4.0, credit needed).
