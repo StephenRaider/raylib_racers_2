@@ -9,7 +9,7 @@ name: Rejected approaches and why
 | Tilt steering | Owner: no tilt; virtual wheel | scope |
 | Copying GRID's look/menus too closely; reverse engineering GRID | Owner's rule: black-box/public sources only; "must not look too much like GRID's" | |
 | Using ripped assets (Real Racing 3 packs `D:\RR2 assets`, Sketchfab F1 models, "ripped" uploads) in the game | Licence/legal. Sketchfab only as reference | |
-| Car shadow atlas per era / time of day | Advice: drop; opponents' shadow maps cost only 0-5%; owner's idea, not approved. Re-test only combined with decals (audit rank 2) | OPTIMISATION, audit |
+| (Not rejected) Car shadow atlas per era | The owner's idea. Never built or tested; the early advice to drop it looked only at the shadow maps' cost (0-5%) and is withdrawn. Open, together with decals (audit rank 2) | OPTIMISATION, audit |
 | SMAA | Adreno 540 study: 43 vs 60 FPS; FXAA-like FINE chosen | progress file |
 | MSAA kept, motion blur off | MSAA off was first rejected (shimmer), later replaced by post edge smoothing (module A); motion blur off: no gain | OPTIMISATION |
 | Mip levels everywhere incl. tarmac (mode 2) | Road's grain vanishes in motion | progress B |

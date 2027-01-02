@@ -23,7 +23,8 @@ buildings per track (`style buildings 2` in `.venue`); spray thinner; rain light
 **Showcase shots**: real 2013 cars (`--stock N`), varied tracks/weather, no top-down.
 
 **Android game scope (practice mode today)**: one track, 11 cars, 4 cameras (dynamic follow, follow, T-cam, nose), touch wheel + buttons, toggleable aids, weather/tyre/time
-of day settings. Benchmark mode in OPTIONS. Pixel 8a is the benchmark. MEDIUM is the default preset; HIGH averaged only 33 FPS on the Pixel 8a.
+of day settings. Benchmark mode in OPTIONS. Pixel 8a is the benchmark. MEDIUM is the default preset; HIGH averaged only 33 FPS on the Pixel 8a in older builds (with APK 06 and 20 cars 37 to 68).
+**Spray and rain (owner, 2027-01-02)**: the spray of the driven car and of cars close by should be clearly visible; cars further off need little or none; the view in rain and heavy rain is shorter than before (built in 0.7.3, their verdict is open).
 **Performance targets (2027-01-02)**: >= 30 FPS with a *full grid of 20 cars* on MEDIUM on the Pixel 8a in ALL conditions (day, night, rain). Every gain on LOW welcome.
 LOW must become a truly light renderer, not a reduced MEDIUM. Order of modules A-I: see `mobile/docs/OPTIMISATION_PROGRESS.md`. New edge smoothing approved as a switch only.
 **Cars**: our own fictional cars (`tools/carlab`, `mobile/cars`). 11 teams, ONE NAME PER TEAM FOR THE WHOLE CAREER (only livery/owners/sponsors change per season;
@@ -39,10 +40,10 @@ Wanted aids: auto DRS, auto KERS, auto boost. Practice/qualifying as in GRID Aut
 ## Awaiting the owner (ask, do not assume)
 1. Merge of `claude/project-thread-hm3vje` into `main` (not approved).
 2. Renderer audit next step (`mobile/docs/audit/RENDERER_AUDIT_2027-01-02.md`): choose between car shadows as decals (rank 2), proper car meshes (rank 3), baked sun (rank 5),
-   after the first measurement of the repaired build with 20 cars. No further major implementation until they review it.
+   The measurement with 20 cars is done: in rain at night work per car on the processor comes first. No further major implementation until they review it.
 3. HIGH preset aim: 60 FPS or 30 FPS with the best picture? Flatter wet road on LOW in exchange for better trees and motion blur? Mip mode 2 on LOW (recommendation 6) not approved.
 4. Verdicts pending from the owner: cars' look since 0.6; dust fix look (17ccca0); PR 14 rain stage 1 (stages 2-3 drying line, forecast/puddles not approved); building rework on all tracks (PR 13).
 5. Whether to offer a "may be too slow" message / automatic LOW on weak phones (proposed, not built).
 6. Renaming tyres to Velocita everywhere (queued for the week after 2027-01-02).
-7. Car shadow atlas per era (owner's idea): not decided, advice was to drop it (opponents' shadow maps cost only 0-5%).
+7. Car shadow atlas per era (owner's idea): not decided; the early advice to drop it is withdrawn (audit, section 7): worth a trial together with decals.
 8. Commercial path: trademark search; origin of the 2013 car pack (`assets/cars`: Roblox-style `Meshpart*_diff` names, maker unnamed; settle before any sale).

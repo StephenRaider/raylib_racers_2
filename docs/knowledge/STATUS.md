@@ -3,7 +3,7 @@ name: Implementation status
 ---
 # Status (update whenever something ships; dated entries)
 
-Snapshot 2027-01-02, Android branch `claude/project-thread-hm3vje` at `f739a0b` (0.7.2). Live state: `/HANDOFF.md`.
+Snapshot 2027-01-02, Android branch `claude/project-thread-hm3vje` at `2ad8d6b` (0.7.3). Live state: `/HANDOFF.md`.
 
 ## Branches and PRs (GitHub `StephenRaider/raylib_racers_2`)
 | Branch | PR | State |
@@ -21,7 +21,8 @@ Rain physics stage 1 built (#14); not done: MSVC build, laptop FPS, weather in c
 
 ## Android game
 - Works: practice mode, 11 own cars (`mobile/cars`), Ardennes Ring, 4 cameras, touch wheel and buttons, aids, weather/time/tyres, GRID-like menus and start sequence, benchmark,
-  lab, endurance test, governor for picture size, SAFE GRAPHICS, SHARE text with shader trouble. Version 0.7.2.
+  lab, endurance test, governor for picture size, SAFE GRAPHICS, SHARE text with shader trouble. Version 0.7.3.
 - Optimisation modules A-I: table and state in `mobile/docs/OPTIMISATION_PROGRESS.md` (A, B, C, D, E, F measured/in use; G not begun; H first step built; I done).
-- Edge smoothing (A) was broken in APKs 01-05 (ran as "no smoothing"); repaired in `fe42e0d`/0.7.2, **never yet measured on a phone**.
+- Edge smoothing (A) was broken in APKs 01-05 (ran as "no smoothing"); repaired in `fe42e0d`/0.7.2 and measured with APK 06: FINE costs 0 to 2 ms on the Pixel 8a.
+- Full grid of 20 cars (copies, no drivers or physics), MEDIUM, moving, Pixel 8a: 40 to 73 FPS on average in four weathers (APK 06). 0.7.3: spray of the driven car back in a grid, shorter view in rain; its speed is not measured.
 - Not built: opponents/race mode, career, other tracks/eras, engine temperature, radio calls, physics for eras other than 2013 (handling must eventually cover 2000-2026).

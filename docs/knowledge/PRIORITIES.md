@@ -5,8 +5,9 @@ name: Priorities and outstanding tasks
 
 ## P0: Android performance campaign (`mobile/docs/OPTIMISATION_PROGRESS.md`)
 Owner said NO further major implementation until they have reviewed the renderer audit. Allowed now: measuring, repairing bugs, small switchable modules the owner already approved.
-1. Build an APK of 0.7.2 (`06_...`), put on the Pixel 8a (owner's laptop, USB), run the `grid` list (20 cars, day + rain at night) at `--quality 1, 0, 2`; BENCHMARK (moving) with 00 and 05/06 each level; then `--set mips=0` for what mode 4 saves. Measure what FINE actually costs.
-2. Find the ceiling with the cheapest experiment, then bring the result to the owner for the choice: car shadows as decals (audit rank 2), proper car meshes (rank 3), baked sun (rank 5).
+1. DONE 2027-01-02: APK 06 measured with 20 cars, standing and moving, and the floor (tables in the progress file). Left over: `07_spray.apk` against 06 in rain, same run (`--benchmark 9 --cars 20 --quality 1`).
+2. Find what the main thread does in rain at night with 20 cars (16 ms, more than the pixels cost there). Suspects, not proven: spray puffs, draw calls, uniforms.
+   Then bring the owner the choice: fewer calls per car and proper car meshes (rank 3, 4; first for rain and night), decals with the era shadow atlas (rank 2), baked sun (rank 5).
 3. G (night and wet road baking; larger downloads OK), remaining H (body parts + driver in one draw; physics and driving of a real grid), other distant scenery (D), hills rebake.
 4. The same lists on Nothing Phone (1) and S23 Ultra (Adreno).
 Targets: see DECISIONS.md. Floor: 30 FPS on LOW on phones half as fast as the Pixel 8a.

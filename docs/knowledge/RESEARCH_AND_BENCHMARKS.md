@@ -13,7 +13,7 @@ Reports were first published as private claude.ai pages; copies are now in `docs
 | Renderer audit 2027-01-02 (counts, status matrix, corrections, ranked plan) | `mobile/docs/audit/RENDERER_AUDIT_2027-01-02.md`, counters in `mobile/docs/audit/tools` |
 | Raw lab data (CSV, logs, shots): decomposition of cost, presets, dust, compare runs | `mobile/docs/lab/` (`full_cool.csv`, `main.csv`, `sections.csv`, `presets/*`, `compare_*.txt`) |
 | Methods: lab, bench, endurance, governor | `mobile/README.md` ("Measuring on a phone", "The lab", "Frame rate and picture size") |
-| More raw files from earlier lab runs | owner's laptop `D:\rrgo` local commits up to `2aa0768`, not pushed (ask the owner to hand them over) |
+| More raw files from earlier lab runs | the first part is in `mobile/docs/lab`; the last runs of `bench_06` (LOW, HIGH, one car, `grid2` on LOW) are a local commit `72b6015` in `D:\rrgo` |
 | Report copies | `docs/knowledge/reports/` (cost decomposition, presets, performance, rain plan, career plan, team book) |
 | Screenshots, own-car pictures, liveries | the owner's Claude project folder; not in Git |
 
@@ -23,6 +23,7 @@ Reports were first published as private claude.ai pages; copies are now in `docs
 - Dust off track cost 18.3 ms/frame with ~700 lit puffs; now 1.2 ms (`17ccca0`).
 - Step results per module in the progress file (A: FINE for 4x MSAA; B mips; C HIGH waste; D trees; E plain light).
 - FPS by build on the Pixel 8a: 47-87 FPS uncapped in all ten scenes at `9e1d427`, 0.78 GB; hot after 11-13 min on USB power, then 30 FPS.
+- **20 cars moving, APK 06, 2027-01-02** (mean FPS: clear day / rain day / clear night / heavy rain night): LOW 60/58/80/61, MEDIUM 51/48/64/45, HIGH 50/42/68/37; one car MEDIUM 120/79/78/73. The floor and the cost of each part: progress file.
 - 22 cars MEDIUM before module H: 43 FPS day, 22 rain night (standing, no opponents' driving/physics).
 - Friends' phones (anonymous): Adreno 619 LOW 8 FPS (not targeted); Adreno 642L MEDIUM 26 FPS dry, 15-18 wet/dusk/night (0.5.2 or older); Adreno 740 (S23 Ultra) had a blank 3D picture in 0.3 (fixed 0.3.1); Adreno 829 HIGH 46 FPS, rain/spray invisible (suspected depth-texture issue; SAFE GRAPHICS turns off the tile multisample shortcut). 3DMark Wild Life Extreme: Nothing Phone (1) 692, Pixel 8a 2466, S23 Ultra 3645, S25 Ultra 5900.
 - Adreno phones: nothing of the optimisation modules has been measured on them.
